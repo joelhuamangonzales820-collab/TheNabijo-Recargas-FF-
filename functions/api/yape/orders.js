@@ -3,6 +3,8 @@ import {catalog} from '../catalog.js';
 
 const ORIGIN='https://thenabijo.pages.dev';
 const TTL=15*60*1000;
+// Public interface testing only: real checkout is intentionally locked until release review.
+const LIVE_PAYMENTS=false;
 const receiver={number:'927806395',name:'Joel Hua*',qr:'/assets/yape-qr.png'};
 const balanceSQL="COALESCE(SUM(CASE WHEN product_id=0 AND status='paid' THEN cents WHEN product_id>0 AND status IN ('paid','delivered') AND payment_id LIKE 'wallet:%' THEN -cents ELSE 0 END),0)";
 async function balance(db,user){return (await db.prepare("SELECT "+balanceSQL+" AS cents FROM yape_orders WHERE user_id=?").bind(user).first()).cents;}
@@ -107,7 +109,7 @@ export async function onRequest({request,env}){
       return json({ok:true,status:'paid',message:order?.product_id===0?'Recarga de billetera acreditada.':'Pago aprobado por el administrador. Entrega pendiente.'});
     }
     if(body.action==='wallet_topup'){
-      if(env.YAPE_CHECKOUT_ENABLED!=='true')return json({error:'Recargas aún no habilitadas. No realices transferencias.'},503);
+      if(!LIVE_PAYMENTS||env.YAPE_CHECKOUT_ENABLED!=='true')return json({error:'Recargas aún no habilitadas. No realices transferencias.'},503);
       const cents=body.cents;
       if(!Number.isSafeInteger(cents)||cents<100||cents>50000)return json({error:'Ingresa un importe entre S/ 1 y S/ 500'},400);
       const id=crypto.randomUUID(),expires=now+TTL;
@@ -116,7 +118,7 @@ export async function onRequest({request,env}){
       return json({orderId:id,cents,expires,receiver,status:'awaiting'});
     }
     if(body.action==='wallet_buy'){
-      if(env.YAPE_CHECKOUT_ENABLED!=='true')return json({error:'Compras con saldo aún no habilitadas'},503);
+      if(!LIVE_PAYMENTS||env.YAPE_CHECKOUT_ENABLED!=='true')return json({error:'Compras con saldo aún no habilitadas'},503);
       if(typeof body.orderId!=='string'||!/^[a-f0-9-]{36}$/i.test(body.orderId)||!Number.isSafeInteger(body.expectedCents)||body.expectedCents<=0)return json({error:'Pedido inválido'},400);
       const id=body.orderId,tag='wallet:'+id;
       const o=await env.DB.prepare('SELECT id,product_id,player_id,cents,status,payment_id FROM yape_orders WHERE id=? AND user_id=? AND product_id>0').bind(id,u.sub).first();
@@ -137,7 +139,7 @@ export async function onRequest({request,env}){
       // Payments stay disabled until the merchant explicitly enables the reviewed checkout.
       const number='927806395',name='Joel Hua*';
       // The supplied QR and the number are one fixed merchant destination.
-      if(env.YAPE_CHECKOUT_ENABLED!=='true')return json({error:'Pagos aún no habilitados. No realices transferencias.'},503);
+      if(!LIVE_PAYMENTS||env.YAPE_CHECKOUT_ENABLED!=='true')return json({error:'Pagos aún no habilitados. No realices transferencias.'},503);
       if(!Number.isSafeInteger(body.productId)||typeof body.playerId!=='string'||!/^\d{5,20}$/.test(body.playerId))return json({error:'Producto o ID inválido'},400);
       const p=(await catalog(env.DB)).find(x=>x.id===body.productId&&x.active===1);
       if(!p)return json({error:'Producto no disponible'},404);
