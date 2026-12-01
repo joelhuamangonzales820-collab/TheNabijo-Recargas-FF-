@@ -43,9 +43,10 @@ export async function onRequest({request,env}){
     if(!body||typeof body!=='object')return json({error:'Solicitud inválida'},400);
     const now=Date.now();
     if(body.action==='start'){
-      // Payments stay disabled until the merchant explicitly configures the destination.
-      const number=String(env.YAPE_RECEIVER_NUMBER||'').trim(),name=String(env.YAPE_RECEIVER_LABEL||'').trim();
-      if(env.YAPE_CHECKOUT_ENABLED!=='true'||!/^\d{9}$/.test(number)||!name||name.length>100)return json({error:'Pagos aún no habilitados. No realices transferencias.'},503);
+      // Payments stay disabled until the merchant explicitly enables the reviewed checkout.
+      const number='927806395',name='Joel Hua*';
+      // The supplied QR and the number are one fixed merchant destination.
+      if(env.YAPE_CHECKOUT_ENABLED!=='true')return json({error:'Pagos aún no habilitados. No realices transferencias.'},503);
       if(!Number.isSafeInteger(body.productId)||typeof body.playerId!=='string'||!/^\d{5,20}$/.test(body.playerId))return json({error:'Producto o ID inválido'},400);
       const p=(await catalog(env.DB)).find(x=>x.id===body.productId&&x.active===1);
       if(!p)return json({error:'Producto no disponible'},404);
@@ -56,7 +57,7 @@ export async function onRequest({request,env}){
       // One atomic statement bounds new orders even for simultaneous requests.
       const created=await env.DB.prepare("INSERT INTO yape_orders(id,user_id,product_id,product_name,player_id,nickname,cents,created,expires) SELECT ?,?,?,?,?,?,?,?,? WHERE (SELECT COUNT(*) FROM yape_orders WHERE user_id=? AND created>?)<5").bind(id,u.sub,p.id,p.name,body.playerId,String(player.nickname||'').slice(0,120),p.cents,now,expires,u.sub,now-TTL).run();
       if(created.meta.changes!==1)return json({error:'Demasiados pedidos recientes. Espera 15 minutos o contacta a soporte.'},429);
-      return json({orderId:id,cents:p.cents,product:p.name,expires,receiver:{number,name},status:'awaiting'});
+      return json({orderId:id,cents:p.cents,product:p.name,expires,receiver:{number,name,qr:'/assets/yape-qr.png'},status:'awaiting'});
     }
     if(body.action==='submit'){
       if(typeof body.orderId!=='string'||!/^[a-f0-9-]{36}$/i.test(body.orderId)||typeof body.code!=='string'||!/^\d{3}$/.test(body.code))return json({error:'Ingresa los tres dígitos del código de seguridad'},400);
