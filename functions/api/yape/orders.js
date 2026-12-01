@@ -28,6 +28,7 @@ async function schema(db){
     db.prepare("CREATE TABLE IF NOT EXISTS yape_approval_audit (order_id TEXT PRIMARY KEY, payment_id TEXT NOT NULL UNIQUE, bank_ref TEXT NOT NULL UNIQUE, admin_id TEXT NOT NULL, approved_at INTEGER NOT NULL)"),
     db.prepare("CREATE TABLE IF NOT EXISTS order_ratings (order_id TEXT PRIMARY KEY REFERENCES yape_orders(id), stars INTEGER NOT NULL CHECK(stars BETWEEN 1 AND 5), comment TEXT NOT NULL DEFAULT '' CHECK(length(comment)<=500), rated_at INTEGER NOT NULL)"),
     db.prepare("CREATE TABLE IF NOT EXISTS review_publication (order_id TEXT PRIMARY KEY REFERENCES order_ratings(order_id), visible INTEGER NOT NULL DEFAULT 1 CHECK(visible IN (0,1)))"),
+    db.prepare("CREATE TABLE IF NOT EXISTS review_identity (order_id TEXT PRIMARY KEY REFERENCES order_ratings(order_id), public_id TEXT NOT NULL UNIQUE, alias TEXT NOT NULL)"),
     db.prepare("CREATE INDEX IF NOT EXISTS yape_orders_user_created ON yape_orders(user_id,created)"),
     db.prepare("CREATE INDEX IF NOT EXISTS yape_inbox_match ON yape_inbox(cents,code,received)")
   ]);
@@ -75,11 +76,15 @@ export async function onRequest({request,env}){
       const comment=(body.comment||'').trim();
       if(comment.length>500)return json({error:'El comentario admite hasta 500 caracteres'},400);
       // Ownership, completed delivery and a single review per order are enforced in one SQL statement.
-      if(comment&&body.publishComment!==true)return json({error:'Acepta que tu comentario será público o envía solo las estrellas.'},400);
-      // The transaction publishes only the newly inserted review, never a previously private review.
+      const publish=body.publishProfile===true;
+      if(comment&&!publish)return json({error:'Acepta publicar tu alias, foto y comentario, o envía solo las estrellas.'},400);
+      const profile=publish?await getProfile(env.DB,u.sub):null;
+      if(publish&&!profile)return json({error:'Crea tu alias en Perfil antes de publicar una opinión.'},403);
+      // Only new reviews with explicit consent may expose an identity. Existing anonymous reviews remain anonymous.
       const saved=await env.DB.batch([
         env.DB.prepare("INSERT INTO order_ratings(order_id,stars,comment,rated_at) SELECT id,?,?,? FROM yape_orders WHERE id=? AND user_id=? AND status='delivered' AND product_id>0 ON CONFLICT(order_id) DO NOTHING").bind(body.stars,comment,now,body.orderId,u.sub),
-        env.DB.prepare("INSERT INTO review_publication(order_id,visible) SELECT ?,1 WHERE changes()=1 AND ?=1 ON CONFLICT(order_id) DO NOTHING").bind(body.orderId,comment?1:0)
+        env.DB.prepare("INSERT INTO review_publication(order_id,visible) SELECT ?,1 WHERE changes()=1 AND ?=1 ON CONFLICT(order_id) DO NOTHING").bind(body.orderId,publish?1:0),
+        env.DB.prepare("INSERT INTO review_identity(order_id,public_id,alias) SELECT ?,?,? WHERE changes()=1 AND ?=1 ON CONFLICT(order_id) DO NOTHING").bind(body.orderId,crypto.randomUUID(),profile?.alias||'',publish?1:0)
       ]);
       if(saved[0].meta.changes!==1)return json({error:'Solo puedes calificar una vez tus propios pedidos entregados.'},409);
       return json({ok:true,rating:body.stars,comment,message:'¡Gracias por compartir tu experiencia!'});
