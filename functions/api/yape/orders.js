@@ -1,0 +1,164 @@
+import {getProfile} from '../../_lib/customer-profile.js';
+import {catalog} from '../catalog.js';
+
+const ORIGIN='https://thenabijo.pages.dev';
+const TTL=15*60*1000;
+// Public interface testing only: real checkout is intentionally locked until release review.
+const LIVE_PAYMENTS=false;
+const receiver={number:'927806395',name:'Joel Hua*',qr:'/assets/yape-qr.png'};
+const balanceSQL="COALESCE(SUM(CASE WHEN product_id=0 AND status='paid' THEN cents WHEN product_id>0 AND status IN ('paid','delivered') AND payment_id LIKE 'wallet:%' THEN -cents ELSE 0 END),0)";
+async function balance(db,user){return (await db.prepare("SELECT "+balanceSQL+" AS cents FROM yape_orders WHERE user_id=?").bind(user).first()).cents;}
+const json=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
+const un64=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/').padEnd(Math.ceil(s.length/4)*4,'=')),c=>c.charCodeAt(0));
+async function session(request,env){
+  try{
+    if(!env.SESSION_SECRET||env.SESSION_SECRET.length<32)return null;
+    const token=request.headers.get('Cookie')?.split(';').map(s=>s.trim()).find(s=>s.startsWith('session='))?.slice(8);
+    const [p,h,...rest]=token.split('.');
+    const enc=new TextEncoder(),key=await crypto.subtle.importKey('raw',enc.encode(env.SESSION_SECRET),{name:'HMAC',hash:'SHA-256'},false,['verify']);
+    if(rest.length||!await crypto.subtle.verify('HMAC',key,un64(h),enc.encode(p)))return null;
+    const u=JSON.parse(new TextDecoder().decode(un64(p)));
+    return typeof u.sub==='string'&&u.sub&&typeof u.email==='string'&&u.exp>Date.now()?u:null;
+  }catch{return null}
+}
+async function schema(db){
+  await db.batch([
+    db.prepare("CREATE TABLE IF NOT EXISTS yape_inbox (id TEXT PRIMARY KEY, cents INTEGER NOT NULL, code TEXT NOT NULL, received INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'review')"),
+    db.prepare("CREATE TABLE IF NOT EXISTS yape_orders (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, product_id INTEGER NOT NULL, product_name TEXT NOT NULL, player_id TEXT NOT NULL, nickname TEXT NOT NULL, cents INTEGER NOT NULL, created INTEGER NOT NULL, expires INTEGER NOT NULL, code TEXT, submitted INTEGER, status TEXT NOT NULL DEFAULT 'awaiting', payment_id TEXT UNIQUE, bank_ref TEXT UNIQUE)"),
+    db.prepare("CREATE TABLE IF NOT EXISTS yape_approval_audit (order_id TEXT PRIMARY KEY, payment_id TEXT NOT NULL UNIQUE, bank_ref TEXT NOT NULL UNIQUE, admin_id TEXT NOT NULL, approved_at INTEGER NOT NULL)"),
+    db.prepare("CREATE TABLE IF NOT EXISTS order_ratings (order_id TEXT PRIMARY KEY REFERENCES yape_orders(id), stars INTEGER NOT NULL CHECK(stars BETWEEN 1 AND 5), comment TEXT NOT NULL DEFAULT '' CHECK(length(comment)<=500), rated_at INTEGER NOT NULL)"),
+    db.prepare("CREATE TABLE IF NOT EXISTS review_publication (order_id TEXT PRIMARY KEY REFERENCES order_ratings(order_id), visible INTEGER NOT NULL DEFAULT 1 CHECK(visible IN (0,1)))"),
+    db.prepare("CREATE INDEX IF NOT EXISTS yape_orders_user_created ON yape_orders(user_id,created)"),
+    db.prepare("CREATE INDEX IF NOT EXISTS yape_inbox_match ON yape_inbox(cents,code,received)")
+  ]);
+}
+export async function onRequest({request,env}){
+  if(new URL(request.url).origin!==ORIGIN)return json({error:'Origen no autorizado'},403);
+  if(!env.DB)return json({error:'Base de datos no configurada'},503);
+  const u=await session(request,env);
+  if(!u)return json({error:'Inicia sesión con Google'},401);
+  const admin=!!env.ADMIN_EMAIL&&u.email.toLowerCase()===env.ADMIN_EMAIL.trim().toLowerCase();
+  try{
+    await schema(env.DB);
+    if(request.method==='GET'){
+      const query=new URL(request.url).searchParams;
+      if(query.get('view')==='wallet'){
+        const rows=await env.DB.prepare("SELECT id,cents,created,expires,CASE WHEN status='awaiting' AND expires<? THEN 'expired' ELSE status END AS status,CASE WHEN product_id=0 THEN 'credit' ELSE 'debit' END AS kind FROM yape_orders WHERE user_id=? AND (product_id=0 OR payment_id LIKE 'wallet:%') ORDER BY created DESC LIMIT 100").bind(Date.now(),u.sub).all();
+        return json({balanceCent:await balance(env.DB,u.sub),movements:rows.results});
+      }
+      if(query.get('view')==='mine'){
+        // Never accept a user ID from the browser. Scope all rows to the verified session.
+        const cursor=query.get('before'),cursorId=query.get('beforeId');
+        if((cursor===null)!==(cursorId===null))return json({error:'Paginación inválida'},400);
+        const before=cursor===null?null:Number(cursor);
+        if(before!==null&&(!Number.isSafeInteger(before)||before<0||!(/^[a-f0-9-]{36}$/i.test(cursorId))))return json({error:'Paginación inválida'},400);
+        const now=Date.now();
+        const rows=await env.DB.prepare("SELECT id,product_id,product_name,player_id,nickname,cents,created,expires,submitted,CASE WHEN status='awaiting' AND expires<? THEN 'expired' ELSE status END AS status,(SELECT stars FROM order_ratings WHERE order_id=yape_orders.id) AS rating,(SELECT comment FROM order_ratings WHERE order_id=yape_orders.id) AS rating_comment FROM yape_orders WHERE user_id=? AND product_id>0 AND (? IS NULL OR created<? OR (created=? AND id<?)) ORDER BY created DESC,id DESC LIMIT 31").bind(now,u.sub,before,before,before,cursorId).all();
+        const items=rows.results.slice(0,30),last=items[items.length-1];
+        return json({orders:items,next:rows.results.length>30?{before:last.created,beforeId:last.id}:null});
+      }
+      if(!admin)return json({error:'Acceso restringido'},403);
+      const rows=await env.DB.prepare("SELECT o.id,o.product_id,o.product_name,o.player_id,o.nickname,o.cents,o.created,o.expires,o.submitted,o.status,o.code,(SELECT stars FROM order_ratings WHERE order_id=o.id) AS rating,(SELECT comment FROM order_ratings WHERE order_id=o.id) AS rating_comment,(SELECT visible FROM review_publication WHERE order_id=o.id) AS review_visible,(SELECT a.approved_at FROM yape_approval_audit a WHERE a.order_id=o.id) AS approved_at,(SELECT COUNT(*) FROM yape_inbox p WHERE p.cents=o.cents AND p.code=o.code AND p.received BETWEEN o.created AND o.expires AND p.status='review' AND NOT EXISTS(SELECT 1 FROM yape_orders used WHERE used.payment_id=p.id)) AS candidates,(SELECT COUNT(*) FROM yape_orders other WHERE other.id<>o.id AND other.status='review' AND other.cents=o.cents AND other.code=o.code AND other.created<=o.expires AND other.expires>=o.created) AS competing_claims FROM yape_orders o ORDER BY o.created DESC LIMIT 100").all();
+      const ratings=await env.DB.prepare('SELECT COUNT(*) AS total, AVG(stars) AS average FROM order_ratings').first();
+      return json({orders:rows.results,ratings});
+    }
+    if(request.method!=='POST'||request.headers.get('Origin')!==ORIGIN)return json({error:'Solicitud no autorizada'},403);
+    const raw=await request.text();
+    if(raw.length>8000)return json({error:'Solicitud demasiado larga'},400);
+    let body;try{body=JSON.parse(raw)}catch{return json({error:'Solicitud inválida'},400)}
+    if(!body||typeof body!=='object')return json({error:'Solicitud inválida'},400);
+    const now=Date.now();
+    if(['start','wallet_topup','wallet_buy'].includes(body.action)&&!await getProfile(env.DB,u.sub))return json({error:'Crea tu alias en Perfil antes de comprar o recargar.',code:'ALIAS_REQUIRED'},403);
+    if(body.action==='rate'){
+      if(typeof body.orderId!=='string'||!/^[a-f0-9-]{36}$/i.test(body.orderId)||!Number.isInteger(body.stars)||body.stars<1||body.stars>5)return json({error:'Selecciona entre 1 y 5 estrellas'},400);
+      if(body.comment!==undefined&&typeof body.comment!=='string')return json({error:'Comentario inválido'},400);
+      const comment=(body.comment||'').trim();
+      if(comment.length>500)return json({error:'El comentario admite hasta 500 caracteres'},400);
+      // Ownership, completed delivery and a single review per order are enforced in one SQL statement.
+      if(comment&&body.publishComment!==true)return json({error:'Acepta que tu comentario será público o envía solo las estrellas.'},400);
+      // The transaction publishes only the newly inserted review, never a previously private review.
+      const saved=await env.DB.batch([
+        env.DB.prepare("INSERT INTO order_ratings(order_id,stars,comment,rated_at) SELECT id,?,?,? FROM yape_orders WHERE id=? AND user_id=? AND status='delivered' AND product_id>0 ON CONFLICT(order_id) DO NOTHING").bind(body.stars,comment,now,body.orderId,u.sub),
+        env.DB.prepare("INSERT INTO review_publication(order_id,visible) SELECT ?,1 WHERE changes()=1 AND ?=1 ON CONFLICT(order_id) DO NOTHING").bind(body.orderId,comment?1:0)
+      ]);
+      if(saved[0].meta.changes!==1)return json({error:'Solo puedes calificar una vez tus propios pedidos entregados.'},409);
+      return json({ok:true,rating:body.stars,comment,message:'¡Gracias por compartir tu experiencia!'});
+    }
+    if(body.action==='hide_review'){
+      if(!admin)return json({error:'Acceso restringido'},403);
+      if(typeof body.orderId!=='string'||!/^[a-f0-9-]{36}$/i.test(body.orderId))return json({error:'Pedido inválido'},400);
+      // Hide public text for privacy/abuse; never remove its stars from the score.
+      const saved=await env.DB.prepare("UPDATE review_publication SET visible=0 WHERE order_id=? AND visible=1").bind(body.orderId).run();
+      if(saved.meta.changes!==1)return json({error:'Comentario no publicado o ya oculto'},409);
+      return json({ok:true,message:'Comentario ocultado. Las estrellas siguen contando.'});
+    }
+    if(body.action==='approve'){
+      if(!admin)return json({error:'Acceso restringido'},403);
+      if(body.confirmed!==true||typeof body.orderId!=='string'||!/^[a-f0-9-]{36}$/i.test(body.orderId)||typeof body.bankRef!=='string')return json({error:'Confirma la operación real en Yape e ingresa su número de operación'},400);
+      const ref=body.bankRef.trim().toUpperCase().replace(/[\s-]/g,'');
+      if(!/^[A-Z0-9]{6,64}$/.test(ref)||/^\d{3}$/.test(ref))return json({error:'Ingresa el identificador completo de la operación, no el código de seguridad'},400);
+      // Re-evaluate matches and competing claims atomically at approval time.
+      // Unique payment_id and bank_ref prevent double allocation, including concurrent approvals.
+      const available="p.cents=yape_orders.cents AND p.code=yape_orders.code AND p.received BETWEEN yape_orders.created AND yape_orders.expires AND p.status='review' AND NOT EXISTS(SELECT 1 FROM yape_orders used WHERE used.payment_id=p.id)";
+      const result=await env.DB.batch([
+        env.DB.prepare("UPDATE OR IGNORE yape_orders SET status='paid',bank_ref=?,payment_id=(SELECT p.id FROM yape_inbox p WHERE "+available+") WHERE id=? AND status='review' AND (SELECT COUNT(*) FROM yape_inbox p WHERE "+available+")=1 AND NOT EXISTS(SELECT 1 FROM yape_orders other WHERE other.id<>yape_orders.id AND other.status='review' AND other.cents=yape_orders.cents AND other.code=yape_orders.code AND other.created<=yape_orders.expires AND other.expires>=yape_orders.created)").bind(ref,body.orderId),
+        env.DB.prepare("INSERT OR IGNORE INTO yape_approval_audit(order_id,payment_id,bank_ref,admin_id,approved_at) SELECT id,payment_id,bank_ref,?,? FROM yape_orders WHERE id=? AND status='paid' AND bank_ref=?").bind(u.sub,now,body.orderId,ref)
+      ]);
+      if(result[0].meta.changes!==1)return json({error:'No se aprobó: el pedido cambió, el pago ya se usó o no existe una coincidencia única. Actualiza y revisa manualmente.'},409);
+      const order=await env.DB.prepare('SELECT product_id FROM yape_orders WHERE id=?').bind(body.orderId).first();
+      return json({ok:true,status:'paid',message:order?.product_id===0?'Recarga de billetera acreditada.':'Pago aprobado por el administrador. Entrega pendiente.'});
+    }
+    if(body.action==='wallet_topup'){
+      if(!LIVE_PAYMENTS||env.YAPE_CHECKOUT_ENABLED!=='true')return json({error:'Recargas aún no habilitadas. No realices transferencias.'},503);
+      const cents=body.cents;
+      if(!Number.isSafeInteger(cents)||cents<100||cents>50000)return json({error:'Ingresa un importe entre S/ 1 y S/ 500'},400);
+      const id=crypto.randomUUID(),expires=now+TTL;
+      const created=await env.DB.prepare("INSERT INTO yape_orders(id,user_id,product_id,product_name,player_id,nickname,cents,created,expires) SELECT ?,?,0,'Recarga de billetera','','',?,?,? WHERE (SELECT COUNT(*) FROM yape_orders WHERE user_id=? AND created>?)<5").bind(id,u.sub,cents,now,expires,u.sub,now-TTL).run();
+      if(created.meta.changes!==1)return json({error:'Demasiados pedidos recientes. Espera 15 minutos.'},429);
+      return json({orderId:id,cents,expires,receiver,status:'awaiting'});
+    }
+    if(body.action==='wallet_buy'){
+      if(!LIVE_PAYMENTS||env.YAPE_CHECKOUT_ENABLED!=='true')return json({error:'Compras con saldo aún no habilitadas'},503);
+      if(typeof body.orderId!=='string'||!/^[a-f0-9-]{36}$/i.test(body.orderId)||!Number.isSafeInteger(body.expectedCents)||body.expectedCents<=0)return json({error:'Pedido inválido'},400);
+      const id=body.orderId,tag='wallet:'+id;
+      const o=await env.DB.prepare('SELECT id,product_id,player_id,cents,status,payment_id FROM yape_orders WHERE id=? AND user_id=? AND product_id>0').bind(id,u.sub).first();
+      if(!o||o.cents!==body.expectedCents)return json({error:'Pedido o precio inválido'},409);
+      if(o.payment_id===tag&&['paid','delivered'].includes(o.status))return json({ok:true,orderId:id,status:o.status,balanceCent:await balance(env.DB,u.sub)});
+      const p=(await catalog(env.DB)).find(x=>x.id===o.product_id&&x.active===1);
+      if(!p||p.cents!==o.cents)return json({error:'El producto o precio cambió. Actualiza la tienda.'},409);
+      // Transition the existing unpaid order and debit its owner's balance in one atomic statement.
+      const debit=await env.DB.prepare("UPDATE OR IGNORE yape_orders SET status='paid',payment_id=? WHERE id=? AND user_id=? AND product_id>0 AND cents=? AND status='awaiting' AND expires>=? AND payment_id IS NULL AND (SELECT "+balanceSQL+" FROM yape_orders WHERE user_id=?)>=?").bind(tag,id,u.sub,o.cents,now,u.sub,o.cents).run();
+      if(debit.meta.changes!==1){
+        const existing=await env.DB.prepare("SELECT status FROM yape_orders WHERE id=? AND user_id=? AND payment_id=?").bind(id,u.sub,tag).first();
+        if(existing&&['paid','delivered'].includes(existing.status))return json({ok:true,orderId:id,status:existing.status,balanceCent:await balance(env.DB,u.sub)});
+        return json({error:'Saldo insuficiente o pedido vencido/no disponible.'},409);
+      }
+      return json({ok:true,orderId:id,status:'paid',balanceCent:await balance(env.DB,u.sub)});
+    }
+    if(body.action==='start'){
+      // Payments stay disabled until the merchant explicitly enables the reviewed checkout.
+      const number='927806395',name='Joel Hua*';
+      // The supplied QR and the number are one fixed merchant destination.
+      if(!LIVE_PAYMENTS||env.YAPE_CHECKOUT_ENABLED!=='true')return json({error:'Pagos aún no habilitados. No realices transferencias.'},503);
+      if(!Number.isSafeInteger(body.productId)||typeof body.playerId!=='string'||!/^\d{5,20}$/.test(body.playerId))return json({error:'Producto o ID inválido'},400);
+      const p=(await catalog(env.DB)).find(x=>x.id===body.productId&&x.active===1);
+      if(!p)return json({error:'Producto no disponible'},404);
+      const verified=await env.DB.prepare('SELECT data FROM player_cache WHERE id=? AND expires>?').bind(body.playerId,now).first();
+      let player;try{player=JSON.parse(verified?.data||'null')}catch{}
+      if(player?.valido!==true)return json({error:'Verifica nuevamente tu ID de Free Fire'},409);
+      const id=crypto.randomUUID(),expires=now+TTL;
+      // One atomic statement bounds new orders even for simultaneous requests.
+      const created=await env.DB.prepare("INSERT INTO yape_orders(id,user_id,product_id,product_name,player_id,nickname,cents,created,expires) SELECT ?,?,?,?,?,?,?,?,? WHERE (SELECT COUNT(*) FROM yape_orders WHERE user_id=? AND created>?)<5").bind(id,u.sub,p.id,p.name,body.playerId,String(player.nickname||'').slice(0,120),p.cents,now,expires,u.sub,now-TTL).run();
+      if(created.meta.changes!==1)return json({error:'Demasiados pedidos recientes. Espera 15 minutos o contacta a soporte.'},429);
+      return json({orderId:id,cents:p.cents,product:p.name,expires,receiver:{number,name,qr:'/assets/yape-qr.png'},status:'awaiting'});
+    }
+    if(body.action==='submit'){
+      if(typeof body.orderId!=='string'||!/^[a-f0-9-]{36}$/i.test(body.orderId)||typeof body.code!=='string'||!/^\d{3}$/.test(body.code))return json({error:'Ingresa los tres dígitos del código de seguridad'},400);
+      // Do not disclose whether a code exists. One submission per order; no automatic approval.
+      const saved=await env.DB.prepare("UPDATE yape_orders SET code=?,submitted=?,status='review' WHERE id=? AND user_id=? AND status='awaiting' AND expires>=?").bind(body.code,now,body.orderId,u.sub,now).run();
+      if(saved.meta.changes!==1)return json({error:'Pedido vencido, ya enviado o no disponible. Contacta a soporte si realizaste un pago.'},409);
+      return json({ok:true,orderId:body.orderId,status:'review',message:'Solicitud recibida. El pago y la entrega aún no están confirmados.'});
+    }
+    return json({error:'Acción inválida'},400);
+  }catch(e){console.error('Yape order operation failed',e?.name);return json({error:'No se pudo procesar la solicitud. Contacta a soporte si ya pagaste.'},503)}
+}

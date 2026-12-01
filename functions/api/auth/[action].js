@@ -1,3 +1,4 @@
+import {ensureProfiles,getProfile,validAlias} from '../../_lib/customer-profile.js';
 const enc=new TextEncoder();
 const b64=b=>btoa(String.fromCharCode(...b)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
 const un64=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/').padEnd(Math.ceil(s.length/4)*4,'=')),c=>c.charCodeAt(0));
@@ -15,9 +16,21 @@ const action=params.action; if(!e.SESSION_SECRET||e.SESSION_SECRET.length<32||!e
 if(new URL(r.url).origin!==origin)return json({error:'Origen no autorizado'},403);
 try{
 if(action==='login'&&r.method==='GET'){const state=random(),verifier=random();const challenge=b64(new Uint8Array(await crypto.subtle.digest('SHA-256',enc.encode(verifier))));const u=new URL('https://accounts.google.com/o/oauth2/v2/auth');u.search=new URLSearchParams({client_id:e.GOOGLE_CLIENT_ID,redirect_uri:callback,response_type:'code',scope:'openid email profile',state,code_challenge:challenge,code_challenge_method:'S256',prompt:'select_account'});return redirect(u.toString(),[cookie('oauth_state',await seal(e,{state,verifier,exp:Date.now()+600000}),600)])}
-if(action==='callback'&&r.method==='GET'){const q=new URL(r.url).searchParams,s=await read(e,get(r,'oauth_state'));if(!s||s.state!==q.get('state')||!q.get('code'))return json({error:'Inicio de sesión inválido. Regresa a la tienda.'},400);const t=await fetch('https://oauth2.googleapis.com/token',{method:'POST',body:new URLSearchParams({code:q.get('code'),client_id:e.GOOGLE_CLIENT_ID,client_secret:e.GOOGLE_CLIENT_SECRET,redirect_uri:callback,grant_type:'authorization_code',code_verifier:s.verifier})});if(!t.ok)return json({error:'Google rechazó la autenticación'},401);const token=await t.json();const p=await fetch('https://openidconnect.googleapis.com/v1/userinfo',{headers:{Authorization:'Bearer '+token.access_token}});if(!p.ok)return json({error:'No se pudo verificar la cuenta'},401);const u=await p.json();if(u.email_verified!==true||!u.sub||!u.email)return json({error:'Correo no verificado'},403);return redirect('/',[cookie('session',await seal(e,{sub:u.sub,email:u.email,name:u.name||'',exp:Date.now()+28800000}),28800),cookie('oauth_state','',0)])}
+if(action==='callback'&&r.method==='GET'){const q=new URL(r.url).searchParams,s=await read(e,get(r,'oauth_state'));if(!s||s.state!==q.get('state')||!q.get('code'))return json({error:'Inicio de sesión inválido. Regresa a la tienda.'},400);const t=await fetch('https://oauth2.googleapis.com/token',{method:'POST',body:new URLSearchParams({code:q.get('code'),client_id:e.GOOGLE_CLIENT_ID,client_secret:e.GOOGLE_CLIENT_SECRET,redirect_uri:callback,grant_type:'authorization_code',code_verifier:s.verifier})});if(!t.ok)return json({error:'Google rechazó la autenticación'},401);const token=await t.json();const p=await fetch('https://openidconnect.googleapis.com/v1/userinfo',{headers:{Authorization:'Bearer '+token.access_token}});if(!p.ok)return json({error:'No se pudo verificar la cuenta'},401);const u=await p.json();if(u.email_verified!==true||!u.sub||!u.email)return json({error:'Correo no verificado'},403);const profile=await getProfile(e.DB,u.sub);return redirect(profile?'/':'/perfil.html?setup=1',[cookie('session',await seal(e,{sub:u.sub,email:u.email,name:u.name||'',exp:Date.now()+28800000}),28800),cookie('oauth_state','',0)])}
 if(action==='logout'&&r.method==='POST'){if(r.headers.get('Origin')!==origin)return json({error:'Origen inválido'},403);return redirect('/',[cookie('session','',0)])}
-if(action==='me'&&r.method==='GET'){const u=await read(e,get(r,'session'));return json(u?{authenticated:true,name:u.name,email:u.email,admin:u.email.toLowerCase()===e.ADMIN_EMAIL.trim().toLowerCase()}:{authenticated:false})}
+if(action==='me'&&r.method==='GET'){const u=await read(e,get(r,'session'));if(!u||typeof u.sub!=='string'||typeof u.email!=='string')return json({authenticated:false});const profile=await getProfile(e.DB,u.sub);return json({authenticated:true,name:u.name,email:u.email,alias:profile?.alias||null,admin:u.email.toLowerCase()===e.ADMIN_EMAIL.trim().toLowerCase()})}
+if(action==='alias'&&r.method==='POST'){
+ if(r.headers.get('Origin')!==origin)return json({error:'Origen inválido'},403);
+ const u=await read(e,get(r,'session'));if(!u||typeof u.sub!=='string'||!u.sub)return json({error:'Inicia sesión con Google'},401);
+ const raw=await r.text();if(raw.length>512)return json({error:'Solicitud demasiado larga'},400);
+ let body;try{body=JSON.parse(raw)}catch{return json({error:'Solicitud inválida'},400)}
+ const alias=typeof body?.alias==='string'?body.alias.trim():'';
+ if(!validAlias(alias))return json({error:'Usa de 3 a 24 letras, números o guiones bajos. Los nombres reservados no están permitidos.'},400);
+ await ensureProfiles(e.DB);
+ const saved=await e.DB.prepare('INSERT OR IGNORE INTO customer_profiles(user_id,alias,created_at) VALUES(?,?,?)').bind(u.sub,alias,Date.now()).run();
+ if(saved.meta.changes!==1){const existing=await getProfile(e.DB,u.sub);if(existing)return json({ok:true,alias:existing.alias});return json({error:'Ese alias ya está en uso. Elige otro.'},409)}
+ return json({ok:true,alias});
+}
 return json({error:'Ruta no disponible'},404)
 }catch{return json({error:'No se pudo completar la autenticación'},500)}
 }
