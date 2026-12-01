@@ -33,6 +33,18 @@ export async function onRequest({request,env}){
   try{
     await schema(env.DB);
     if(request.method==='GET'){
+      const query=new URL(request.url).searchParams;
+      if(query.get('view')==='mine'){
+        // Never accept a user ID from the browser. Scope all rows to the verified session.
+        const cursor=query.get('before'),cursorId=query.get('beforeId');
+        if((cursor===null)!==(cursorId===null))return json({error:'Paginación inválida'},400);
+        const before=cursor===null?null:Number(cursor);
+        if(before!==null&&(!Number.isSafeInteger(before)||before<0||!(/^[a-f0-9-]{36}$/i.test(cursorId))))return json({error:'Paginación inválida'},400);
+        const now=Date.now();
+        const rows=await env.DB.prepare("SELECT id,product_name,player_id,nickname,cents,created,expires,submitted,CASE WHEN status='awaiting' AND expires<? THEN 'expired' ELSE status END AS status FROM yape_orders WHERE user_id=? AND (? IS NULL OR created<? OR (created=? AND id<?)) ORDER BY created DESC,id DESC LIMIT 31").bind(now,u.sub,before,before,before,cursorId).all();
+        const items=rows.results.slice(0,30),last=items[items.length-1];
+        return json({orders:items,next:rows.results.length>30?{before:last.created,beforeId:last.id}:null});
+      }
       if(!admin)return json({error:'Acceso restringido'},403);
       const rows=await env.DB.prepare("SELECT o.id,o.product_name,o.player_id,o.nickname,o.cents,o.created,o.expires,o.submitted,o.status,o.code,(SELECT a.approved_at FROM yape_approval_audit a WHERE a.order_id=o.id) AS approved_at,(SELECT COUNT(*) FROM yape_inbox p WHERE p.cents=o.cents AND p.code=o.code AND p.received BETWEEN o.created AND o.expires AND p.status='review' AND NOT EXISTS(SELECT 1 FROM yape_orders used WHERE used.payment_id=p.id)) AS candidates,(SELECT COUNT(*) FROM yape_orders other WHERE other.id<>o.id AND other.status='review' AND other.cents=o.cents AND other.code=o.code AND other.created<=o.expires AND other.expires>=o.created) AS competing_claims FROM yape_orders o ORDER BY o.created DESC LIMIT 100").all();
       return json({orders:rows.results});
