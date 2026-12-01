@@ -1,4 +1,4 @@
-import {ensureProfiles,getProfile,validAlias} from '../../_lib/customer-profile.js';
+import {ensureProfiles,getProfile,validAlias,registerAccount,normalizeAlias,aliasKey} from '../../_lib/customer-profile.js';
 const enc=new TextEncoder();
 const b64=b=>btoa(String.fromCharCode(...b)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
 const un64=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/').padEnd(Math.ceil(s.length/4)*4,'=')),c=>c.charCodeAt(0));
@@ -16,9 +16,29 @@ const action=params.action; if(!e.SESSION_SECRET||e.SESSION_SECRET.length<32||!e
 if(new URL(r.url).origin!==origin)return json({error:'Origen no autorizado'},403);
 try{
 if(action==='login'&&r.method==='GET'){const state=random(),verifier=random();const challenge=b64(new Uint8Array(await crypto.subtle.digest('SHA-256',enc.encode(verifier))));const u=new URL('https://accounts.google.com/o/oauth2/v2/auth');u.search=new URLSearchParams({client_id:e.GOOGLE_CLIENT_ID,redirect_uri:callback,response_type:'code',scope:'openid email profile',state,code_challenge:challenge,code_challenge_method:'S256',prompt:'select_account'});return redirect(u.toString(),[cookie('oauth_state',await seal(e,{state,verifier,exp:Date.now()+600000}),600)])}
-if(action==='callback'&&r.method==='GET'){const q=new URL(r.url).searchParams,s=await read(e,get(r,'oauth_state'));if(!s||s.state!==q.get('state')||!q.get('code'))return json({error:'Inicio de sesión inválido. Regresa a la tienda.'},400);const t=await fetch('https://oauth2.googleapis.com/token',{method:'POST',body:new URLSearchParams({code:q.get('code'),client_id:e.GOOGLE_CLIENT_ID,client_secret:e.GOOGLE_CLIENT_SECRET,redirect_uri:callback,grant_type:'authorization_code',code_verifier:s.verifier})});if(!t.ok)return json({error:'Google rechazó la autenticación'},401);const token=await t.json();const p=await fetch('https://openidconnect.googleapis.com/v1/userinfo',{headers:{Authorization:'Bearer '+token.access_token}});if(!p.ok)return json({error:'No se pudo verificar la cuenta'},401);const u=await p.json();if(u.email_verified!==true||!u.sub||!u.email)return json({error:'Correo no verificado'},403);const profile=await getProfile(e.DB,u.sub);return redirect(profile?'/':'/perfil.html?setup=1',[cookie('session',await seal(e,{sub:u.sub,email:u.email,name:u.name||'',exp:Date.now()+28800000}),28800),cookie('oauth_state','',0)])}
+if(action==='callback'&&r.method==='GET'){const q=new URL(r.url).searchParams,s=await read(e,get(r,'oauth_state'));if(!s||s.state!==q.get('state')||!q.get('code'))return json({error:'Inicio de sesión inválido. Regresa a la tienda.'},400);const t=await fetch('https://oauth2.googleapis.com/token',{method:'POST',body:new URLSearchParams({code:q.get('code'),client_id:e.GOOGLE_CLIENT_ID,client_secret:e.GOOGLE_CLIENT_SECRET,redirect_uri:callback,grant_type:'authorization_code',code_verifier:s.verifier})});if(!t.ok)return json({error:'Google rechazó la autenticación'},401);const token=await t.json();const p=await fetch('https://openidconnect.googleapis.com/v1/userinfo',{headers:{Authorization:'Bearer '+token.access_token}});if(!p.ok)return json({error:'No se pudo verificar la cuenta'},401);const u=await p.json();if(u.email_verified!==true||!u.sub||!u.email)return json({error:'Correo no verificado'},403);await registerAccount(e.DB,u);const profile=await getProfile(e.DB,u.sub);return redirect(profile?'/':'/perfil.html?setup=1',[cookie('session',await seal(e,{sub:u.sub,email:u.email,name:u.name||'',exp:Date.now()+28800000}),28800),cookie('oauth_state','',0)])}
 if(action==='logout'&&r.method==='POST'){if(r.headers.get('Origin')!==origin)return json({error:'Origen inválido'},403);return redirect('/',[cookie('session','',0)])}
-if(action==='me'&&r.method==='GET'){const u=await read(e,get(r,'session'));if(!u||typeof u.sub!=='string'||typeof u.email!=='string')return json({authenticated:false});const profile=await getProfile(e.DB,u.sub);return json({authenticated:true,name:u.name,email:u.email,alias:profile?.alias||null,admin:u.email.toLowerCase()===e.ADMIN_EMAIL.trim().toLowerCase()})}
+if(action==='me'&&r.method==='GET'){const u=await read(e,get(r,'session'));if(!u||typeof u.sub!=='string'||typeof u.email!=='string')return json({authenticated:false});await registerAccount(e.DB,u);const profile=await getProfile(e.DB,u.sub);return json({authenticated:true,name:u.name,email:u.email,alias:profile?.alias||null,admin:u.email.toLowerCase()===e.ADMIN_EMAIL.trim().toLowerCase()})}
+if((action==='customers'||action==='customer-avatar')&&r.method==='GET'){
+ const u=await read(e,get(r,'session'));if(!u||typeof u.email!=='string'||u.email.toLowerCase()!==e.ADMIN_EMAIL.trim().toLowerCase())return json({error:'Acceso restringido al administrador'},403);
+ await ensureProfiles(e.DB);
+ const q=new URL(r.url).searchParams;
+ if(action==='customer-avatar'){
+  const id=q.get('id')||'';if(!/^[a-f0-9]{64}$/.test(id)||!e.IMAGES)return new Response(null,{status:404});
+  const o=await e.IMAGES.get('profiles/'+id+'.jpg');if(!o)return new Response(null,{status:404});
+  return new Response(o.body,{headers:{'Content-Type':'image/jpeg','Cache-Control':'private,no-store','X-Content-Type-Options':'nosniff','Cross-Origin-Resource-Policy':'same-origin'}});
+ }
+ const offset=Number(q.get('offset')||'0'),search=(q.get('q')||'').trim().slice(0,60).toLowerCase();
+ if(!Number.isSafeInteger(offset)||offset<0||offset>1000000)return json({error:'Paginación inválida'},400);
+ const table=await e.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='yape_orders'").first();
+ const counts=table?"(SELECT COUNT(*) FROM yape_orders o WHERE o.user_id=a.user_id AND o.product_id>0)":"0";
+ const completed=table?"(SELECT COUNT(*) FROM yape_orders o WHERE o.user_id=a.user_id AND o.product_id>0 AND o.status='delivered')":"0";
+ const where=" WHERE (?='' OR instr(COALESCE(a.alias_key,''),?)>0 OR instr(lower(a.name),?)>0)";
+ const rows=await e.DB.prepare("SELECT a.user_id,a.alias,a.name,a.registered_at,"+counts+" AS orders,"+completed+" AS delivered FROM customer_accounts a"+where+" ORDER BY a.registered_at DESC,a.user_id LIMIT 51 OFFSET ?").bind(search,search,search,offset).all();
+ const totals=await e.DB.prepare('SELECT COUNT(*) AS total,COUNT(alias) AS complete FROM customer_accounts').first();
+ const customers=await Promise.all(rows.results.slice(0,50).map(async ({user_id,...rest})=>({...rest,photo:Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',enc.encode(user_id))),x=>x.toString(16).padStart(2,'0')).join('')})));
+ return json({customers,total:totals.total,complete:totals.complete,next:rows.results.length>50?offset+50:null});
+}
 if(action==='avatar'){
  const u=await read(e,get(r,'session'));if(!u||typeof u.sub!=='string'||!u.sub)return json({error:'Inicia sesión con Google'},401);
  if(!e.IMAGES)return json({error:'Almacenamiento de fotos no disponible'},503);
@@ -48,10 +68,10 @@ if(action==='alias'&&r.method==='POST'){
  const u=await read(e,get(r,'session'));if(!u||typeof u.sub!=='string'||!u.sub||typeof u.email!=='string'||!u.email)return json({error:'Inicia sesión con Google'},401);
  const raw=await r.text();if(raw.length>512)return json({error:'Solicitud demasiado larga'},400);
  let body;try{body=JSON.parse(raw)}catch{return json({error:'Solicitud inválida'},400)}
- const alias=typeof body?.alias==='string'?body.alias.trim():'';
- if(!validAlias(alias))return json({error:'Usa de 3 a 24 letras, números o guiones bajos. Los nombres reservados no están permitidos.'},400);
- await ensureProfiles(e.DB);
- const saved=await e.DB.prepare('INSERT OR IGNORE INTO customer_profiles(user_id,alias,created_at) VALUES(?,?,?)').bind(u.sub,alias,Date.now()).run();
+ const alias=normalizeAlias(body?.alias);
+ if(!validAlias(alias))return json({error:'Escribe un alias de 1 a 60 caracteres visibles.'},400);
+ await registerAccount(e.DB,u);
+ const saved=await e.DB.prepare('UPDATE OR IGNORE customer_accounts SET alias=?,alias_key=? WHERE user_id=? AND alias IS NULL').bind(alias,aliasKey(alias),u.sub).run();
  if(saved.meta.changes!==1){const existing=await getProfile(e.DB,u.sub);if(existing)return json({ok:true,alias:existing.alias});return json({error:'Ese alias ya está en uso. Elige otro.'},409)}
  return json({ok:true,alias});
 }
