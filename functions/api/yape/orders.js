@@ -3,8 +3,8 @@ import {catalog} from '../catalog.js';
 
 const ORIGIN='https://thenabijo.pages.dev';
 const TTL=15*60*1000;
-// Public interface testing only: real checkout is intentionally locked until release review.
-const LIVE_PAYMENTS=false;
+// Merchant authorized live checkout; deployment must explicitly enable payments.
+const LIVE_PAYMENTS=true;
 const receiver={number:'927806395',name:'Joel Hua*',qr:'/assets/yape-qr.png'};
 const balanceSQL="COALESCE(SUM(CASE WHEN product_id=0 AND status='paid' THEN cents WHEN product_id>0 AND status IN ('paid','delivered') AND payment_id LIKE 'wallet:%' THEN -cents ELSE 0 END),0)";
 async function balance(db,user){return (await db.prepare("SELECT "+balanceSQL+" AS cents FROM yape_orders WHERE user_id=?").bind(user).first()).cents;}
