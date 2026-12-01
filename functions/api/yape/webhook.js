@@ -1,0 +1,18 @@
+export async function onRequestPost({request,env}){
+const reply=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store'}});
+if(!env.YAPE_WEBHOOK_SECRET||env.YAPE_WEBHOOK_SECRET.length<32||!env.DB)return reply({error:'Webhook no configurado'},503);
+const enc=new TextEncoder(),hash=async s=>new Uint8Array(await crypto.subtle.digest('SHA-256',enc.encode(s)));
+const a=await hash(request.headers.get('X-Webhook-Secret')||''),b=await hash(env.YAPE_WEBHOOK_SECRET);let diff=0;for(let i=0;i<a.length;i++)diff|=a[i]^b[i];if(diff)return reply({error:'No autorizado'},401);
+try{
+const raw=await request.text();if(raw.length>4000)return reply({error:'Mensaje demasiado largo'},400);
+let message=raw;if(request.headers.get('Content-Type')?.includes('application/json'))message=JSON.parse(raw).message;
+if(typeof message!=='string')return reply({error:'Mensaje inválido'},400);
+const m=message.normalize('NFC').match(/te envi[oó] un pago por S\/\s*(\d{1,7}(?:[.,]\d{1,2})?)\s*\.\s*El c[oó]d\. de seguridad es:\s*(\d{3})(?!\d)/i);
+if(!m)return reply({error:'Formato de notificación no reconocido'},422);
+const cents=Math.round(Number(m[1].replace(',','.'))*100);if(cents<=0)return reply({error:'Importe inválido'},400);
+const fingerprint=Array.from(await hash(message.trim().replace(/\s+/g,' ')),x=>x.toString(16).padStart(2,'0')).join('');
+await env.DB.prepare('CREATE TABLE IF NOT EXISTS yape_inbox (id TEXT PRIMARY KEY, cents INTEGER NOT NULL, code TEXT NOT NULL, received INTEGER NOT NULL, status TEXT NOT NULL DEFAULT \'review\')').run();
+const result=await env.DB.prepare('INSERT OR IGNORE INTO yape_inbox(id,cents,code,received) VALUES(?,?,?,?)').bind(fingerprint,cents,m[2],Date.now()).run();
+return reply({ok:true,registered:result.meta.changes===1,mode:'review',amountCent:cents});
+}catch{return reply({error:'No se pudo registrar la notificación'},503)}
+}
