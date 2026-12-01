@@ -16,7 +16,15 @@ async function call(data){
 }
 function render(o){
   active=o;show('Realiza únicamente el importe exacto. La confirmación requiere revisión del administrador.');
-  section.append(node('strong','S/ '+(o.cents/100).toFixed(2)),node('p','Destinatario: '+o.receiver.name),node('p','Número Yape: '+o.receiver.number),node('p','Pedido: '+o.orderId),node('p','Vence: '+new Date(o.expires).toLocaleString('es-PE')));
+  section.append(node('strong','S/ '+(o.cents/100).toFixed(2)),node('p','Destinatario: '+o.receiver.name));
+  const qr=node('img');qr.src='/assets/yape-qr.png';qr.alt='Código QR de Yape del destinatario';qr.width=245;qr.height=233;qr.style.cssText='display:block;width:min(100%,245px);height:auto;margin:12px auto;border:8px solid white;border-radius:14px;background:white';
+  section.append(node('p','Escanea el QR desde Yape o paga al número:'),qr);
+  const row=node('div'),number=node('input'),copy=node('button','COPIAR NÚMERO'),feedback=node('p','');
+  row.style.cssText='display:flex;gap:8px;align-items:center;flex-wrap:wrap';
+  number.value=o.receiver.number;number.readOnly=true;number.setAttribute('aria-label','Número de Yape');number.style.cssText='flex:1;min-width:130px;margin:0;text-align:center;font-weight:800';
+  copy.type='button';copy.style.cssText='width:auto;flex:1;min-width:130px';feedback.setAttribute('role','status');
+  copy.onclick=async()=>{try{await navigator.clipboard.writeText(o.receiver.number);feedback.textContent='¡Número copiado!';copy.textContent='COPIADO ✓'}catch{number.focus();number.select();feedback.textContent='Selecciona y copia el número manualmente.'}};
+  row.append(number,copy);section.append(row,feedback,node('p','Comprueba el nombre del destinatario antes de pagar.'),node('p','Pedido: '+o.orderId),node('p','Vence: '+new Date(o.expires).toLocaleString('es-PE')));
   const form=node('form'),label=node('label','Código de seguridad de Yape (3 dígitos)'),input=node('input'),submit=node('button','ENVIAR A REVISIÓN'),status=node('p','');
   label.htmlFor='yapeCode';input.id='yapeCode';input.inputMode='numeric';input.pattern='[0-9]{3}';input.maxLength=3;input.required=true;input.autocomplete='off';
   status.setAttribute('role','status');form.append(label,input,submit,status);section.append(form);
