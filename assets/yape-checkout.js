@@ -17,14 +17,12 @@ async function call(data){
 function walletOption(o){
   const box=node('div'),button=node('button','PAGAR CON SALDO DE MI BILLETERA'),msg=node('p','');
   button.type='button';button.style.marginTop='14px';msg.setAttribute('role','status');box.append(button,msg);section.append(box);
-  const key='thenabijo-wallet-buy:'+o.orderId;
-  let requestId;try{requestId=sessionStorage.getItem(key)||crypto.randomUUID();sessionStorage.setItem(key,requestId)}catch{requestId=crypto.randomUUID()}
   button.onclick=async()=>{
     if(button.disabled)return;
     if(!confirm('¿Usar S/ '+(o.cents/100).toFixed(2)+' de tu billetera para esta compra? No lo hagas si ya pagaste por Yape.'))return;
     button.disabled=true;const my=epoch;
     try{
-      const j=await call({action:'wallet_buy',requestId,productId:o.productId,playerId:o.playerId,expectedCents:o.cents});
+      const j=await call({action:'wallet_buy',orderId:o.orderId,expectedCents:o.cents});
       forget();if(my!==epoch)return;show('Compra pagada con saldo. Entrega pendiente. Saldo restante: S/ '+(j.balanceCent/100).toFixed(2));const link=node('a','Consultar Mis pedidos');link.href='/mis-pedidos.html';section.append(link);active=null;
     }catch(e){msg.textContent=e.message;button.disabled=false}
   };
