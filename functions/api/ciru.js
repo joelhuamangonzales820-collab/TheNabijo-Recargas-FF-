@@ -29,6 +29,10 @@ export async function onRequest({request,env}){
   const q=new URL(request.url).searchParams;
   if(request.method==='GET'){
    const view=q.get('view')||'setup';
+   if(view==='message-preview'){
+    const field=messageField(env)||'regalo';
+    return json({test:true,providerCalled:false,field,fieldConfigured:!!messageField(env),message:MESSAGE,payload:{productId:'crate',cantidad:100,playerId:'123456789',referencia:'thenabijo-ejemplo-no-enviar',[field]:MESSAGE}});
+   }
    if(view==='products')return json(await ciru(env,'/productos'));
    if(view==='balance')return json(await ciru(env,'/saldo'));
    if(view==='status'){
