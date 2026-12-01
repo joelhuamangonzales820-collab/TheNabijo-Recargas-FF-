@@ -1,4 +1,4 @@
-import {birthdayRoute} from '../../_lib/birthdays.js';
+import {birthdayRoute,ensureBirthdays} from '../../_lib/birthdays.js';
 import {ensureProfiles,getProfile,validAlias,registerAccount,normalizeAlias,aliasKey} from '../../_lib/customer-profile.js';
 const enc=new TextEncoder();
 const b64=b=>btoa(String.fromCharCode(...b)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
@@ -29,13 +29,14 @@ if((action==='customers'||action==='customer-avatar')&&r.method==='GET'){
   const o=await e.IMAGES.get('profiles/'+id+'.jpg');if(!o)return new Response(null,{status:404});
   return new Response(o.body,{headers:{'Content-Type':'image/jpeg','Cache-Control':'private,no-store','X-Content-Type-Options':'nosniff','Cross-Origin-Resource-Policy':'same-origin'}});
  }
+ await ensureBirthdays(e.DB);
  const offset=Number(q.get('offset')||'0'),search=(q.get('q')||'').trim().slice(0,60).toLowerCase();
  if(!Number.isSafeInteger(offset)||offset<0||offset>1000000)return json({error:'Paginación inválida'},400);
  const table=await e.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='yape_orders'").first();
  const counts=table?"(SELECT COUNT(*) FROM yape_orders o WHERE o.user_id=a.user_id AND o.product_id>0)":"0";
  const completed=table?"(SELECT COUNT(*) FROM yape_orders o WHERE o.user_id=a.user_id AND o.product_id>0 AND o.status='delivered')":"0";
  const where=" WHERE (?='' OR instr(COALESCE(a.alias_key,''),?)>0 OR instr(lower(a.name),?)>0)";
- const rows=await e.DB.prepare("SELECT a.user_id,a.alias,a.name,a.registered_at,"+counts+" AS orders,"+completed+" AS delivered FROM customer_accounts a"+where+" ORDER BY a.registered_at DESC,a.user_id LIMIT 51 OFFSET ?").bind(search,search,search,offset).all();
+ const rows=await e.DB.prepare("SELECT a.user_id,a.alias,a.name,a.registered_at,b.birth_date,"+counts+" AS orders,"+completed+" AS delivered FROM customer_accounts a LEFT JOIN birthday_profiles b ON b.user_id=a.user_id"+where+" ORDER BY a.registered_at DESC,a.user_id LIMIT 51 OFFSET ?").bind(search,search,search,offset).all();
  const totals=await e.DB.prepare('SELECT COUNT(*) AS total,COUNT(alias) AS complete FROM customer_accounts').first();
  const customers=await Promise.all(rows.results.slice(0,50).map(async ({user_id,...rest})=>({...rest,photo:Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',enc.encode(user_id))),x=>x.toString(16).padStart(2,'0')).join('')})));
  return json({customers,total:totals.total,complete:totals.complete,next:rows.results.length>50?offset+50:null});

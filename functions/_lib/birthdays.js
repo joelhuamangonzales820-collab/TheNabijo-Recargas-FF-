@@ -8,7 +8,7 @@ function validDate(d,today){
  const x=new Date(d+'T00:00:00Z');return Number.isFinite(x.getTime())&&x.toISOString().slice(0,10)===d;
 }
 function isBirthday(d,p){return d&&(d.slice(5)===p.month+'-'+p.day||(d.slice(5)==='02-29'&&!leap(Number(p.year))&&p.month==='03'&&p.day==='01'))}
-async function ensure(db){
+export async function ensureBirthdays(db){
  await db.batch([
  db.prepare("CREATE TABLE IF NOT EXISTS birthday_profiles (user_id TEXT PRIMARY KEY, birth_date TEXT NOT NULL, recorded_at INTEGER NOT NULL)"),
  db.prepare("CREATE TABLE IF NOT EXISTS birthday_claims (user_id TEXT NOT NULL, year INTEGER NOT NULL, birth_date TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN ('pending','approved','rejected','delivered')), prize TEXT, requested_at INTEGER NOT NULL, reviewed_at INTEGER, delivered_at INTEGER, PRIMARY KEY(user_id,year))")
@@ -18,7 +18,7 @@ async function body(r){const raw=await r.text();if(raw.length>2048)throw Error('
 export async function birthdayRoute(r,db,u,admin){
  if(!db)return json({error:'Base de datos no disponible'},503);
  if(!['GET','POST'].includes(r.method))return json({error:'Método no permitido'},405);
- await ensure(db);
+ await ensureBirthdays(db);
  const p=limaDay(),today=iso(p),year=Number(p.year);
  if(admin){
   if(r.method==='GET'){
