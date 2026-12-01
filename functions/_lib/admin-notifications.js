@@ -24,10 +24,14 @@ export async function adminNotifications(r,db,u){
  const args=[since,u.sub,u.sub,since,...(purchases?[since,since]:[]),u.sub];
  if(r.method==='POST'){
   let b;try{const raw=await r.text();if(raw.length>20000)return json({error:'Solicitud demasiado grande'},400);b=JSON.parse(raw)}catch{return json({error:'Solicitud inválida'},400)}
+  if(b.all===true){
+   await db.prepare(sql+'INSERT OR IGNORE INTO admin_notification_reads(admin_id,event_id,read_at) SELECT ?,id,? FROM feed WHERE unread=1').bind(...args,u.sub,now).run();
+  }else{
   if(!Array.isArray(b.ids)||!b.ids.length||b.ids.length>50||b.ids.some(x=>typeof x!=='string'||x.length>250))return json({error:'Notificaciones inválidas'},400);
   const allowed=(await db.prepare(sql+'SELECT id FROM feed WHERE unread=1 ORDER BY occurred DESC,id LIMIT 50').bind(...args).all()).results.map(x=>x.id);
   const chosen=[...new Set(b.ids)].filter(x=>allowed.includes(x));if(chosen.length)await db.batch(chosen.map(id=>db.prepare('INSERT OR IGNORE INTO admin_notification_reads(admin_id,event_id,read_at) VALUES(?,?,?)').bind(u.sub,id,now)));
   return json({ok:true});
+  }
  }
  const count=await db.prepare(sql+'SELECT COUNT(*) AS unread FROM feed WHERE unread=1').bind(...args).first();
  const rows=await db.prepare(sql+'SELECT * FROM feed ORDER BY unread DESC,occurred DESC,id LIMIT 50').bind(...args).all();
