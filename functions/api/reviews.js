@@ -1,16 +1,30 @@
 export async function onRequestGet({request,env}){
  const reply=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
+ const missing=()=>new Response(null,{status:404,headers:{'Cache-Control':'no-store'}});
  if(!env.DB)return reply({error:'Valoraciones no disponibles'},503);
  try{
-  const exists=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('order_ratings','yape_orders','review_publication')").all();
-  if(!exists.results.some(r=>r.name==='order_ratings')||!exists.results.some(r=>r.name==='yape_orders'))return reply({average:null,total:0,reviews:[],next:null});
-  const q=new URL(request.url).searchParams,offset=Number(q.get('offset')||'0');
+  const exists=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('order_ratings','yape_orders','review_publication','review_identity')").all();
+  const tables=new Set(exists.results.map(x=>x.name)),q=new URL(request.url).searchParams;
+  if(q.has('photo')){
+   const id=q.get('photo');
+   if(!env.IMAGES||!/^[a-f0-9-]{36}$/.test(id)||!['order_ratings','yape_orders','review_publication','review_identity'].every(t=>tables.has(t)))return missing();
+   const row=await env.DB.prepare("SELECT o.user_id FROM review_identity i JOIN review_publication p ON p.order_id=i.order_id JOIN order_ratings r ON r.order_id=i.order_id JOIN yape_orders o ON o.id=i.order_id WHERE i.public_id=? AND p.visible=1 AND o.status='delivered' AND o.product_id>0").bind(id).first();
+   if(!row)return missing();
+   const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(row.user_id));
+   const key='profiles/'+Array.from(new Uint8Array(digest),x=>x.toString(16).padStart(2,'0')).join('')+'.jpg';
+   const photo=await env.IMAGES.get(key);if(!photo)return missing();
+   return new Response(photo.body,{headers:{'Content-Type':'image/jpeg','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Cross-Origin-Resource-Policy':'same-origin'}});
+  }
+  if(!tables.has('order_ratings')||!tables.has('yape_orders'))return reply({average:null,total:0,reviews:[],next:null});
+  const offset=Number(q.get('offset')||'0');
   if(!Number.isSafeInteger(offset)||offset<0||offset>1000000)return reply({error:'Paginación inválida'},400);
+  const listSQL=tables.has('review_identity')?"SELECT r.stars,r.comment,r.rated_at,i.alias,i.public_id FROM order_ratings r JOIN yape_orders o ON o.id=r.order_id JOIN review_publication p ON p.order_id=r.order_id LEFT JOIN review_identity i ON i.order_id=r.order_id WHERE o.status='delivered' AND o.product_id>0 AND p.visible=1 AND (r.comment<>'' OR i.public_id IS NOT NULL) ORDER BY r.rated_at DESC,r.order_id DESC LIMIT 13 OFFSET ?":"SELECT r.stars,r.comment,r.rated_at FROM order_ratings r JOIN yape_orders o ON o.id=r.order_id JOIN review_publication p ON p.order_id=r.order_id WHERE o.status='delivered' AND o.product_id>0 AND p.visible=1 AND r.comment<>'' ORDER BY r.rated_at DESC,r.order_id DESC LIMIT 13 OFFSET ?";
   const result=await env.DB.batch([
-   env.DB.prepare("SELECT AVG(r.stars) AS average, COUNT(*) AS total FROM order_ratings r JOIN yape_orders o ON o.id=r.order_id WHERE o.status='delivered'"),
-   exists.results.some(r=>r.name==='review_publication')?env.DB.prepare("SELECT r.stars,r.comment,r.rated_at FROM order_ratings r JOIN yape_orders o ON o.id=r.order_id JOIN review_publication p ON p.order_id=r.order_id WHERE o.status='delivered' AND p.visible=1 AND r.comment<>'' ORDER BY r.rated_at DESC,r.order_id DESC LIMIT 13 OFFSET ?").bind(offset):env.DB.prepare('SELECT 1 WHERE 0')
+   env.DB.prepare("SELECT AVG(r.stars) AS average, COUNT(*) AS total FROM order_ratings r JOIN yape_orders o ON o.id=r.order_id WHERE o.status='delivered' AND o.product_id>0"),
+   tables.has('review_publication')?env.DB.prepare(listSQL).bind(offset):env.DB.prepare('SELECT 1 WHERE 0')
   ]);
   const summary=result[0].results[0],rows=result[1].results;
-  return reply({average:summary.average,total:summary.total,reviews:rows.slice(0,12),next:rows.length>12?offset+12:null});
+  const reviews=rows.slice(0,12).map(({stars,comment,rated_at,alias,public_id})=>({stars,comment,rated_at,alias:alias||null,photo:public_id?'/api/reviews?photo='+public_id:null}));
+  return reply({average:summary.average,total:summary.total,reviews,next:rows.length>12?offset+12:null});
  }catch(e){console.error('Public ratings unavailable',e?.name);return reply({error:'Valoraciones no disponibles'},503)}
 }
