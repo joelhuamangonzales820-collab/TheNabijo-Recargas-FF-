@@ -2,6 +2,12 @@ import {catalog} from './catalog.js';
 const BASE='https://cirustore-api.cirustore-api.workers.dev/v1';
 const MESSAGE='Gracias por tu compra con TheNabijo';
 const ORIGIN='https://thenabijo.pages.dev';
+function messageField(env){
+ const f=env.CIRU_MESSAGE_FIELD;
+ return typeof f==='string'&&/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(f)&&!['productId','cantidad','playerId','referencia','constructor','prototype','__proto__'].includes(f)?f:null;
+}
+function enabled(env){return env.CIRU_DISPATCH_ENABLED==='true'&&!!messageField(env)}
+
 const json=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
 const un64=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/').padEnd(Math.ceil(s.length/4)*4,'=')),c=>c.charCodeAt(0));
 async function admin(request,env){
@@ -34,7 +40,7 @@ export async function onRequest({request,env}){
    const mappings=(await env.DB.prepare('SELECT * FROM ciru_mapping').all()).results;
    const exists=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='yape_orders'").first();
    const paid=exists?(await env.DB.prepare("SELECT o.id,o.product_id,o.product_name,o.player_id,o.cents,d.state,d.remote_id,d.reference FROM yape_orders o LEFT JOIN ciru_dispatch d ON d.order_id=o.id WHERE o.status='paid' AND o.product_id>0 ORDER BY o.created DESC LIMIT 100").all()).results:[];
-   return json({message:MESSAGE,live:false,eligible:eligible.map(({id,name,cents,category})=>({id,name,cents,category})),mappings,paid});
+   return json({message:MESSAGE,live:enabled(env),messageConfigured:!!messageField(env),eligible:eligible.map(({id,name,cents,category})=>({id,name,cents,category})),mappings,paid});
   }
   if(request.method!=='POST'||request.headers.get('Origin')!==ORIGIN)return json({error:'Solicitud no autorizada'},403);
   const raw=await request.text();if(raw.length>4000)return json({error:'Solicitud demasiado larga'},400);
@@ -45,7 +51,38 @@ export async function onRequest({request,env}){
    await env.DB.prepare("INSERT INTO ciru_mapping VALUES(?,?,?,?) ON CONFLICT(product_id) DO UPDATE SET provider_id=excluded.provider_id,quantity=excluded.quantity,max_cost=excluded.max_cost").bind(p.id,b.providerId,b.quantity,b.maxCost).run();
    return json({ok:true});
   }
-  // No debit is permitted until the exact gift-message field, product format and final provider states are verified.
-  return json({error:'Envíos reales bloqueados: falta confirmar el contrato de personalización y estados de CiruStore.'},409);
+  if(b.action==='dispatch'){
+   if(!enabled(env))return json({error:'Envíos bloqueados hasta confirmar y configurar el parámetro oficial del mensaje personalizado.'},409);
+   if(b.confirmed!==true||typeof b.orderId!=='string'||!/^[a-f0-9-]{36}$/i.test(b.orderId))return json({error:'Confirma el envío del pedido pagado.'},400);
+   const o=await env.DB.prepare("SELECT id,product_id,player_id,cents FROM yape_orders WHERE id=? AND status='paid' AND product_id>0 AND payment_id IS NOT NULL").bind(b.orderId).first();
+   if(!o||!/^\d{5,20}$/.test(o.player_id)||!eligible.some(x=>x.id===o.product_id))return json({error:'Pedido pagado no disponible para CiruStore.'},409);
+   const m=await env.DB.prepare('SELECT * FROM ciru_mapping WHERE product_id=?').bind(o.product_id).first();
+   if(!m)return json({error:'Vincula primero el producto exacto de CiruStore.'},409);
+   const previous=await env.DB.prepare('SELECT state,reference,remote_id FROM ciru_dispatch WHERE order_id=?').bind(o.id).first();
+   if(previous)return json({error:'Este pedido ya tiene un intento de envío. Consulta su estado; no lo repitas.',dispatch:previous},409);
+   // Verify product, permitted quantity, and current estimated cost before any paid request.
+   const products=await ciru(env,'/productos'),p=products.productos?.find(x=>x.id===m.provider_id);
+   if(!p||!Number.isSafeInteger(p.min)||!Number.isSafeInteger(p.max)||!Number.isSafeInteger(p.precioCent)||p.precioCent<=0||typeof p.porUnidad!=='boolean'||m.quantity<p.min||m.quantity>p.max)return json({error:'Producto o cantidad no confirmados en el catálogo del proveedor.'},409);
+   const cost=p.porUnidad?p.precioCent*m.quantity:p.precioCent;
+   if(!Number.isSafeInteger(cost)||cost<=0||cost>m.max_cost||cost>o.cents)return json({error:'El costo actual supera el límite autorizado.'},409);
+   const account=await ciru(env,'/saldo');
+   if(!Number.isSafeInteger(account.saldoCent)||account.saldoCent<cost||account.plan?.activo!==true)return json({error:'Saldo insuficiente o plan de CiruStore no activo.'},409);
+   const reference='thenabijo-'+o.id;
+   // Persist a unique claim before contacting the provider. Never auto-retry an ambiguous request.
+   const claim=await env.DB.prepare("INSERT OR IGNORE INTO ciru_dispatch(order_id,reference,provider_id,quantity,state,updated) SELECT id,?,?,?,'sending',? FROM yape_orders WHERE id=? AND status='paid'").bind(reference,m.provider_id,m.quantity,Date.now(),o.id).run();
+   if(claim.meta.changes!==1)return json({error:'El pedido cambió o ya fue reclamado para envío.'},409);
+   try{
+    const payload={productId:m.provider_id,cantidad:m.quantity,playerId:o.player_id,referencia:reference,[messageField(env)]:MESSAGE};
+    const response=await ciru(env,'/pedidos',payload);
+    if(typeof response.id!=='string'||!response.id||response.id.length>200||typeof response.estado!=='string')throw Error('Respuesta de creación incompleta');
+    const state=Number.isSafeInteger(response.totalCent)&&response.totalCent===cost?'submitted':'needs_review';
+    await env.DB.prepare('UPDATE ciru_dispatch SET state=?,remote_id=?,remote_state=?,updated=? WHERE order_id=?').bind(state,response.id,response.estado.slice(0,100),Date.now(),o.id).run();
+    return json({ok:true,state,id:response.id,estado:response.estado,totalCent:response.totalCent,saldoCent:response.saldoCent,reference});
+   }catch(e){
+    await env.DB.prepare("UPDATE ciru_dispatch SET state='needs_review',updated=? WHERE order_id=? AND state='sending'").bind(Date.now(),o.id).run();
+    return json({error:'Resultado incierto. Revisa CiruStore con esta referencia antes de cualquier otro envío.',reference},502);
+   }
+  }
+  return json({error:'Acción no disponible'},400);
  }catch(e){return json({error:e?.name==='AbortError'?'CiruStore no respondió a tiempo.':'No se pudo completar la operación de CiruStore.'},502)}
 }
