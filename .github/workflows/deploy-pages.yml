@@ -1,38 +1,24 @@
-name: Publicar tienda
+name: Validar tienda antes de publicar
 on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths:
-      - 'index.html'
-      - 'assets/**'
-      - '.github/workflows/deploy-pages.yml'
+  pull_request:
+    branches: [main]
 permissions:
   contents: read
-concurrency:
-  group: thenabijo-pages
-  cancel-in-progress: false
 jobs:
-  publicar:
+  validar:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Preparar archivos públicos
+      - name: Comprobar archivos
         run: |
           set -eu
-          mkdir -p dist
-          cp index.html dist/
-          cp -r assets dist/
-          test -s dist/assets/banner.webp
-          for i in 1 2 3 4 5 6 7; do test -s "dist/assets/producto-$i.webp"; done
-      - name: Publicar en Cloudflare Pages
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: |
-          set -eu
-          branch=$(curl --silent --show-error --fail --header "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/pages/projects/thenabijo" | jq -er '.result.production_branch | select(length > 0)')
-          npx --yes wrangler@4 pages deploy dist --project-name=thenabijo --branch="$branch"
+          for file in index.html perfil.html billetera.html mis-pedidos.html yape-review.html assets/yape-checkout.js assets/public-reviews.js functions/api/yape/orders.js functions/api/yape/webhook.js; do test -s "$file"; done
+          find functions assets -name '*.js' -type f -exec sh -c 'for f do node --input-type=module --check < "$f" || exit 1; done' sh {} +
+      # Cloudflare Pages' existing Git integration publishes the whole repository.
+      # Do not upload an assets-only dist directory over the live Functions deployment.
