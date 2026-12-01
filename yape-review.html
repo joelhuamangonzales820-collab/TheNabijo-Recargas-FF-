@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Revisión Yape · TheNabijo</title>
+<style>body{background:#071225;color:#fff;font:16px system-ui;max-width:1100px;margin:auto;padding:20px}a{color:#ffd044}article{background:#13243c;padding:18px;border-radius:14px;margin:14px 0;overflow-wrap:anywhere}button{background:#ffd044;border:0;border-radius:10px;padding:12px;cursor:pointer}p{margin:8px 0;color:#dae5f4}h2{font-size:18px}.warning{color:#ffd044}</style>
+<h1>Revisión de pedidos Yape</h1><p><a href="/admin">Volver al panel</a></p>
+<p>Las coincidencias de notificaciones son indicios, no confirmaciones bancarias. Comprueba cada operación en Yape. Esta pantalla no aprueba ni entrega pedidos.</p>
+<button id="refresh">Actualizar pedidos</button><p id="status" role="status"></p><main id="orders"></main>
+<script>
+const status=document.querySelector('#status'),list=document.querySelector('#orders'),button=document.querySelector('#refresh');
+function line(parent,key,value){const p=document.createElement('p'),b=document.createElement('b');b.textContent=key+': ';p.append(b,document.createTextNode(String(value)));parent.append(p)}
+async function load(){button.disabled=true;status.textContent='Cargando…';list.replaceChildren();try{const r=await fetch('/api/yape/orders',{cache:'no-store'}),j=await r.json();if(!r.ok)throw Error(j.error);status.textContent=j.orders.length+' pedidos recientes';for(const o of j.orders){const a=document.createElement('article'),h=document.createElement('h2');h.textContent=o.product_name+' · S/ '+(o.cents/100).toFixed(2);a.append(h);line(a,'Pedido',o.id);line(a,'Jugador',o.nickname+' · '+o.player_id);line(a,'Creación',new Date(o.created).toLocaleString('es-PE'));line(a,'Estado',o.status==='awaiting'?'Esperando código':o.status);if(o.code){line(a,'Código',o.code);line(a,'Coincidencias disponibles',o.candidates);line(a,'Otros pedidos con datos coincidentes',o.competing_claims);const p=document.createElement('p');p.className='warning';p.textContent=o.candidates===1&&o.competing_claims===0?'Coincidencia única. Verifica en Yape antes de aprobar.':'No confirmar: coincidencia ausente, ambigua o reclamada por varios pedidos.';a.append(p)}list.append(a)}}catch(e){status.textContent=e.message||'No se pudo cargar'}finally{button.disabled=false}}
+button.onclick=load;load();
+</script></html>
