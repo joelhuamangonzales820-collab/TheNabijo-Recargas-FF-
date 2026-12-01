@@ -148,6 +148,7 @@ export async function onRequest({request,env}){
       if(!Number.isSafeInteger(body.productId)||typeof body.playerId!=='string'||!/^\d{5,20}$/.test(body.playerId))return json({error:'Producto o ID inválido'},400);
       const p=(await catalog(env.DB)).find(x=>x.id===body.productId&&x.active===1);
       if(!p)return json({error:'Producto no disponible'},404);
+      if(['passes','evo'].includes(p.category)&&body.mailboxEmpty!==true)return json({error:'Confirma que el correo del juego está vacío para recibir el regalo.'},400);
       const verified=await env.DB.prepare('SELECT data FROM player_cache WHERE id=? AND expires>?').bind(body.playerId,now).first();
       let player;try{player=JSON.parse(verified?.data||'null')}catch{}
       if(player?.valido!==true)return json({error:'Verifica nuevamente tu ID de Free Fire'},409);
