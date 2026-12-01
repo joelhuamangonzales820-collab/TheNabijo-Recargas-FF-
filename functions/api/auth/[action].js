@@ -19,9 +19,33 @@ if(action==='login'&&r.method==='GET'){const state=random(),verifier=random();co
 if(action==='callback'&&r.method==='GET'){const q=new URL(r.url).searchParams,s=await read(e,get(r,'oauth_state'));if(!s||s.state!==q.get('state')||!q.get('code'))return json({error:'Inicio de sesión inválido. Regresa a la tienda.'},400);const t=await fetch('https://oauth2.googleapis.com/token',{method:'POST',body:new URLSearchParams({code:q.get('code'),client_id:e.GOOGLE_CLIENT_ID,client_secret:e.GOOGLE_CLIENT_SECRET,redirect_uri:callback,grant_type:'authorization_code',code_verifier:s.verifier})});if(!t.ok)return json({error:'Google rechazó la autenticación'},401);const token=await t.json();const p=await fetch('https://openidconnect.googleapis.com/v1/userinfo',{headers:{Authorization:'Bearer '+token.access_token}});if(!p.ok)return json({error:'No se pudo verificar la cuenta'},401);const u=await p.json();if(u.email_verified!==true||!u.sub||!u.email)return json({error:'Correo no verificado'},403);const profile=await getProfile(e.DB,u.sub);return redirect(profile?'/':'/perfil.html?setup=1',[cookie('session',await seal(e,{sub:u.sub,email:u.email,name:u.name||'',exp:Date.now()+28800000}),28800),cookie('oauth_state','',0)])}
 if(action==='logout'&&r.method==='POST'){if(r.headers.get('Origin')!==origin)return json({error:'Origen inválido'},403);return redirect('/',[cookie('session','',0)])}
 if(action==='me'&&r.method==='GET'){const u=await read(e,get(r,'session'));if(!u||typeof u.sub!=='string'||typeof u.email!=='string')return json({authenticated:false});const profile=await getProfile(e.DB,u.sub);return json({authenticated:true,name:u.name,email:u.email,alias:profile?.alias||null,admin:u.email.toLowerCase()===e.ADMIN_EMAIL.trim().toLowerCase()})}
+if(action==='avatar'){
+ const u=await read(e,get(r,'session'));if(!u||typeof u.sub!=='string'||!u.sub)return json({error:'Inicia sesión con Google'},401);
+ if(!e.IMAGES)return json({error:'Almacenamiento de fotos no disponible'},503);
+ const digest=await crypto.subtle.digest('SHA-256',enc.encode(u.sub));
+ const path='profiles/'+Array.from(new Uint8Array(digest),x=>x.toString(16).padStart(2,'0')).join('')+'.jpg';
+ if(r.method==='GET'){
+  const o=await e.IMAGES.get(path);if(!o)return new Response(null,{status:404,headers:{'Cache-Control':'no-store'}});
+  return new Response(o.body,{headers:{'Content-Type':'image/jpeg','Cache-Control':'private,no-store','X-Content-Type-Options':'nosniff','Cross-Origin-Resource-Policy':'same-origin'}});
+ }
+ if(r.headers.get('Origin')!==origin)return json({error:'Origen inválido'},403);
+ if(!await getProfile(e.DB,u.sub))return json({error:'Crea tu alias antes de añadir una foto'},403);
+ if(r.method==='DELETE'){await e.IMAGES.delete(path);return json({ok:true})}
+ if(r.method!=='POST')return json({error:'Método no permitido'},405);
+ if(r.headers.get('Content-Type')!=='image/jpeg')return json({error:'Formato de imagen inválido'},415);
+ const limit=300*1024;
+ if(Number(r.headers.get('Content-Length'))>limit)return json({error:'Foto demasiado grande'},413);
+ if(!r.body)return json({error:'Foto vacía'},400);
+ const reader=r.body.getReader(),parts=[];let size=0;
+ while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>limit){await reader.cancel();return json({error:'Foto demasiado grande'},413)}parts.push(value)}
+ const bytes=new Uint8Array(size);let pos=0;for(const p of parts){bytes.set(p,pos);pos+=p.byteLength}
+ if(size<4||bytes[0]!==255||bytes[1]!==216||bytes[2]!==255||bytes[size-2]!==255||bytes[size-1]!==217)return json({error:'Foto JPEG inválida'},400);
+ await e.IMAGES.put(path,bytes,{httpMetadata:{contentType:'image/jpeg'}});
+ return json({ok:true});
+}
 if(action==='alias'&&r.method==='POST'){
  if(r.headers.get('Origin')!==origin)return json({error:'Origen inválido'},403);
- const u=await read(e,get(r,'session'));if(!u||typeof u.sub!=='string'||!u.sub)return json({error:'Inicia sesión con Google'},401);
+ const u=await read(e,get(r,'session'));if(!u||typeof u.sub!=='string'||!u.sub||typeof u.email!=='string'||!u.email)return json({error:'Inicia sesión con Google'},401);
  const raw=await r.text();if(raw.length>512)return json({error:'Solicitud demasiado larga'},400);
  let body;try{body=JSON.parse(raw)}catch{return json({error:'Solicitud inválida'},400)}
  const alias=typeof body?.alias==='string'?body.alias.trim():'';
