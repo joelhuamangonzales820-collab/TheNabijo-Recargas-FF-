@@ -2,6 +2,9 @@ import {catalog} from '../catalog.js';
 
 const ORIGIN='https://thenabijo.pages.dev';
 const TTL=15*60*1000;
+const receiver={number:'927806395',name:'Joel Hua*',qr:'/assets/yape-qr.png'};
+const balanceSQL="COALESCE(SUM(CASE WHEN product_id=0 AND status='paid' THEN cents WHEN product_id>0 AND status IN ('paid','delivered') AND payment_id LIKE 'wallet:%' THEN -cents ELSE 0 END),0)";
+async function balance(db,user){return (await db.prepare("SELECT "+balanceSQL+" AS cents FROM yape_orders WHERE user_id=?").bind(user).first()).cents;}
 const json=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
 const un64=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/').padEnd(Math.ceil(s.length/4)*4,'=')),c=>c.charCodeAt(0));
 async function session(request,env){
@@ -36,6 +39,10 @@ export async function onRequest({request,env}){
     await schema(env.DB);
     if(request.method==='GET'){
       const query=new URL(request.url).searchParams;
+      if(query.get('view')==='wallet'){
+        const rows=await env.DB.prepare("SELECT id,cents,created,expires,CASE WHEN status='awaiting' AND expires<? THEN 'expired' ELSE status END AS status,CASE WHEN product_id=0 THEN 'credit' ELSE 'debit' END AS kind FROM yape_orders WHERE user_id=? AND (product_id=0 OR payment_id LIKE 'wallet:%') ORDER BY created DESC LIMIT 100").bind(Date.now(),u.sub).all();
+        return json({balanceCent:await balance(env.DB,u.sub),movements:rows.results});
+      }
       if(query.get('view')==='mine'){
         // Never accept a user ID from the browser. Scope all rows to the verified session.
         const cursor=query.get('before'),cursorId=query.get('beforeId');
@@ -43,12 +50,12 @@ export async function onRequest({request,env}){
         const before=cursor===null?null:Number(cursor);
         if(before!==null&&(!Number.isSafeInteger(before)||before<0||!(/^[a-f0-9-]{36}$/i.test(cursorId))))return json({error:'Paginación inválida'},400);
         const now=Date.now();
-        const rows=await env.DB.prepare("SELECT id,product_name,player_id,nickname,cents,created,expires,submitted,CASE WHEN status='awaiting' AND expires<? THEN 'expired' ELSE status END AS status,(SELECT stars FROM order_ratings WHERE order_id=yape_orders.id) AS rating,(SELECT comment FROM order_ratings WHERE order_id=yape_orders.id) AS rating_comment FROM yape_orders WHERE user_id=? AND (? IS NULL OR created<? OR (created=? AND id<?)) ORDER BY created DESC,id DESC LIMIT 31").bind(now,u.sub,before,before,before,cursorId).all();
+        const rows=await env.DB.prepare("SELECT id,product_id,product_name,player_id,nickname,cents,created,expires,submitted,CASE WHEN status='awaiting' AND expires<? THEN 'expired' ELSE status END AS status,(SELECT stars FROM order_ratings WHERE order_id=yape_orders.id) AS rating,(SELECT comment FROM order_ratings WHERE order_id=yape_orders.id) AS rating_comment FROM yape_orders WHERE user_id=? AND product_id>0 AND (? IS NULL OR created<? OR (created=? AND id<?)) ORDER BY created DESC,id DESC LIMIT 31").bind(now,u.sub,before,before,before,cursorId).all();
         const items=rows.results.slice(0,30),last=items[items.length-1];
         return json({orders:items,next:rows.results.length>30?{before:last.created,beforeId:last.id}:null});
       }
       if(!admin)return json({error:'Acceso restringido'},403);
-      const rows=await env.DB.prepare("SELECT o.id,o.product_name,o.player_id,o.nickname,o.cents,o.created,o.expires,o.submitted,o.status,o.code,(SELECT stars FROM order_ratings WHERE order_id=o.id) AS rating,(SELECT comment FROM order_ratings WHERE order_id=o.id) AS rating_comment,(SELECT visible FROM review_publication WHERE order_id=o.id) AS review_visible,(SELECT a.approved_at FROM yape_approval_audit a WHERE a.order_id=o.id) AS approved_at,(SELECT COUNT(*) FROM yape_inbox p WHERE p.cents=o.cents AND p.code=o.code AND p.received BETWEEN o.created AND o.expires AND p.status='review' AND NOT EXISTS(SELECT 1 FROM yape_orders used WHERE used.payment_id=p.id)) AS candidates,(SELECT COUNT(*) FROM yape_orders other WHERE other.id<>o.id AND other.status='review' AND other.cents=o.cents AND other.code=o.code AND other.created<=o.expires AND other.expires>=o.created) AS competing_claims FROM yape_orders o ORDER BY o.created DESC LIMIT 100").all();
+      const rows=await env.DB.prepare("SELECT o.id,o.product_id,o.product_name,o.player_id,o.nickname,o.cents,o.created,o.expires,o.submitted,o.status,o.code,(SELECT stars FROM order_ratings WHERE order_id=o.id) AS rating,(SELECT comment FROM order_ratings WHERE order_id=o.id) AS rating_comment,(SELECT visible FROM review_publication WHERE order_id=o.id) AS review_visible,(SELECT a.approved_at FROM yape_approval_audit a WHERE a.order_id=o.id) AS approved_at,(SELECT COUNT(*) FROM yape_inbox p WHERE p.cents=o.cents AND p.code=o.code AND p.received BETWEEN o.created AND o.expires AND p.status='review' AND NOT EXISTS(SELECT 1 FROM yape_orders used WHERE used.payment_id=p.id)) AS candidates,(SELECT COUNT(*) FROM yape_orders other WHERE other.id<>o.id AND other.status='review' AND other.cents=o.cents AND other.code=o.code AND other.created<=o.expires AND other.expires>=o.created) AS competing_claims FROM yape_orders o ORDER BY o.created DESC LIMIT 100").all();
       const ratings=await env.DB.prepare('SELECT COUNT(*) AS total, AVG(stars) AS average FROM order_ratings').first();
       return json({orders:rows.results,ratings});
     }
@@ -67,7 +74,7 @@ export async function onRequest({request,env}){
       if(comment&&body.publishComment!==true)return json({error:'Acepta que tu comentario será público o envía solo las estrellas.'},400);
       // The transaction publishes only the newly inserted review, never a previously private review.
       const saved=await env.DB.batch([
-        env.DB.prepare("INSERT INTO order_ratings(order_id,stars,comment,rated_at) SELECT id,?,?,? FROM yape_orders WHERE id=? AND user_id=? AND status='delivered' ON CONFLICT(order_id) DO NOTHING").bind(body.stars,comment,now,body.orderId,u.sub),
+        env.DB.prepare("INSERT INTO order_ratings(order_id,stars,comment,rated_at) SELECT id,?,?,? FROM yape_orders WHERE id=? AND user_id=? AND status='delivered' AND product_id>0 ON CONFLICT(order_id) DO NOTHING").bind(body.stars,comment,now,body.orderId,u.sub),
         env.DB.prepare("INSERT INTO review_publication(order_id,visible) SELECT ?,1 WHERE changes()=1 AND ?=1 ON CONFLICT(order_id) DO NOTHING").bind(body.orderId,comment?1:0)
       ]);
       if(saved[0].meta.changes!==1)return json({error:'Solo puedes calificar una vez tus propios pedidos entregados.'},409);
@@ -94,7 +101,40 @@ export async function onRequest({request,env}){
         env.DB.prepare("INSERT OR IGNORE INTO yape_approval_audit(order_id,payment_id,bank_ref,admin_id,approved_at) SELECT id,payment_id,bank_ref,?,? FROM yape_orders WHERE id=? AND status='paid' AND bank_ref=?").bind(u.sub,now,body.orderId,ref)
       ]);
       if(result[0].meta.changes!==1)return json({error:'No se aprobó: el pedido cambió, el pago ya se usó o no existe una coincidencia única. Actualiza y revisa manualmente.'},409);
-      return json({ok:true,status:'paid',message:'Pago aprobado por el administrador. Entrega pendiente.'});
+      const order=await env.DB.prepare('SELECT product_id FROM yape_orders WHERE id=?').bind(body.orderId).first();
+      return json({ok:true,status:'paid',message:order?.product_id===0?'Recarga de billetera acreditada.':'Pago aprobado por el administrador. Entrega pendiente.'});
+    }
+    if(body.action==='wallet_topup'){
+      if(env.YAPE_CHECKOUT_ENABLED!=='true')return json({error:'Recargas aún no habilitadas. No realices transferencias.'},503);
+      const cents=body.cents;
+      if(!Number.isSafeInteger(cents)||cents<100||cents>50000)return json({error:'Ingresa un importe entre S/ 1 y S/ 500'},400);
+      const id=crypto.randomUUID(),expires=now+TTL;
+      const created=await env.DB.prepare("INSERT INTO yape_orders(id,user_id,product_id,product_name,player_id,nickname,cents,created,expires) SELECT ?,?,0,'Recarga de billetera','','',?,?,? WHERE (SELECT COUNT(*) FROM yape_orders WHERE user_id=? AND created>?)<5").bind(id,u.sub,cents,now,expires,u.sub,now-TTL).run();
+      if(created.meta.changes!==1)return json({error:'Demasiados pedidos recientes. Espera 15 minutos.'},429);
+      return json({orderId:id,cents,expires,receiver,status:'awaiting'});
+    }
+    if(body.action==='wallet_buy'){
+      if(env.YAPE_CHECKOUT_ENABLED!=='true')return json({error:'Compras con saldo aún no habilitadas'},503);
+      if(typeof body.requestId!=='string'||!/^[a-f0-9-]{36}$/i.test(body.requestId)||!Number.isSafeInteger(body.productId)||body.productId<=0||typeof body.playerId!=='string'||!/^\d{5,20}$/.test(body.playerId))return json({error:'Pedido inválido'},400);
+      const id=body.requestId;
+      const prior=await env.DB.prepare("SELECT id,product_id,player_id,cents,status FROM yape_orders WHERE id=? AND user_id=? AND payment_id=?").bind(id,u.sub,'wallet:'+id).first();
+      if(prior){
+        if(prior.product_id!==body.productId||prior.player_id!==body.playerId||prior.cents!==body.expectedCents)return json({error:'Solicitud anterior diferente'},409);
+        return json({ok:true,orderId:id,status:prior.status,balanceCent:await balance(env.DB,u.sub)});
+      }
+      const p=(await catalog(env.DB)).find(x=>x.id===body.productId&&x.active===1);
+      if(!p||!Number.isSafeInteger(p.cents)||p.cents<=0||p.cents!==body.expectedCents)return json({error:'El producto o precio cambió. Actualiza la tienda.'},409);
+      const verified=await env.DB.prepare('SELECT data FROM player_cache WHERE id=? AND expires>?').bind(body.playerId,now).first();
+      let player;try{player=JSON.parse(verified?.data||'null')}catch{}
+      if(player?.valido!==true)return json({error:'Verifica nuevamente tu ID'},409);
+      // Atomic INSERT checks the balance in the same statement that creates the debit.
+      const debit=await env.DB.prepare("INSERT OR IGNORE INTO yape_orders(id,user_id,product_id,product_name,player_id,nickname,cents,created,expires,status,payment_id) SELECT ?,?,?,?,?,?,?,?,?,'paid',? WHERE (SELECT "+balanceSQL+" FROM yape_orders WHERE user_id=?)>=? AND (SELECT COUNT(*) FROM yape_orders WHERE user_id=? AND created>?)<5").bind(id,u.sub,p.id,p.name,body.playerId,String(player.nickname||'').slice(0,120),p.cents,now,now+TTL,'wallet:'+id,u.sub,p.cents,u.sub,now-TTL).run();
+      if(debit.meta.changes!==1){
+        const existing=await env.DB.prepare("SELECT product_id,player_id,cents,status FROM yape_orders WHERE id=? AND user_id=? AND payment_id=?").bind(id,u.sub,'wallet:'+id).first();
+        if(existing&&existing.product_id===body.productId&&existing.player_id===body.playerId&&existing.cents===body.expectedCents)return json({ok:true,orderId:id,status:existing.status,balanceCent:await balance(env.DB,u.sub)});
+        return json({error:'Saldo insuficiente, pedido duplicado o límite de pedidos recientes.'},409);
+      }
+      return json({ok:true,orderId:id,status:'paid',balanceCent:await balance(env.DB,u.sub)});
     }
     if(body.action==='start'){
       // Payments stay disabled until the merchant explicitly enables the reviewed checkout.
