@@ -1,0 +1,70 @@
+import {catalog} from '../catalog.js';
+
+const ORIGIN='https://thenabijo.pages.dev';
+const TTL=15*60*1000;
+const json=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
+const un64=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/').padEnd(Math.ceil(s.length/4)*4,'=')),c=>c.charCodeAt(0));
+async function session(request,env){
+  try{
+    if(!env.SESSION_SECRET||env.SESSION_SECRET.length<32)return null;
+    const token=request.headers.get('Cookie')?.split(';').map(s=>s.trim()).find(s=>s.startsWith('session='))?.slice(8);
+    const [p,h,...rest]=token.split('.');
+    const enc=new TextEncoder(),key=await crypto.subtle.importKey('raw',enc.encode(env.SESSION_SECRET),{name:'HMAC',hash:'SHA-256'},false,['verify']);
+    if(rest.length||!await crypto.subtle.verify('HMAC',key,un64(h),enc.encode(p)))return null;
+    const u=JSON.parse(new TextDecoder().decode(un64(p)));
+    return typeof u.sub==='string'&&u.sub&&typeof u.email==='string'&&u.exp>Date.now()?u:null;
+  }catch{return null}
+}
+async function schema(db){
+  await db.batch([
+    db.prepare("CREATE TABLE IF NOT EXISTS yape_inbox (id TEXT PRIMARY KEY, cents INTEGER NOT NULL, code TEXT NOT NULL, received INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'review')"),
+    db.prepare("CREATE TABLE IF NOT EXISTS yape_orders (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, product_id INTEGER NOT NULL, product_name TEXT NOT NULL, player_id TEXT NOT NULL, nickname TEXT NOT NULL, cents INTEGER NOT NULL, created INTEGER NOT NULL, expires INTEGER NOT NULL, code TEXT, submitted INTEGER, status TEXT NOT NULL DEFAULT 'awaiting', payment_id TEXT UNIQUE, bank_ref TEXT UNIQUE)"),
+    db.prepare("CREATE INDEX IF NOT EXISTS yape_orders_user_created ON yape_orders(user_id,created)"),
+    db.prepare("CREATE INDEX IF NOT EXISTS yape_inbox_match ON yape_inbox(cents,code,received)")
+  ]);
+}
+export async function onRequest({request,env}){
+  if(new URL(request.url).origin!==ORIGIN)return json({error:'Origen no autorizado'},403);
+  if(!env.DB)return json({error:'Base de datos no configurada'},503);
+  const u=await session(request,env);
+  if(!u)return json({error:'Inicia sesión con Google'},401);
+  const admin=!!env.ADMIN_EMAIL&&u.email.toLowerCase()===env.ADMIN_EMAIL.trim().toLowerCase();
+  try{
+    await schema(env.DB);
+    if(request.method==='GET'){
+      if(!admin)return json({error:'Acceso restringido'},403);
+      const rows=await env.DB.prepare("SELECT o.id,o.product_name,o.player_id,o.nickname,o.cents,o.created,o.expires,o.submitted,o.status,o.code,(SELECT COUNT(*) FROM yape_inbox p WHERE p.cents=o.cents AND p.code=o.code AND p.received BETWEEN o.created AND o.expires AND p.status='review' AND NOT EXISTS(SELECT 1 FROM yape_orders used WHERE used.payment_id=p.id)) AS candidates,(SELECT COUNT(*) FROM yape_orders other WHERE other.id<>o.id AND other.status='review' AND other.cents=o.cents AND other.code=o.code AND other.created<=o.expires AND other.expires>=o.created) AS competing_claims FROM yape_orders o ORDER BY o.created DESC LIMIT 100").all();
+      return json({orders:rows.results});
+    }
+    if(request.method!=='POST'||request.headers.get('Origin')!==ORIGIN)return json({error:'Solicitud no autorizada'},403);
+    const raw=await request.text();
+    if(raw.length>2000)return json({error:'Solicitud demasiado larga'},400);
+    let body;try{body=JSON.parse(raw)}catch{return json({error:'Solicitud inválida'},400)}
+    if(!body||typeof body!=='object')return json({error:'Solicitud inválida'},400);
+    const now=Date.now();
+    if(body.action==='start'){
+      // Payments stay disabled until the merchant explicitly configures the destination.
+      const number=String(env.YAPE_RECEIVER_NUMBER||'').trim(),name=String(env.YAPE_RECEIVER_LABEL||'').trim();
+      if(env.YAPE_CHECKOUT_ENABLED!=='true'||!/^\d{9}$/.test(number)||!name||name.length>100)return json({error:'Pagos aún no habilitados. No realices transferencias.'},503);
+      if(!Number.isSafeInteger(body.productId)||typeof body.playerId!=='string'||!/^\d{5,20}$/.test(body.playerId))return json({error:'Producto o ID inválido'},400);
+      const p=(await catalog(env.DB)).find(x=>x.id===body.productId&&x.active===1);
+      if(!p)return json({error:'Producto no disponible'},404);
+      const verified=await env.DB.prepare('SELECT data FROM player_cache WHERE id=? AND expires>?').bind(body.playerId,now).first();
+      let player;try{player=JSON.parse(verified?.data||'null')}catch{}
+      if(player?.valido!==true)return json({error:'Verifica nuevamente tu ID de Free Fire'},409);
+      const id=crypto.randomUUID(),expires=now+TTL;
+      // One atomic statement bounds new orders even for simultaneous requests.
+      const created=await env.DB.prepare("INSERT INTO yape_orders(id,user_id,product_id,product_name,player_id,nickname,cents,created,expires) SELECT ?,?,?,?,?,?,?,?,? WHERE (SELECT COUNT(*) FROM yape_orders WHERE user_id=? AND created>?)<5").bind(id,u.sub,p.id,p.name,body.playerId,String(player.nickname||'').slice(0,120),p.cents,now,expires,u.sub,now-TTL).run();
+      if(created.meta.changes!==1)return json({error:'Demasiados pedidos recientes. Espera 15 minutos o contacta a soporte.'},429);
+      return json({orderId:id,cents:p.cents,product:p.name,expires,receiver:{number,name},status:'awaiting'});
+    }
+    if(body.action==='submit'){
+      if(typeof body.orderId!=='string'||!/^[a-f0-9-]{36}$/i.test(body.orderId)||typeof body.code!=='string'||!/^\d{3}$/.test(body.code))return json({error:'Ingresa los tres dígitos del código de seguridad'},400);
+      // Do not disclose whether a code exists. One submission per order; no automatic approval.
+      const saved=await env.DB.prepare("UPDATE yape_orders SET code=?,submitted=?,status='review' WHERE id=? AND user_id=? AND status='awaiting' AND expires>=?").bind(body.code,now,body.orderId,u.sub,now).run();
+      if(saved.meta.changes!==1)return json({error:'Pedido vencido, ya enviado o no disponible. Contacta a soporte si realizaste un pago.'},409);
+      return json({ok:true,orderId:body.orderId,status:'review',message:'Solicitud recibida. El pago y la entrega aún no están confirmados.'});
+    }
+    return json({error:'Acción inválida'},400);
+  }catch(e){console.error('Yape order operation failed',e?.name);return json({error:'No se pudo procesar la solicitud. Contacta a soporte si ya pagaste.'},503)}
+}
