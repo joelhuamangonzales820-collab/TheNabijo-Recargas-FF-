@@ -19,6 +19,7 @@ async function schema(db){
   await db.batch([
     db.prepare("CREATE TABLE IF NOT EXISTS yape_inbox (id TEXT PRIMARY KEY, cents INTEGER NOT NULL, code TEXT NOT NULL, received INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'review')"),
     db.prepare("CREATE TABLE IF NOT EXISTS yape_orders (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, product_id INTEGER NOT NULL, product_name TEXT NOT NULL, player_id TEXT NOT NULL, nickname TEXT NOT NULL, cents INTEGER NOT NULL, created INTEGER NOT NULL, expires INTEGER NOT NULL, code TEXT, submitted INTEGER, status TEXT NOT NULL DEFAULT 'awaiting', payment_id TEXT UNIQUE, bank_ref TEXT UNIQUE)"),
+    db.prepare("CREATE TABLE IF NOT EXISTS yape_approval_audit (order_id TEXT PRIMARY KEY, payment_id TEXT NOT NULL UNIQUE, bank_ref TEXT NOT NULL UNIQUE, admin_id TEXT NOT NULL, approved_at INTEGER NOT NULL)"),
     db.prepare("CREATE INDEX IF NOT EXISTS yape_orders_user_created ON yape_orders(user_id,created)"),
     db.prepare("CREATE INDEX IF NOT EXISTS yape_inbox_match ON yape_inbox(cents,code,received)")
   ]);
@@ -33,7 +34,7 @@ export async function onRequest({request,env}){
     await schema(env.DB);
     if(request.method==='GET'){
       if(!admin)return json({error:'Acceso restringido'},403);
-      const rows=await env.DB.prepare("SELECT o.id,o.product_name,o.player_id,o.nickname,o.cents,o.created,o.expires,o.submitted,o.status,o.code,(SELECT COUNT(*) FROM yape_inbox p WHERE p.cents=o.cents AND p.code=o.code AND p.received BETWEEN o.created AND o.expires AND p.status='review' AND NOT EXISTS(SELECT 1 FROM yape_orders used WHERE used.payment_id=p.id)) AS candidates,(SELECT COUNT(*) FROM yape_orders other WHERE other.id<>o.id AND other.status='review' AND other.cents=o.cents AND other.code=o.code AND other.created<=o.expires AND other.expires>=o.created) AS competing_claims FROM yape_orders o ORDER BY o.created DESC LIMIT 100").all();
+      const rows=await env.DB.prepare("SELECT o.id,o.product_name,o.player_id,o.nickname,o.cents,o.created,o.expires,o.submitted,o.status,o.code,(SELECT a.approved_at FROM yape_approval_audit a WHERE a.order_id=o.id) AS approved_at,(SELECT COUNT(*) FROM yape_inbox p WHERE p.cents=o.cents AND p.code=o.code AND p.received BETWEEN o.created AND o.expires AND p.status='review' AND NOT EXISTS(SELECT 1 FROM yape_orders used WHERE used.payment_id=p.id)) AS candidates,(SELECT COUNT(*) FROM yape_orders other WHERE other.id<>o.id AND other.status='review' AND other.cents=o.cents AND other.code=o.code AND other.created<=o.expires AND other.expires>=o.created) AS competing_claims FROM yape_orders o ORDER BY o.created DESC LIMIT 100").all();
       return json({orders:rows.results});
     }
     if(request.method!=='POST'||request.headers.get('Origin')!==ORIGIN)return json({error:'Solicitud no autorizada'},403);
@@ -42,6 +43,21 @@ export async function onRequest({request,env}){
     let body;try{body=JSON.parse(raw)}catch{return json({error:'Solicitud inválida'},400)}
     if(!body||typeof body!=='object')return json({error:'Solicitud inválida'},400);
     const now=Date.now();
+    if(body.action==='approve'){
+      if(!admin)return json({error:'Acceso restringido'},403);
+      if(body.confirmed!==true||typeof body.orderId!=='string'||!/^[a-f0-9-]{36}$/i.test(body.orderId)||typeof body.bankRef!=='string')return json({error:'Confirma la operación real en Yape e ingresa su número de operación'},400);
+      const ref=body.bankRef.trim().toUpperCase().replace(/[\s-]/g,'');
+      if(!/^[A-Z0-9]{6,64}$/.test(ref)||/^\d{3}$/.test(ref))return json({error:'Ingresa el identificador completo de la operación, no el código de seguridad'},400);
+      // Re-evaluate matches and competing claims atomically at approval time.
+      // Unique payment_id and bank_ref prevent double allocation, including concurrent approvals.
+      const available="p.cents=yape_orders.cents AND p.code=yape_orders.code AND p.received BETWEEN yape_orders.created AND yape_orders.expires AND p.status='review' AND NOT EXISTS(SELECT 1 FROM yape_orders used WHERE used.payment_id=p.id)";
+      const result=await env.DB.batch([
+        env.DB.prepare("UPDATE OR IGNORE yape_orders SET status='paid',bank_ref=?,payment_id=(SELECT p.id FROM yape_inbox p WHERE "+available+") WHERE id=? AND status='review' AND (SELECT COUNT(*) FROM yape_inbox p WHERE "+available+")=1 AND NOT EXISTS(SELECT 1 FROM yape_orders other WHERE other.id<>yape_orders.id AND other.status='review' AND other.cents=yape_orders.cents AND other.code=yape_orders.code AND other.created<=yape_orders.expires AND other.expires>=yape_orders.created)").bind(ref,body.orderId),
+        env.DB.prepare("INSERT OR IGNORE INTO yape_approval_audit(order_id,payment_id,bank_ref,admin_id,approved_at) SELECT id,payment_id,bank_ref,?,? FROM yape_orders WHERE id=? AND status='paid' AND bank_ref=?").bind(u.sub,now,body.orderId,ref)
+      ]);
+      if(result[0].meta.changes!==1)return json({error:'No se aprobó: el pedido cambió, el pago ya se usó o no existe una coincidencia única. Actualiza y revisa manualmente.'},409);
+      return json({ok:true,status:'paid',message:'Pago aprobado por el administrador. Entrega pendiente.'});
+    }
     if(body.action==='start'){
       // Payments stay disabled until the merchant explicitly enables the reviewed checkout.
       const number='927806395',name='Joel Hua*';
