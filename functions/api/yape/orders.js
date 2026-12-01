@@ -115,24 +115,19 @@ export async function onRequest({request,env}){
     }
     if(body.action==='wallet_buy'){
       if(env.YAPE_CHECKOUT_ENABLED!=='true')return json({error:'Compras con saldo aún no habilitadas'},503);
-      if(typeof body.requestId!=='string'||!/^[a-f0-9-]{36}$/i.test(body.requestId)||!Number.isSafeInteger(body.productId)||body.productId<=0||typeof body.playerId!=='string'||!/^\d{5,20}$/.test(body.playerId))return json({error:'Pedido inválido'},400);
-      const id=body.requestId;
-      const prior=await env.DB.prepare("SELECT id,product_id,player_id,cents,status FROM yape_orders WHERE id=? AND user_id=? AND payment_id=?").bind(id,u.sub,'wallet:'+id).first();
-      if(prior){
-        if(prior.product_id!==body.productId||prior.player_id!==body.playerId||prior.cents!==body.expectedCents)return json({error:'Solicitud anterior diferente'},409);
-        return json({ok:true,orderId:id,status:prior.status,balanceCent:await balance(env.DB,u.sub)});
-      }
-      const p=(await catalog(env.DB)).find(x=>x.id===body.productId&&x.active===1);
-      if(!p||!Number.isSafeInteger(p.cents)||p.cents<=0||p.cents!==body.expectedCents)return json({error:'El producto o precio cambió. Actualiza la tienda.'},409);
-      const verified=await env.DB.prepare('SELECT data FROM player_cache WHERE id=? AND expires>?').bind(body.playerId,now).first();
-      let player;try{player=JSON.parse(verified?.data||'null')}catch{}
-      if(player?.valido!==true)return json({error:'Verifica nuevamente tu ID'},409);
-      // Atomic INSERT checks the balance in the same statement that creates the debit.
-      const debit=await env.DB.prepare("INSERT OR IGNORE INTO yape_orders(id,user_id,product_id,product_name,player_id,nickname,cents,created,expires,status,payment_id) SELECT ?,?,?,?,?,?,?,?,?,'paid',? WHERE (SELECT "+balanceSQL+" FROM yape_orders WHERE user_id=?)>=? AND (SELECT COUNT(*) FROM yape_orders WHERE user_id=? AND created>?)<5").bind(id,u.sub,p.id,p.name,body.playerId,String(player.nickname||'').slice(0,120),p.cents,now,now+TTL,'wallet:'+id,u.sub,p.cents,u.sub,now-TTL).run();
+      if(typeof body.orderId!=='string'||!/^[a-f0-9-]{36}$/i.test(body.orderId)||!Number.isSafeInteger(body.expectedCents)||body.expectedCents<=0)return json({error:'Pedido inválido'},400);
+      const id=body.orderId,tag='wallet:'+id;
+      const o=await env.DB.prepare('SELECT id,product_id,player_id,cents,status,payment_id FROM yape_orders WHERE id=? AND user_id=? AND product_id>0').bind(id,u.sub).first();
+      if(!o||o.cents!==body.expectedCents)return json({error:'Pedido o precio inválido'},409);
+      if(o.payment_id===tag&&['paid','delivered'].includes(o.status))return json({ok:true,orderId:id,status:o.status,balanceCent:await balance(env.DB,u.sub)});
+      const p=(await catalog(env.DB)).find(x=>x.id===o.product_id&&x.active===1);
+      if(!p||p.cents!==o.cents)return json({error:'El producto o precio cambió. Actualiza la tienda.'},409);
+      // Transition the existing unpaid order and debit its owner's balance in one atomic statement.
+      const debit=await env.DB.prepare("UPDATE OR IGNORE yape_orders SET status='paid',payment_id=? WHERE id=? AND user_id=? AND product_id>0 AND cents=? AND status='awaiting' AND expires>=? AND payment_id IS NULL AND (SELECT "+balanceSQL+" FROM yape_orders WHERE user_id=?)>=?").bind(tag,id,u.sub,o.cents,now,u.sub,o.cents).run();
       if(debit.meta.changes!==1){
-        const existing=await env.DB.prepare("SELECT product_id,player_id,cents,status FROM yape_orders WHERE id=? AND user_id=? AND payment_id=?").bind(id,u.sub,'wallet:'+id).first();
-        if(existing&&existing.product_id===body.productId&&existing.player_id===body.playerId&&existing.cents===body.expectedCents)return json({ok:true,orderId:id,status:existing.status,balanceCent:await balance(env.DB,u.sub)});
-        return json({error:'Saldo insuficiente, pedido duplicado o límite de pedidos recientes.'},409);
+        const existing=await env.DB.prepare("SELECT status FROM yape_orders WHERE id=? AND user_id=? AND payment_id=?").bind(id,u.sub,tag).first();
+        if(existing&&['paid','delivered'].includes(existing.status))return json({ok:true,orderId:id,status:existing.status,balanceCent:await balance(env.DB,u.sub)});
+        return json({error:'Saldo insuficiente o pedido vencido/no disponible.'},409);
       }
       return json({ok:true,orderId:id,status:'paid',balanceCent:await balance(env.DB,u.sub)});
     }
