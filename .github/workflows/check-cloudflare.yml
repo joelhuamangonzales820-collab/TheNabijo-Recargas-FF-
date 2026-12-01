@@ -1,0 +1,20 @@
+name: Verificar Cloudflare
+on:
+  push:
+    paths:
+      - '.github/workflows/check-cloudflare.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verificar:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Comprobar acceso al proyecto sin modificarlo
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          curl --silent --show-error --fail --header "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/pages/projects/thenabijo" | jq -e '.success == true and .result.name == "thenabijo"' >/dev/null
+          echo 'Conexion verificada con el proyecto thenabijo.'
