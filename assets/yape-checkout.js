@@ -59,7 +59,7 @@ pay.onclick=async()=>{
   }
   busy=true;pay.disabled=true;show('Preparando pedido…');
   try{
-    const o=await call({action:'start',productId,playerId});
+    const o=await call({action:'start',productId,playerId,mailboxEmpty:document.querySelector('#mailbox-empty')?.checked===true});
     o.productId=productId;o.playerId=playerId;remember(o);
     if(my!==epoch||!dialog.open)return;
     price.textContent='S/ '+(o.cents/100).toFixed(2);render(o);
