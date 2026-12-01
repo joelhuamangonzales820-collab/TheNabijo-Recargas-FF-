@@ -26,6 +26,7 @@ async function schema(db){
     db.prepare("CREATE TABLE IF NOT EXISTS yape_inbox (id TEXT PRIMARY KEY, cents INTEGER NOT NULL, code TEXT NOT NULL, received INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'review')"),
     db.prepare("CREATE TABLE IF NOT EXISTS yape_orders (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, product_id INTEGER NOT NULL, product_name TEXT NOT NULL, player_id TEXT NOT NULL, nickname TEXT NOT NULL, cents INTEGER NOT NULL, created INTEGER NOT NULL, expires INTEGER NOT NULL, code TEXT, submitted INTEGER, status TEXT NOT NULL DEFAULT 'awaiting', payment_id TEXT UNIQUE, bank_ref TEXT UNIQUE)"),
     db.prepare("CREATE TABLE IF NOT EXISTS yape_approval_audit (order_id TEXT PRIMARY KEY, payment_id TEXT NOT NULL UNIQUE, bank_ref TEXT NOT NULL UNIQUE, admin_id TEXT NOT NULL, approved_at INTEGER NOT NULL)"),
+    db.prepare("CREATE TABLE IF NOT EXISTS yape_delivery_audit (order_id TEXT PRIMARY KEY REFERENCES yape_orders(id), admin_id TEXT NOT NULL, delivered_at INTEGER NOT NULL)"),
     db.prepare("CREATE TABLE IF NOT EXISTS order_ratings (order_id TEXT PRIMARY KEY REFERENCES yape_orders(id), stars INTEGER NOT NULL CHECK(stars BETWEEN 1 AND 5), comment TEXT NOT NULL DEFAULT '' CHECK(length(comment)<=500), rated_at INTEGER NOT NULL)"),
     db.prepare("CREATE TABLE IF NOT EXISTS review_publication (order_id TEXT PRIMARY KEY REFERENCES order_ratings(order_id), visible INTEGER NOT NULL DEFAULT 1 CHECK(visible IN (0,1)))"),
     db.prepare("CREATE TABLE IF NOT EXISTS review_identity (order_id TEXT PRIMARY KEY REFERENCES order_ratings(order_id), public_id TEXT NOT NULL UNIQUE, alias TEXT NOT NULL)"),
@@ -96,6 +97,16 @@ export async function onRequest({request,env}){
       const saved=await env.DB.prepare("UPDATE review_publication SET visible=0 WHERE order_id=? AND visible=1").bind(body.orderId).run();
       if(saved.meta.changes!==1)return json({error:'Comentario no publicado o ya oculto'},409);
       return json({ok:true,message:'Comentario ocultado. Las estrellas siguen contando.'});
+    }
+    if(body.action==='deliver'){
+      if(!admin)return json({error:'Acceso restringido'},403);
+      if(body.confirmed!==true||typeof body.orderId!=='string'||!/^[a-f0-9-]{36}$/i.test(body.orderId))return json({error:'Confirma que ya entregaste el producto'},400);
+      const saved=await env.DB.batch([
+        env.DB.prepare("UPDATE yape_orders SET status='delivered' WHERE id=? AND product_id>0 AND status='paid' AND payment_id IS NOT NULL").bind(body.orderId),
+        env.DB.prepare("INSERT OR IGNORE INTO yape_delivery_audit(order_id,admin_id,delivered_at) SELECT ?,?,? WHERE changes()=1").bind(body.orderId,u.sub,now)
+      ]);
+      if(saved[0].meta.changes!==1)return json({error:'Solo se pueden marcar como entregados los pedidos pagados pendientes de entrega'},409);
+      return json({ok:true,status:'delivered',message:'Entrega registrada. El cliente ya puede calificar la atención.'});
     }
     if(body.action==='approve'){
       if(!admin)return json({error:'Acceso restringido'},403);
