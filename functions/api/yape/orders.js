@@ -1,3 +1,4 @@
+import {getProfile} from '../../_lib/customer-profile.js';
 import {catalog} from '../catalog.js';
 
 const ORIGIN='https://thenabijo.pages.dev';
@@ -65,6 +66,7 @@ export async function onRequest({request,env}){
     let body;try{body=JSON.parse(raw)}catch{return json({error:'Solicitud inválida'},400)}
     if(!body||typeof body!=='object')return json({error:'Solicitud inválida'},400);
     const now=Date.now();
+    if(['start','wallet_topup','wallet_buy'].includes(body.action)&&!await getProfile(env.DB,u.sub))return json({error:'Crea tu alias en Perfil antes de comprar o recargar.',code:'ALIAS_REQUIRED'},403);
     if(body.action==='rate'){
       if(typeof body.orderId!=='string'||!/^[a-f0-9-]{36}$/i.test(body.orderId)||!Number.isInteger(body.stars)||body.stars<1||body.stars>5)return json({error:'Selecciona entre 1 y 5 estrellas'},400);
       if(body.comment!==undefined&&typeof body.comment!=='string')return json({error:'Comentario inválido'},400);
