@@ -1,3 +1,4 @@
+import {onRequestPost as verifyPlayer} from '../player.js';
 import {adminNotifications} from '../../_lib/admin-notifications.js';
 import {birthdayRoute,ensureBirthdays} from '../../_lib/birthdays.js';
 import {ensureProfiles,getProfile,validAlias,registerAccount,normalizeAlias,aliasKey} from '../../_lib/customer-profile.js';
@@ -13,6 +14,7 @@ async function read(e,s){try{const [p,h,...rest]=s.split('.');if(rest.length||!a
 const json=(o,status=200)=>Response.json(o,{status,headers:{'Cache-Control':'no-store'}});
 const redirect=(url,cookies=[])=>{const h=new Headers({Location:url,'Cache-Control':'no-store'});for(const c of cookies)h.append('Set-Cookie',c);return new Response(null,{status:302,headers:h})};
 const origin='https://thenabijo.pages.dev', callback=origin+'/api/auth/callback';
+const ensurePlayerProfiles=db=>db.prepare('CREATE TABLE IF NOT EXISTS customer_game_ids (user_id TEXT PRIMARY KEY,player_id TEXT NOT NULL,nickname TEXT NOT NULL,region TEXT NOT NULL,verified_at INTEGER NOT NULL)').run();
 export async function onRequest({request:r,env:e,params}){
 const action=params.action; if(!e.SESSION_SECRET||e.SESSION_SECRET.length<32||!e.GOOGLE_CLIENT_ID||!e.GOOGLE_CLIENT_SECRET||!e.ADMIN_EMAIL)return json({error:'Configuración pendiente'},503);
 if(new URL(r.url).origin!==origin)return json({error:'Origen no autorizado'},403);
@@ -30,17 +32,37 @@ if((action==='customers'||action==='customer-avatar')&&r.method==='GET'){
   const o=await e.IMAGES.get('profiles/'+id+'.jpg');if(!o)return new Response(null,{status:404});
   return new Response(o.body,{headers:{'Content-Type':'image/jpeg','Cache-Control':'private,no-store','X-Content-Type-Options':'nosniff','Cross-Origin-Resource-Policy':'same-origin'}});
  }
- await ensureBirthdays(e.DB);
+ await ensureBirthdays(e.DB);await ensurePlayerProfiles(e.DB);
  const offset=Number(q.get('offset')||'0'),search=(q.get('q')||'').trim().slice(0,60).toLowerCase();
  if(!Number.isSafeInteger(offset)||offset<0||offset>1000000)return json({error:'Paginación inválida'},400);
  const table=await e.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='yape_orders'").first();
  const counts=table?"(SELECT COUNT(*) FROM yape_orders o WHERE o.user_id=a.user_id AND o.product_id>0)":"0";
  const completed=table?"(SELECT COUNT(*) FROM yape_orders o WHERE o.user_id=a.user_id AND o.product_id>0 AND o.status='delivered')":"0";
- const where=" WHERE (?='' OR instr(COALESCE(a.alias_key,''),?)>0 OR instr(lower(a.name),?)>0)";
- const rows=await e.DB.prepare("SELECT a.user_id,a.alias,a.name,a.registered_at,b.birth_date,"+counts+" AS orders,"+completed+" AS delivered FROM customer_accounts a LEFT JOIN birthday_profiles b ON b.user_id=a.user_id"+where+" ORDER BY a.registered_at DESC,a.user_id LIMIT 51 OFFSET ?").bind(search,search,search,offset).all();
+ const where=" WHERE (?='' OR instr(COALESCE(a.alias_key,''),?)>0 OR instr(lower(a.name),?)>0 OR instr(COALESCE(g.player_id,''),?)>0)";
+ const rows=await e.DB.prepare("SELECT a.user_id,a.alias,a.name,a.registered_at,b.birth_date,g.player_id,g.nickname AS game_nickname,"+counts+" AS orders,"+completed+" AS delivered FROM customer_accounts a LEFT JOIN birthday_profiles b ON b.user_id=a.user_id LEFT JOIN customer_game_ids g ON g.user_id=a.user_id"+where+" ORDER BY a.registered_at DESC,a.user_id LIMIT 51 OFFSET ?").bind(search,search,search,search,offset).all();
  const totals=await e.DB.prepare('SELECT COUNT(*) AS total,COUNT(alias) AS complete FROM customer_accounts').first();
  const customers=await Promise.all(rows.results.slice(0,50).map(async ({user_id,...rest})=>({...rest,photo:Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',enc.encode(user_id))),x=>x.toString(16).padStart(2,'0')).join('')})));
  return json({customers,total:totals.total,complete:totals.complete,next:rows.results.length>50?offset+50:null});
+}
+if(action==='game-id'){
+ const u=await read(e,get(r,'session'));if(!u||typeof u.sub!=='string'||!u.sub||typeof u.email!=='string')return json({error:'Inicia sesión con Google'},401);
+ if(!await getProfile(e.DB,u.sub))return json({error:'Completa tu alias antes de guardar el ID'},403);
+ await ensurePlayerProfiles(e.DB);
+ if(r.method==='GET'){const player=await e.DB.prepare('SELECT player_id AS playerId,nickname,region,verified_at AS verifiedAt FROM customer_game_ids WHERE user_id=?').bind(u.sub).first();return json({player:player||null})}
+ if(r.headers.get('Origin')!==origin)return json({error:'Origen inválido'},403);
+ if(r.method==='DELETE'){await e.DB.prepare('DELETE FROM customer_game_ids WHERE user_id=?').bind(u.sub).run();return json({ok:true})}
+ if(r.method!=='POST')return json({error:'Método no permitido'},405);
+ const raw=await r.text();if(raw.length>512)return json({error:'Solicitud demasiado grande'},400);
+ let b;try{b=JSON.parse(raw)}catch{return json({error:'Solicitud inválida'},400)}
+ if(typeof b?.playerId!=='string'||!/^\d{5,20}$/.test(b.playerId))return json({error:'Ingresa un ID de Free Fire válido'},400);
+ const headers=new Headers(r.headers);headers.delete('Content-Length');headers.set('Content-Type','application/json');
+ const req=new Request(origin+'/api/player',{method:'POST',headers,body:JSON.stringify({playerId:b.playerId})});
+ const checked=await verifyPlayer({request:req,env:e});const data=await checked.json();
+ if(!checked.ok)return json({error:data.error||'No se pudo verificar el ID'},checked.status);
+ if(data.valido!==true)return json({error:'ID no encontrado. Revisa los números.'},400);
+ const player={playerId:b.playerId,nickname:String(data.nickname||'').slice(0,120),region:String(data.region||'').slice(0,32),verifiedAt:Date.now()};
+ await e.DB.prepare('INSERT INTO customer_game_ids(user_id,player_id,nickname,region,verified_at) VALUES(?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET player_id=excluded.player_id,nickname=excluded.nickname,region=excluded.region,verified_at=excluded.verified_at').bind(u.sub,player.playerId,player.nickname,player.region,player.verifiedAt).run();
+ return json({ok:true,player});
 }
 if(action==='notifications'){
  const u=await read(e,get(r,'session'));if(!u||typeof u.email!=='string'||u.email.toLowerCase()!==e.ADMIN_EMAIL.trim().toLowerCase())return json({error:'Acceso restringido'},403);
