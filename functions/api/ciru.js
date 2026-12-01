@@ -2,11 +2,14 @@ import {catalog} from './catalog.js';
 const BASE='https://cirustore-api.cirustore-api.workers.dev/v1';
 const MESSAGE='Gracias por tu compra con TheNabijo';
 const ORIGIN='https://thenabijo.pages.dev';
-function messageField(env){
- const f=env.CIRU_MESSAGE_FIELD;
- return typeof f==='string'&&/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(f)&&!['productId','cantidad','playerId','referencia','constructor','prototype','__proto__'].includes(f)?f:null;
+// Official CiruStore gift-message contract, confirmed by the provider documentation.
+const GIFT_PRODUCTS=new Set(['crate','token','pase-booyah','mx1','mx2','mx3','mx4','mx5','mx6']);
+function messageConfigured(){return MESSAGE.length>0&&MESSAGE.length<=100&&/^[A-Za-z0-9 .,]+$/.test(MESSAGE)}
+function enabled(env){return env.CIRU_DISPATCH_ENABLED==='true'&&messageConfigured()}
+function giftPayload(productId,cantidad,playerId,referencia){
+ if(!GIFT_PRODUCTS.has(productId)||!messageConfigured())throw Error('Producto o mensaje de regalo no admitido');
+ return {productId,cantidad,playerId,referencia,mensajeRegalo:MESSAGE};
 }
-function enabled(env){return env.CIRU_DISPATCH_ENABLED==='true'&&!!messageField(env)}
 
 const json=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
 const un64=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/').padEnd(Math.ceil(s.length/4)*4,'=')),c=>c.charCodeAt(0));
@@ -30,8 +33,7 @@ export async function onRequest({request,env}){
   if(request.method==='GET'){
    const view=q.get('view')||'setup';
    if(view==='message-preview'){
-    const field=messageField(env)||'regalo';
-    return json({test:true,providerCalled:false,field,fieldConfigured:!!messageField(env),message:MESSAGE,payload:{productId:'crate',cantidad:100,playerId:'123456789',referencia:'thenabijo-ejemplo-no-enviar',[field]:MESSAGE}});
+    return json({test:true,providerCalled:false,field:'mensajeRegalo',fieldConfigured:messageConfigured(),message:MESSAGE,payload:giftPayload('crate',100,'123456789','thenabijo-ejemplo-no-enviar')});
    }
    if(view==='products')return json(await ciru(env,'/productos'));
    if(view==='balance')return json(await ciru(env,'/saldo'));
@@ -44,24 +46,24 @@ export async function onRequest({request,env}){
    const mappings=(await env.DB.prepare('SELECT * FROM ciru_mapping').all()).results;
    const exists=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='yape_orders'").first();
    const paid=exists?(await env.DB.prepare("SELECT o.id,o.product_id,o.product_name,o.player_id,o.cents,d.state,d.remote_id,d.reference FROM yape_orders o LEFT JOIN ciru_dispatch d ON d.order_id=o.id WHERE o.status='paid' AND o.product_id>0 ORDER BY o.created DESC LIMIT 100").all()).results:[];
-   return json({message:MESSAGE,live:enabled(env),messageConfigured:!!messageField(env),eligible:eligible.map(({id,name,cents,category})=>({id,name,cents,category})),mappings,paid});
+   return json({message:MESSAGE,live:enabled(env),messageConfigured:messageConfigured(),eligible:eligible.map(({id,name,cents,category})=>({id,name,cents,category})),mappings,paid});
   }
   if(request.method!=='POST'||request.headers.get('Origin')!==ORIGIN)return json({error:'Solicitud no autorizada'},403);
   const raw=await request.text();if(raw.length>4000)return json({error:'Solicitud demasiado larga'},400);
   const b=JSON.parse(raw);
   if(b.action==='map'){
    const p=eligible.find(x=>x.id===b.productId);
-   if(!p||typeof b.providerId!=='string'||!/^[A-Za-z0-9_-]{1,80}$/.test(b.providerId)||!Number.isSafeInteger(b.quantity)||b.quantity<1||b.quantity>10000||!Number.isSafeInteger(b.maxCost)||b.maxCost<1||b.maxCost>p.cents)return json({error:'Mapeo o límite de costo inválido'},400);
+   if(!p||typeof b.providerId!=='string'||!GIFT_PRODUCTS.has(b.providerId)||!Number.isSafeInteger(b.quantity)||b.quantity<1||b.quantity>10000||!Number.isSafeInteger(b.maxCost)||b.maxCost<1||b.maxCost>p.cents)return json({error:'Mapeo o límite de costo inválido'},400);
    await env.DB.prepare("INSERT INTO ciru_mapping VALUES(?,?,?,?) ON CONFLICT(product_id) DO UPDATE SET provider_id=excluded.provider_id,quantity=excluded.quantity,max_cost=excluded.max_cost").bind(p.id,b.providerId,b.quantity,b.maxCost).run();
    return json({ok:true});
   }
   if(b.action==='dispatch'){
-   if(!enabled(env))return json({error:'Envíos bloqueados hasta confirmar y configurar el parámetro oficial del mensaje personalizado.'},409);
+   if(!enabled(env))return json({error:'Envíos deshabilitados por configuración o mensaje personalizado inválido.'},409);
    if(b.confirmed!==true||typeof b.orderId!=='string'||!/^[a-f0-9-]{36}$/i.test(b.orderId))return json({error:'Confirma el envío del pedido pagado.'},400);
    const o=await env.DB.prepare("SELECT id,product_id,player_id,cents FROM yape_orders WHERE id=? AND status='paid' AND product_id>0 AND payment_id IS NOT NULL").bind(b.orderId).first();
    if(!o||!/^\d{5,20}$/.test(o.player_id)||!eligible.some(x=>x.id===o.product_id))return json({error:'Pedido pagado no disponible para CiruStore.'},409);
    const m=await env.DB.prepare('SELECT * FROM ciru_mapping WHERE product_id=?').bind(o.product_id).first();
-   if(!m)return json({error:'Vincula primero el producto exacto de CiruStore.'},409);
+   if(!m||!GIFT_PRODUCTS.has(m.provider_id))return json({error:'Vincula primero un producto de regalo compatible de CiruStore.'},409);
    const previous=await env.DB.prepare('SELECT state,reference,remote_id FROM ciru_dispatch WHERE order_id=?').bind(o.id).first();
    if(previous)return json({error:'Este pedido ya tiene un intento de envío. Consulta su estado; no lo repitas.',dispatch:previous},409);
    // Verify product, permitted quantity, and current estimated cost before any paid request.
@@ -76,7 +78,7 @@ export async function onRequest({request,env}){
    const claim=await env.DB.prepare("INSERT OR IGNORE INTO ciru_dispatch(order_id,reference,provider_id,quantity,state,updated) SELECT id,?,?,?,'sending',? FROM yape_orders WHERE id=? AND status='paid'").bind(reference,m.provider_id,m.quantity,Date.now(),o.id).run();
    if(claim.meta.changes!==1)return json({error:'El pedido cambió o ya fue reclamado para envío.'},409);
    try{
-    const payload={productId:m.provider_id,cantidad:m.quantity,playerId:o.player_id,referencia:reference,[messageField(env)]:MESSAGE};
+    const payload=giftPayload(m.provider_id,m.quantity,o.player_id,reference);
     const response=await ciru(env,'/pedidos',payload);
     if(typeof response.id!=='string'||!response.id||response.id.length>200||typeof response.estado!=='string')throw Error('Respuesta de creación incompleta');
     const state=Number.isSafeInteger(response.totalCent)&&response.totalCent===cost?'submitted':'needs_review';
