@@ -21,6 +21,7 @@ async function schema(db){
     db.prepare("CREATE TABLE IF NOT EXISTS yape_orders (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, product_id INTEGER NOT NULL, product_name TEXT NOT NULL, player_id TEXT NOT NULL, nickname TEXT NOT NULL, cents INTEGER NOT NULL, created INTEGER NOT NULL, expires INTEGER NOT NULL, code TEXT, submitted INTEGER, status TEXT NOT NULL DEFAULT 'awaiting', payment_id TEXT UNIQUE, bank_ref TEXT UNIQUE)"),
     db.prepare("CREATE TABLE IF NOT EXISTS yape_approval_audit (order_id TEXT PRIMARY KEY, payment_id TEXT NOT NULL UNIQUE, bank_ref TEXT NOT NULL UNIQUE, admin_id TEXT NOT NULL, approved_at INTEGER NOT NULL)"),
     db.prepare("CREATE TABLE IF NOT EXISTS order_ratings (order_id TEXT PRIMARY KEY REFERENCES yape_orders(id), stars INTEGER NOT NULL CHECK(stars BETWEEN 1 AND 5), comment TEXT NOT NULL DEFAULT '' CHECK(length(comment)<=500), rated_at INTEGER NOT NULL)"),
+    db.prepare("CREATE TABLE IF NOT EXISTS review_publication (order_id TEXT PRIMARY KEY REFERENCES order_ratings(order_id), visible INTEGER NOT NULL DEFAULT 1 CHECK(visible IN (0,1)))"),
     db.prepare("CREATE INDEX IF NOT EXISTS yape_orders_user_created ON yape_orders(user_id,created)"),
     db.prepare("CREATE INDEX IF NOT EXISTS yape_inbox_match ON yape_inbox(cents,code,received)")
   ]);
@@ -47,7 +48,7 @@ export async function onRequest({request,env}){
         return json({orders:items,next:rows.results.length>30?{before:last.created,beforeId:last.id}:null});
       }
       if(!admin)return json({error:'Acceso restringido'},403);
-      const rows=await env.DB.prepare("SELECT o.id,o.product_name,o.player_id,o.nickname,o.cents,o.created,o.expires,o.submitted,o.status,o.code,(SELECT stars FROM order_ratings WHERE order_id=o.id) AS rating,(SELECT comment FROM order_ratings WHERE order_id=o.id) AS rating_comment,(SELECT a.approved_at FROM yape_approval_audit a WHERE a.order_id=o.id) AS approved_at,(SELECT COUNT(*) FROM yape_inbox p WHERE p.cents=o.cents AND p.code=o.code AND p.received BETWEEN o.created AND o.expires AND p.status='review' AND NOT EXISTS(SELECT 1 FROM yape_orders used WHERE used.payment_id=p.id)) AS candidates,(SELECT COUNT(*) FROM yape_orders other WHERE other.id<>o.id AND other.status='review' AND other.cents=o.cents AND other.code=o.code AND other.created<=o.expires AND other.expires>=o.created) AS competing_claims FROM yape_orders o ORDER BY o.created DESC LIMIT 100").all();
+      const rows=await env.DB.prepare("SELECT o.id,o.product_name,o.player_id,o.nickname,o.cents,o.created,o.expires,o.submitted,o.status,o.code,(SELECT stars FROM order_ratings WHERE order_id=o.id) AS rating,(SELECT comment FROM order_ratings WHERE order_id=o.id) AS rating_comment,(SELECT visible FROM review_publication WHERE order_id=o.id) AS review_visible,(SELECT a.approved_at FROM yape_approval_audit a WHERE a.order_id=o.id) AS approved_at,(SELECT COUNT(*) FROM yape_inbox p WHERE p.cents=o.cents AND p.code=o.code AND p.received BETWEEN o.created AND o.expires AND p.status='review' AND NOT EXISTS(SELECT 1 FROM yape_orders used WHERE used.payment_id=p.id)) AS candidates,(SELECT COUNT(*) FROM yape_orders other WHERE other.id<>o.id AND other.status='review' AND other.cents=o.cents AND other.code=o.code AND other.created<=o.expires AND other.expires>=o.created) AS competing_claims FROM yape_orders o ORDER BY o.created DESC LIMIT 100").all();
       const ratings=await env.DB.prepare('SELECT COUNT(*) AS total, AVG(stars) AS average FROM order_ratings').first();
       return json({orders:rows.results,ratings});
     }
@@ -63,9 +64,22 @@ export async function onRequest({request,env}){
       const comment=(body.comment||'').trim();
       if(comment.length>500)return json({error:'El comentario admite hasta 500 caracteres'},400);
       // Ownership, completed delivery and a single review per order are enforced in one SQL statement.
-      const saved=await env.DB.prepare("INSERT INTO order_ratings(order_id,stars,comment,rated_at) SELECT id,?,?,? FROM yape_orders WHERE id=? AND user_id=? AND status='delivered' ON CONFLICT(order_id) DO NOTHING").bind(body.stars,comment,now,body.orderId,u.sub).run();
-      if(saved.meta.changes!==1)return json({error:'Solo puedes calificar una vez tus propios pedidos entregados.'},409);
+      if(comment&&body.publishComment!==true)return json({error:'Acepta que tu comentario será público o envía solo las estrellas.'},400);
+      // The transaction publishes only the newly inserted review, never a previously private review.
+      const saved=await env.DB.batch([
+        env.DB.prepare("INSERT INTO order_ratings(order_id,stars,comment,rated_at) SELECT id,?,?,? FROM yape_orders WHERE id=? AND user_id=? AND status='delivered' ON CONFLICT(order_id) DO NOTHING").bind(body.stars,comment,now,body.orderId,u.sub),
+        env.DB.prepare("INSERT INTO review_publication(order_id,visible) SELECT ?,1 WHERE changes()=1 AND ?=1 ON CONFLICT(order_id) DO NOTHING").bind(body.orderId,comment?1:0)
+      ]);
+      if(saved[0].meta.changes!==1)return json({error:'Solo puedes calificar una vez tus propios pedidos entregados.'},409);
       return json({ok:true,rating:body.stars,comment,message:'¡Gracias por compartir tu experiencia!'});
+    }
+    if(body.action==='hide_review'){
+      if(!admin)return json({error:'Acceso restringido'},403);
+      if(typeof body.orderId!=='string'||!/^[a-f0-9-]{36}$/i.test(body.orderId))return json({error:'Pedido inválido'},400);
+      // Hide public text for privacy/abuse; never remove its stars from the score.
+      const saved=await env.DB.prepare("UPDATE review_publication SET visible=0 WHERE order_id=? AND visible=1").bind(body.orderId).run();
+      if(saved.meta.changes!==1)return json({error:'Comentario no publicado o ya oculto'},409);
+      return json({ok:true,message:'Comentario ocultado. Las estrellas siguen contando.'});
     }
     if(body.action==='approve'){
       if(!admin)return json({error:'Acceso restringido'},403);
