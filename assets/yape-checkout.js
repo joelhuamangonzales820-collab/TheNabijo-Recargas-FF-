@@ -14,6 +14,21 @@ async function call(data){
   const r=await fetch('/api/yape/orders',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
   const j=await r.json();if(!r.ok)throw Error(j.error||'No se pudo completar la solicitud');return j;
 }
+function walletOption(o){
+  const box=node('div'),button=node('button','PAGAR CON SALDO DE MI BILLETERA'),msg=node('p','');
+  button.type='button';button.style.marginTop='14px';msg.setAttribute('role','status');box.append(button,msg);section.append(box);
+  const key='thenabijo-wallet-buy:'+o.orderId;
+  let requestId;try{requestId=sessionStorage.getItem(key)||crypto.randomUUID();sessionStorage.setItem(key,requestId)}catch{requestId=crypto.randomUUID()}
+  button.onclick=async()=>{
+    if(button.disabled)return;
+    if(!confirm('¿Usar S/ '+(o.cents/100).toFixed(2)+' de tu billetera para esta compra? No lo hagas si ya pagaste por Yape.'))return;
+    button.disabled=true;const my=epoch;
+    try{
+      const j=await call({action:'wallet_buy',requestId,productId:o.productId,playerId:o.playerId,expectedCents:o.cents});
+      forget();if(my!==epoch)return;show('Compra pagada con saldo. Entrega pendiente. Saldo restante: S/ '+(j.balanceCent/100).toFixed(2));const link=node('a','Consultar Mis pedidos');link.href='/mis-pedidos.html';section.append(link);active=null;
+    }catch(e){msg.textContent=e.message;button.disabled=false}
+  };
+}
 function render(o){
   active=o;show('Realiza únicamente el importe exacto. La confirmación requiere revisión del administrador.');
   section.append(node('strong','S/ '+(o.cents/100).toFixed(2)),node('p','Destinatario: '+o.receiver.name));
@@ -28,6 +43,7 @@ function render(o){
   const form=node('form'),label=node('label','Código de seguridad de Yape (3 dígitos)'),input=node('input'),submit=node('button','ENVIAR A REVISIÓN'),status=node('p','');
   label.htmlFor='yapeCode';input.id='yapeCode';input.inputMode='numeric';input.pattern='[0-9]{3}';input.maxLength=3;input.required=true;input.autocomplete='off';
   status.setAttribute('role','status');form.append(label,input,submit,status);section.append(form);
+  walletOption(o);
   form.onsubmit=async e=>{
     e.preventDefault();if(submit.disabled)return;submit.disabled=true;const my=epoch;
     try{const result=await call({action:'submit',orderId:o.orderId,code:input.value.trim()});forget();if(my!==epoch)return;show(result.message);const history=node('a','Consultar Mis pedidos');history.href='/mis-pedidos.html';history.style.color='white';section.append(node('p','Pedido: '+o.orderId),history);active=null}
