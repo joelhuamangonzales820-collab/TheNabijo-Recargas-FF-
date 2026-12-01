@@ -13,9 +13,12 @@ async function load(append=false){
  if(!append)list.replaceChildren();
  for(const v of j.reviews){
   const card=node('div',undefined,'public-review'),top=node('div',undefined,'review-heading'),rating=node('span','★'.repeat(v.stars)+'☆'.repeat(5-v.stars),'review-stars');rating.setAttribute('aria-label',v.stars+' de 5 estrellas');
-  top.append(rating,node('small','Compra verificada'));card.append(top,node('p',v.comment),node('small',new Date(v.rated_at).toLocaleDateString('es-PE',{timeZone:'America/Lima'})));list.append(card);
+  const identity=node('div',undefined,'review-person'),fallback=node('span',Array.from(v.alias||'Cliente')[0].toUpperCase(),'review-avatar review-avatar-fallback');
+  identity.append(fallback,node('strong',v.alias||'Cliente anónimo'));
+  if(v.photo){const img=node('img',undefined,'review-avatar');img.alt='';img.loading='lazy';img.hidden=true;img.onload=()=>{img.hidden=false;fallback.hidden=true};img.onerror=()=>{img.hidden=true;fallback.hidden=false};img.src=v.photo;identity.prepend(img)}
+  top.append(rating,node('small','Compra verificada'));card.append(identity,top);if(v.comment)card.append(node('p',v.comment));card.append(node('small',new Date(v.rated_at).toLocaleDateString('es-PE',{timeZone:'America/Lima'})));list.append(card);
  }
- next=j.next;more.hidden=next===null;status.textContent=list.children.length?'':'Todavía no hay comentarios públicos.';
+ next=j.next;more.hidden=next===null;status.textContent=list.children.length?'':'Todavía no hay opiniones públicas.';
  }catch(e){if(!append){score.textContent='Valoraciones no disponibles';count.textContent='';stars.style.setProperty('--fill','0%')}status.textContent='No se pudieron cargar las opiniones. Intenta recargar.'}
  finally{busy=false;more.disabled=false}
 }
