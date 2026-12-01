@@ -1,3 +1,4 @@
+import {birthdayRoute} from '../../_lib/birthdays.js';
 import {ensureProfiles,getProfile,validAlias,registerAccount,normalizeAlias,aliasKey} from '../../_lib/customer-profile.js';
 const enc=new TextEncoder();
 const b64=b=>btoa(String.fromCharCode(...b)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
@@ -38,6 +39,12 @@ if((action==='customers'||action==='customer-avatar')&&r.method==='GET'){
  const totals=await e.DB.prepare('SELECT COUNT(*) AS total,COUNT(alias) AS complete FROM customer_accounts').first();
  const customers=await Promise.all(rows.results.slice(0,50).map(async ({user_id,...rest})=>({...rest,photo:Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',enc.encode(user_id))),x=>x.toString(16).padStart(2,'0')).join('')})));
  return json({customers,total:totals.total,complete:totals.complete,next:rows.results.length>50?offset+50:null});
+}
+if(action==='birthday'||action==='birthday-admin'){
+ const u=await read(e,get(r,'session'));if(!u||typeof u.sub!=='string'||!u.sub||typeof u.email!=='string')return json({error:'Inicia sesión con Google'},401);
+ if(r.method==='POST'&&r.headers.get('Origin')!==origin)return json({error:'Origen inválido'},403);
+ if(action==='birthday-admin'&&u.email.toLowerCase()!==e.ADMIN_EMAIL.trim().toLowerCase())return json({error:'Acceso restringido'},403);
+ return await birthdayRoute(r,e.DB,u,action==='birthday-admin');
 }
 if(action==='avatar'){
  const u=await read(e,get(r,'session'));if(!u||typeof u.sub!=='string'||!u.sub)return json({error:'Inicia sesión con Google'},401);
