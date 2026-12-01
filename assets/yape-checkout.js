@@ -30,7 +30,7 @@ function render(o){
   status.setAttribute('role','status');form.append(label,input,submit,status);section.append(form);
   form.onsubmit=async e=>{
     e.preventDefault();if(submit.disabled)return;submit.disabled=true;const my=epoch;
-    try{const result=await call({action:'submit',orderId:o.orderId,code:input.value.trim()});forget();if(my!==epoch)return;show(result.message);section.append(node('p','Pedido: '+o.orderId));active=null}
+    try{const result=await call({action:'submit',orderId:o.orderId,code:input.value.trim()});forget();if(my!==epoch)return;show(result.message);const history=node('a','Consultar Mis pedidos');history.href='/mis-pedidos.html';history.style.color='white';section.append(node('p','Pedido: '+o.orderId),history);active=null}
     catch(e){if(my===epoch){status.textContent=e.message;submit.disabled=false}}
   };
 }
