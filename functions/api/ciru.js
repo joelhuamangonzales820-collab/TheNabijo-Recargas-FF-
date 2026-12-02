@@ -23,8 +23,19 @@ async function ciru(env,path,body,timeout=25000){
  try{const r=await fetch(BASE+path,{method:body?'POST':'GET',headers:{'X-API-Key':env.CIRU_API_KEY,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined,redirect:'manual',signal:controller.signal});let data;try{data=await r.json()}catch{throw Error('Respuesta no JSON de CiruStore')};if(!r.ok||data?.ok!==true)throw Error('CiruStore rechazó la solicitud (HTTP '+r.status+')');return data}finally{clearTimeout(timer)}
 }
 // Global fail-closed gate for new purchases; no browser or administrator session needed.
+export async function manualSalesPaused(db){
+ await db.prepare("CREATE TABLE IF NOT EXISTS store_sales_pause (id INTEGER PRIMARY KEY CHECK(id=1), paused INTEGER NOT NULL CHECK(paused IN (0,1)))").run();
+ const row=await db.prepare("SELECT paused FROM store_sales_pause WHERE id=1").first();
+ return row?.paused===1;
+}
+export async function setManualSalesPaused(db,paused){
+ if(typeof paused!=='boolean')throw Error('Estado inválido');
+ await manualSalesPaused(db);
+ await db.prepare("INSERT INTO store_sales_pause(id,paused) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET paused=excluded.paused").bind(paused?1:0).run();
+}
 export async function supplierSalesOpen(env){
  try{
+  if(await manualSalesPaused(env.DB))return false;
   if(!env.CIRU_API_KEY)return false;
   const a=await ciru(env,'/saldo',undefined,5000);
   const reserve=env.CIRU_MIN_BALANCE_CENT===undefined?0:Number(env.CIRU_MIN_BALANCE_CENT);
