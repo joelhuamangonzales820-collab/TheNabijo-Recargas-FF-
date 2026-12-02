@@ -22,6 +22,15 @@ async function ciru(env,path,body,timeout=25000){
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeout);
  try{const r=await fetch(BASE+path,{method:body?'POST':'GET',headers:{'X-API-Key':env.CIRU_API_KEY,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined,redirect:'manual',signal:controller.signal});let data;try{data=await r.json()}catch{throw Error('Respuesta no JSON de CiruStore')};if(!r.ok||data?.ok!==true)throw Error('CiruStore rechazó la solicitud (HTTP '+r.status+')');return data}finally{clearTimeout(timer)}
 }
+// Global fail-closed gate for new purchases; no browser or administrator session needed.
+export async function supplierSalesOpen(env){
+ try{
+  if(!env.CIRU_API_KEY)return false;
+  const a=await ciru(env,'/saldo',undefined,5000);
+  const reserve=env.CIRU_MIN_BALANCE_CENT===undefined?0:Number(env.CIRU_MIN_BALANCE_CENT);
+  return Number.isSafeInteger(reserve)&&reserve>=0&&Number.isSafeInteger(a.saldoCent)&&a.saldoCent>reserve&&a.plan?.activo===true;
+ }catch{return false}
+}
 // Read-only provider limits; never expose supplier prices or credentials in the public catalog.
 let evoLimitsCache=null;
 const DEFAULT_MARGIN=10;
