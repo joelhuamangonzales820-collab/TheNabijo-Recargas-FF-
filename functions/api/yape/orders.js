@@ -67,6 +67,15 @@ export async function onRequest({request,env}){
     await schema(env.DB);
     if(request.method==='GET'){
       const query=new URL(request.url).searchParams;
+      if(query.get('view')==='webhook_diagnostics'){
+        if(!admin)return json({error:'Acceso restringido'},403);
+        const id=query.get('orderId')||'';if(!/^[a-f0-9-]{36}$/i.test(id))return json({error:'Pedido inválido'},400);
+        const o=await env.DB.prepare('SELECT id,cents,code,created,expires FROM yape_orders WHERE id=?').bind(id).first();
+        if(!o)return json({error:'Pedido no encontrado'},404);
+        const last=await env.DB.prepare("SELECT MAX(received) AS last_received,COUNT(*) AS total FROM yape_inbox").first();
+        const rows=await env.DB.prepare("SELECT p.received,p.cents,CASE WHEN p.code=? THEN 1 ELSE 0 END AS code_matches,CASE WHEN p.received BETWEEN ? AND ? THEN 1 ELSE 0 END AS in_window,CASE WHEN EXISTS(SELECT 1 FROM yape_orders used WHERE used.payment_id=p.id) THEN 1 ELSE 0 END AS already_used,p.status FROM yape_inbox p WHERE p.received BETWEEN ? AND ? OR (p.cents=? AND p.code=? AND p.received>=?) ORDER BY p.received DESC LIMIT 50").bind(o.code,o.created,o.expires,o.created-300000,o.expires+3600000,o.cents,o.code,o.created-86400000).all();
+        return json({order:{cents:o.cents,created:o.created,expires:o.expires},lastReceived:last.last_received,total:last.total,notifications:rows.results});
+      }
       if(query.get('view')==='receipt'){
         if(!admin)return json({error:'Acceso restringido'},403);
         const id=query.get('orderId')||'';if(!/^[a-f0-9-]{36}$/i.test(id))return json({error:'Pedido inválido'},400);
