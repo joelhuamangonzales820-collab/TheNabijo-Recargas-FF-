@@ -36,6 +36,7 @@ style.textContent=`
 #yape-payment-dialog .yp-code{text-align:center;letter-spacing:10px;font-size:25px;font-weight:800;margin:7px 0 12px}
 #yape-payment-dialog .yp-method{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0 12px}#yape-payment-dialog .yp-method button{width:auto;flex:1;background:#192e49;color:#e1eafa;border:1px solid #506783;font-size:12px;padding:10px 7px}#yape-payment-dialog .yp-method button[aria-pressed=true]{background:#ffd044;color:#101827;border-color:#ffd044}#yape-payment-dialog .yp-bank input{margin:5px 0 9px}#yape-payment-dialog .yp-code::placeholder{letter-spacing:6px;color:#8192ad}
 #yape-payment-dialog .yp-primary{background:#ffd044;color:#101827;border-radius:12px}
+#yape-payment-dialog .yp-cancel-order{background:transparent;color:#ffabb3;border:1px solid #a84d51;margin-top:12px;border-radius:12px;width:100%;padding:12px}#yape-payment-dialog .yp-cancel-order:disabled{opacity:.5}
 #yape-payment-dialog .yp-wallet{background:transparent;color:#e0e9fa;border:1px solid #61789b;margin-top:8px;border-radius:12px}
 #yape-payment-dialog .yp-meta{font-size:11px;color:#aebcd0}
 #yape-payment-dialog .yp-feedback:empty{display:none}
@@ -89,6 +90,24 @@ window.resetYapeCheckout=reset;
 async function call(data){
   const r=await fetch('/api/yape/orders',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
   const j=await r.json();if(!r.ok)throw Object.assign(Error(j.error||'No se pudo completar la solicitud'),{code:j.code,balanceCent:j.balanceCent,missingCent:j.missingCent,blockedUntil:j.blockedUntil});return j;
+}
+function cancelOrderOption(o){
+ const button=node('button','CANCELAR PEDIDO','yp-cancel-order'),msg=node('p','','yp-feedback');button.type='button';msg.setAttribute('role','status');
+ section.append(button,msg);
+ button.onclick=async()=>{
+  if(busy||button.disabled)return;
+  if(!confirm('¿Cancelar este pedido? Hazlo solo si todavía no has pagado.'))return;
+  const my=epoch;button.disabled=true;setBusy(true);
+  try{
+   const j=await call({action:'cancel_own',orderId:o.orderId,confirmed:true});
+   if(j.status!=='cancelled')throw Error('No se confirmó la cancelación.');
+   if(stored()?.orderId===o.orderId)forget();
+   if(my!==epoch)return;
+   showTracking(o,'cancelled',null,null,j.message);
+   const back=node('button','VOLVER A LA TIENDA','yp-primary');back.type='button';back.onclick=dismiss;section.append(back);
+  }catch(e){if(my===epoch){msg.textContent=e.message;button.disabled=false}}
+  finally{if(my===epoch)setBusy(false)}
+ };
 }
 function trackingPresentation(status,providerState){
  if(status==='delivered')return {key:'sent',icon:'✓',title:'Enviado',message:'Tu producto fue enviado correctamente. Revisa tu cuenta de Free Fire.',progress:3};
@@ -147,7 +166,7 @@ function walletOption(o,label='PAGAR CON SALDO DE MI BILLETERA'){
         show('No tienes saldo suficiente para esta compra.');
         const box=node('div',undefined,'yp-summary');box.append(node('p','Saldo disponible: S/ '+(e.balanceCent/100).toFixed(2)),node('p','Te falta'),node('strong','S/ '+(e.missingCent/100).toFixed(2)));section.append(box);
         const go=node('button','RECARGAR SALDO POR YAPE','yp-primary');go.type='button';go.onclick=()=>{location.href='/billetera.html?recargar=1&faltante='+encodeURIComponent(e.missingCent)};section.append(go,node('p','La recarga se acredita después de la revisión. Después podrás volver a la tienda y completar tu compra con saldo.'));
-        const back=node('button','VOLVER AL PAGO','yp-wallet');back.type='button';back.onclick=()=>{render(o)};section.append(back);
+        const back=node('button','VOLVER AL PAGO','yp-wallet');back.type='button';back.onclick=()=>{render(o)};section.append(back);cancelOrderOption(o);
       }else{window.showSecuritySupport(msg,e);button.disabled=false}
     }}
     finally{if(my===epoch)setBusy(false)}
@@ -166,6 +185,7 @@ function render(o){
   function choose(method){selected=method;yape.setAttribute('aria-pressed',String(method==='yape'));wallet.setAttribute('aria-pressed',String(method==='wallet'));proceed.hidden=method==='wallet';proceed.disabled=method!=='yape';walletPay.hidden=method!=='wallet';hint.textContent=method==='yape'?'Paga con Yape y verifica tu operación.':available!==null&&available<o.cents?'Saldo insuficiente. Podrás recargar lo que te falta.':'Confirma para pagar desde tu billetera.';}
   yape.setAttribute('aria-pressed','false');wallet.setAttribute('aria-pressed','false');yape.onclick=()=>{if(!busy)choose('yape')};wallet.onclick=()=>{if(!busy)choose('wallet')};proceed.onclick=()=>{if(!busy&&selected==='yape'){if(Date.now()>=o.expires)expire(o);else renderYape(o)}};
   fetch('/api/yape/orders?view=wallet',{cache:'no-store'}).then(async r=>{const j=await r.json();if(!r.ok||!Number.isSafeInteger(j.balanceCent))throw Error('Saldo no disponible');if(my!==epoch||!balance.isConnected)return;available=j.balanceCent;balance.textContent='S/ '+(available/100).toFixed(2);if(selected==='wallet')choose('wallet')}).catch(()=>{if(my===epoch&&balance.isConnected)balance.textContent='No disponible'});
+  cancelOrderOption(o);
   startCountdown(o,timer,clock);
 }
 function renderYape(o){
@@ -194,6 +214,7 @@ function renderYape(o){
     catch(e){if(my===epoch){window.showSecuritySupport(status,e);submit.disabled=false}}
     finally{if(my===epoch)setBusy(false)}
   };
+  cancelOrderOption(o);
   startCountdown(o,timer,clock);
 }
 pay.onclick=async()=>{
@@ -203,7 +224,7 @@ pay.onclick=async()=>{
   complete=false;pay.disabled=true;
   const prior=stored();
   if(prior&&prior.expires>Date.now()){
-    if(prior.productId!==productId||prior.playerId!==playerId||(prior.quantity||1)!==quantity){show('Tienes un pedido reciente. Vuelve a seleccionar su producto e ID o contacta a soporte si ya pagaste.');return}
+    if(prior.productId!==productId||prior.playerId!==playerId||(prior.quantity||1)!==quantity){show('Tienes un pedido reciente. Si lo abriste por error y todavía no pagaste, puedes cancelarlo aquí. Si ya pagaste, contacta a soporte.');const summary=node('div',undefined,'yp-summary');summary.append(node('p',prior.product||'Pedido anterior'),node('strong','S/ '+(prior.cents/100).toFixed(2)));section.append(summary);cancelOrderOption(prior);return}
     price.textContent='S/ '+(prior.cents/100).toFixed(2);render(prior);return;
   }
   setBusy(true);show('Preparando pedido…');
