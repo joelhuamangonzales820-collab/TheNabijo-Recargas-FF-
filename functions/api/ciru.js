@@ -68,6 +68,18 @@ export async function onRequest({request,env}){
    if(view==='message-preview'){
     return json({test:true,providerCalled:false,field:'mensajeRegalo',fieldConfigured:messageConfigured(),message:MESSAGE,payload:giftPayload('crate',100,'123456789','thenabijo-ejemplo-no-enviar')});
    }
+   if(view==='readiness'){
+    const autoYape=env.YAPE_CHECKOUT_ENABLED==='true'&&env.YAPE_AUTO_ENABLED!=='false'&&typeof env.YAPE_WEBHOOK_SECRET==='string'&&env.YAPE_WEBHOOK_SECRET.length>=32;
+    const [products,account]=await Promise.all([evoProviderLimits(env),ciru(env,'/saldo',undefined,5000)]);
+    const planActive=account.plan?.activo===true,balanceCent=account.saldoCent;
+    const checks=['evo-token','evo-crate',...Array.from({length:6},(_,i)=>'evo-max-'+(i+1)+'-7')].map(sku=>{
+      const local=eligible.find(x=>x.sku===sku),sel=evoSelection({sku},1),p=products.get(sel.id);
+      const min=p?.min??null,max=p?.max??null,qty=sel.unit?min:1,costCent=p&&qty?p.precioCent*qty:null,saleCent=local&&qty?local.cents*qty:null;
+      const ready=!!local&&!!p&&p.porUnidad===sel.unit&&Number.isSafeInteger(qty)&&qty>=p.min&&qty<=p.max&&Number.isSafeInteger(costCent)&&costCent>0&&Number.isSafeInteger(saleCent)&&costCent<=saleCent&&(!Object.hasOwn(MAXEO_COST,sel.id)||costCent<=MAXEO_COST[sel.id])&&Number.isSafeInteger(balanceCent)&&balanceCent>=costCent&&planActive&&enabled(env);
+      return {sku,producto:local?.name||sku,providerId:sel.id,min,max,costoMinimoCent:costCent,ventaMinimaCent:saleCent,listo:ready};
+    });
+    return json({sinCompras:true,yapeHabilitado:env.YAPE_CHECKOUT_ENABLED==='true',verificacionAutomaticaConfigurada:autoYape,enviosHabilitados:enabled(env),planActivo:planActive,saldoCent:balanceCent,productos:checks,listo:autoYape&&checks.every(p=>p.listo),nota:'Verificación de configuración y disponibilidad actual. No realiza pagos ni envíos. No confirma recepción de notificaciones reales.'});
+   }
    if(view==='products')return json(await ciru(env,'/productos'));
    if(view==='balance')return json(await ciru(env,'/saldo'));
    if(view==='movements')return json(await ciru(env,'/movimientos'));
