@@ -27,6 +27,10 @@ export async function catalog(db){await db.prepare('CREATE TABLE IF NOT EXISTS p
  db.prepare("INSERT OR IGNORE INTO catalog_units(product_id,sku,min_qty,max_qty) SELECT id,'evo-crate',10,500 FROM catalog WHERE lower(trim(name))='cajas evolutivas' AND NOT EXISTS(SELECT 1 FROM catalog_units WHERE sku='evo-crate') ORDER BY id LIMIT 1"),
  db.prepare("UPDATE catalog SET cents=55,old=60 WHERE id=(SELECT product_id FROM catalog_units WHERE sku='evo-crate') AND changes()=1")
 ]);await db.prepare("CREATE TABLE IF NOT EXISTS catalog_migrations (name TEXT PRIMARY KEY)").run();
+await db.batch([
+ db.prepare("UPDATE catalog SET cents=320,old=380 WHERE id=1 AND lower(trim(name))='110 diamantes' AND NOT EXISTS(SELECT 1 FROM catalog_migrations WHERE name='diamond-110-promo-380-320-v1')"),
+ db.prepare("INSERT OR IGNORE INTO catalog_migrations(name) VALUES('diamond-110-promo-380-320-v1')")
+]);
 // Correct the package label in existing D1 catalogs, preserving product IDs, prices, assets and past orders.
 await db.batch([
  db.prepare("UPDATE catalog SET name='1166 diamantes' WHERE id=4 AND lower(trim(name)) IN ('1167 diamantes','1,167 diamantes','1.167 diamantes','1 167 diamantes','diamantes 1167','diamantes 1,167','diamantes 1.167') AND NOT EXISTS(SELECT 1 FROM catalog_migrations WHERE name='diamond-1166-label-v1')"),
