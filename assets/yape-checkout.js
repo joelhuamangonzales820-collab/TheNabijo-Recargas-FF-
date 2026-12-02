@@ -40,6 +40,15 @@ style.textContent=`
 #yape-payment-dialog .yp-meta{font-size:11px;color:#aebcd0}
 #yape-payment-dialog .yp-feedback:empty{display:none}
 #yape-payment-dialog .yp-choice-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:14px 0}#yape-payment-dialog .yp-choice{min-width:0;width:100%;min-height:88px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;background:#080f1d;color:#f7faff;border:1px solid #36465b;border-radius:15px;padding:12px 5px;box-shadow:0 3px 9px #0003}#yape-payment-dialog .yp-choice[aria-pressed=true]{border-color:#ffd044;background:#172b42;box-shadow:0 0 0 1px #ffd044,inset 0 0 15px #ffd04412}#yape-payment-dialog .yp-choice .yp-logo{font-size:22px;background:linear-gradient(130deg,#ac2bae,#75219d);border-radius:10px;padding:5px 20px}#yape-payment-dialog .yp-choice-balance{color:#57e6a3;font-size:17px;margin:0;line-height:1.2;font-variant-numeric:tabular-nums}#yape-payment-dialog .yp-choice-title{font-size:15px;color:#fff;margin:5px 0 0}#yape-payment-dialog .yp-choice-hint{text-align:center;min-height:22px}#yape-payment-dialog .yp-choice-confirm:disabled{opacity:.45}
+#yape-payment-dialog .yp-track{text-align:center;padding:18px 12px;border-radius:16px;border:1px solid #776132;background:#ffd0440c}
+#yape-payment-dialog .yp-track h3{font-size:23px;color:#ffd044;margin:8px 0}
+#yape-payment-dialog .yp-track[data-state=sent]{border-color:#38b981;background:#12392d}
+#yape-payment-dialog .yp-track[data-state=sent] h3{color:#75f0b0}
+#yape-payment-dialog .yp-track[data-state=attention]{border-color:#a84d51;background:#a84d5126}
+#yape-payment-dialog .yp-track[data-state=attention] h3{color:#ffb2ba}
+#yape-payment-dialog .yp-track-icon{font-size:34px;line-height:1.3}
+#yape-payment-dialog .yp-track-steps{display:flex;justify-content:space-between;gap:6px;margin:14px 0;font-size:11px;color:#98a8bd}
+#yape-payment-dialog .yp-track-steps span[data-done=true]{color:#75f0b0;font-weight:750}
 #yape-payment-dialog a{color:#ffd044}
 @media(prefers-reduced-motion:reduce){#yape-payment-dialog[open],#yape-payment-dialog::backdrop{animation:none!important}}
 `;
@@ -64,13 +73,40 @@ async function call(data){
   const r=await fetch('/api/yape/orders',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
   const j=await r.json();if(!r.ok)throw Object.assign(Error(j.error||'No se pudo completar la solicitud'),{code:j.code,balanceCent:j.balanceCent,missingCent:j.missingCent});return j;
 }
-function finish(message,o){complete=true;stopCountdown();show(message);const link=node('a','Consultar Mis pedidos');link.href='/mis-pedidos.html';section.append(node('p','Pedido: '+o.orderId,'yp-meta'),link)}
-// Webhook and submit are the main triggers. Retry safely during the customer's active checkout if the network or webhook was delayed.
-async function followAutomatic(o,my){
- for(const delay of [3000,5000,8000,12000,15000,20000,30000]){
-  await new Promise(resolve=>setTimeout(resolve,delay));
+function trackingPresentation(status,providerState){
+ if(status==='delivered')return {key:'sent',icon:'✓',title:'Enviado',message:'Tu producto fue enviado correctamente. Revisa tu cuenta de Free Fire.',progress:3};
+ if(status==='cancelled'||status==='expired'||['failed','cancelled','needs_review'].includes(providerState))return {key:'attention',icon:'!',title:'Revisión necesaria',message:'Contacta a soporte con tu número de pedido. No vuelvas a pagar.',progress:status==='paid'?2:1};
+ if(status==='paid')return {key:'sending',icon:'◈',title:'En proceso de envío',message:'Pago confirmado. Estamos procesando tu producto.',progress:2};
+ return {key:'review',icon:'⌛',title:'En revisión',message:'Estamos verificando tu pago automáticamente. No vuelvas a pagar.',progress:1};
+}
+function showTracking(o,status,providerState=null,balanceCent=null){
+ complete=true;stopCountdown();
+ const state=trackingPresentation(status,providerState);
+ show('Seguimiento de tu pedido');
+ const track=node('section',undefined,'yp-track');track.dataset.state=state.key;track.setAttribute('role','status');track.setAttribute('aria-live','polite');
+ track.append(node('div',state.icon,'yp-track-icon'),node('h3',state.title),node('p',state.message));
+ const steps=node('div',undefined,'yp-track-steps');['1. En revisión','2. Pago confirmado','3. Enviado'].forEach((label,i)=>{const step=node('span',label);step.dataset.done=String(i<state.progress);steps.append(step)});track.append(steps);
+ const summary=node('div',undefined,'yp-summary');summary.append(node('p',o.product||'Tu pedido'),node('strong','S/ '+(o.cents/100).toFixed(2)));section.append(track,summary);
+ if(Number.isSafeInteger(balanceCent))section.append(node('p','Saldo restante: S/ '+(balanceCent/100).toFixed(2)));
+ const link=node('a','Consultar Mis pedidos');link.href='/mis-pedidos.html';section.append(node('p','Pedido: '+o.orderId,'yp-meta'),link);
+ if(state.key==='review'||state.key==='sending')section.append(node('p','El estado se actualiza automáticamente. Puedes cerrar esta ventana y seguirlo en Mis pedidos.','yp-meta'));
+ return state.key;
+}
+// Webhook and submit approve payments; these checks only reconcile the existing order and consult delivery.
+async function followAutomatic(o,my,status,balanceCent=null){
+ let lastKey=trackingPresentation(status,null).key;
+ for(let i=0;i<44;i++){
+  await new Promise(resolve=>setTimeout(resolve,i<4?5000:15000));
   if(my!==epoch||!modal.open||!complete)return;
-  try{const r=await call({action:'check_auto',orderId:o.orderId});if(my!==epoch||!modal.open)return;if(['paid','delivered'].includes(r.status)){finish(r.message,o);return}if(r.status!=='review')return}catch{}
+  try{
+   if(status==='review'){const r=await call({action:'check_auto',orderId:o.orderId});status=r.status;}
+   let providerState=null;
+   if(status==='paid'){const r=await fetch('/api/yape/orders?'+new URLSearchParams({view:'delivery_status',orderId:o.orderId}),{cache:'no-store'});const j=await r.json();if(r.ok){status=j.status;providerState=j.providerState;}}
+   if(my!==epoch||!modal.open||!complete)return;
+   const key=trackingPresentation(status,providerState).key;
+   if(key!==lastKey){showTracking(o,status,providerState,balanceCent);lastKey=key;}
+   if(key==='sent'||key==='attention')return;
+  }catch{}
  }
 }
 function walletOption(o,label='PAGAR CON SALDO DE MI BILLETERA'){
@@ -84,7 +120,7 @@ function walletOption(o,label='PAGAR CON SALDO DE MI BILLETERA'){
     button.disabled=true;setBusy(true);const my=epoch;
     try{
       const j=await call({action:'wallet_buy',orderId:o.orderId,expectedCents:o.cents});
-      forget();if(my!==epoch)return;finish((j.message||'Compra pagada con saldo. Consulta el estado de entrega en Mis pedidos.')+' Saldo restante: S/ '+(j.balanceCent/100).toFixed(2),o);
+      forget();if(my!==epoch)return;showTracking(o,j.status||'paid',null,j.balanceCent);if(j.status!=='delivered')void followAutomatic(o,my,j.status||'paid',j.balanceCent);
     }catch(e){if(my===epoch){
       if(e.code==='INSUFFICIENT_BALANCE'&&Number.isSafeInteger(e.missingCent)&&e.missingCent>0){
         show('No tienes saldo suficiente para esta compra.');
@@ -132,8 +168,8 @@ function renderYape(o){
   section.append(node('p','Yape se verifica automáticamente si los datos coinciden.'),node('p','Vence: '+new Date(o.expires).toLocaleString('es-PE'),'yp-meta'),node('p','Pedido: '+o.orderId,'yp-meta'));
   const back=node('button','CAMBIAR MÉTODO DE PAGO','yp-wallet');back.type='button';back.onclick=()=>{if(!busy&&confirm('Cambia el método solo si todavía no has realizado una transferencia. ¿Continuar?'))render(o)};section.append(back);
   form.onsubmit=async e=>{
-    e.preventDefault();if(busy||submit.disabled)return;if(Date.now()>=o.expires){expire(o);return}submit.disabled=true;setBusy(true);const my=epoch;
-    try{const result=await call({action:'submit',orderId:o.orderId,code:input.value.trim()});forget();if(my!==epoch)return;finish(result.message,o);if(result.status==='review')void followAutomatic(o,my)}
+    e.preventDefault();if(busy||submit.disabled)return;if(Date.now()>=o.expires){expire(o);return}submit.disabled=true;setBusy(true);const my=epoch;status.textContent='En revisión · verificando tu pago automáticamente…';
+    try{const result=await call({action:'submit',orderId:o.orderId,code:input.value.trim()});forget();if(my!==epoch)return;showTracking(o,result.status);if(['review','paid'].includes(result.status))void followAutomatic(o,my,result.status)}
     catch(e){if(my===epoch){status.textContent=e.message;submit.disabled=false}}
     finally{if(my===epoch)setBusy(false)}
   };
