@@ -38,7 +38,7 @@ function card(o){
   const actions=node('div',undefined,'actions');actions.append(input,submit);form.append(label,actions,message);article.append(form);
   form.onsubmit=async e=>{e.preventDefault();if(submit.disabled)return;submit.disabled=true;try{const r=await fetch('/api/yape/orders',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'submit',orderId:o.id,code:input.value.trim()})});const j=await r.json();if(!r.ok)throw Error(j.error);tag.textContent=labels.review;tag.className='tag review';form.replaceChildren(node('p',j.message))}catch(e){message.textContent=e.message||'No se pudo enviar';submit.disabled=false}};
  }else if(o.status==='expired')article.append(node('p','Si realizaste el pago, contacta a soporte con tu número de pedido. No repitas el pago.'));
- if(o.status==='delivered')article.append(ratingBox(o));
+ if(o.status==='paid'){article.dataset.deliveryOrder=o.id;const note=node('p','Consultando estado de entrega…');note.className='delivery-note';article.append(note)}if(o.status==='delivered')article.append(ratingBox(o));
  return article;
 }
 function updatePending(){const p=document.querySelector('#review-pending'),pending=[...list.querySelectorAll('.feedback form')];p.hidden=!pending.length;p.replaceChildren();if(pending.length){p.append(document.createTextNode('⭐ Tienes '+pending.length+' compra(s) por calificar en los pedidos mostrados. '));const a=node('a','Calificar ahora');a.href='#'+pending[0].parentElement.id;p.append(a)}}
@@ -51,5 +51,17 @@ async function load(append=false){
   if(!append)list.replaceChildren();for(const o of j.orders)list.append(card(o));updatePending();next=j.next;more.hidden=!next;status.textContent=list.children.length?list.children.length+' pedidos mostrados':'Todavía no tienes pedidos.';
  }catch(e){status.textContent=e.message||'No se pudo cargar el historial.'}finally{busy=false;refresh.disabled=false;more.disabled=false}
 }
-refresh.onclick=()=>load();more.onclick=()=>load(true);load();
+let deliveryPolling=false;
+async function pollDeliveries(){
+ if(document.hidden||deliveryPolling)return;deliveryPolling=true;
+ try{const pending=[...list.querySelectorAll('[data-delivery-order]')].slice(0,3);for(const article of pending){
+ const id=article.dataset.deliveryOrder;try{const r=await fetch('/api/yape/orders?'+new URLSearchParams({view:'delivery_status',orderId:id}),{cache:'no-store'}),j=await r.json();if(!r.ok)continue;const note=article.querySelector('.delivery-note');if(!note||!article.isConnected)continue;
+ if(j.status==='delivered'){delete article.dataset.deliveryOrder;const tag=article.querySelector('.tag');if(tag){tag.className='tag delivered';tag.textContent=labels.delivered}note.textContent='Entrega confirmada. Actualiza el historial para calificar tu compra.'}
+ else if(j.providerState==='failed'||j.providerState==='cancelled'){note.textContent='El proveedor no pudo completar la entrega. Contacta a soporte; tu pago sigue registrado.';delete article.dataset.deliveryOrder}
+ else if(j.providerState==='needs_review'){note.textContent='La entrega requiere revisión. Contacta a soporte si tienes dudas.';delete article.dataset.deliveryOrder}
+ else if(j.remoteState==='procesando')note.textContent='Envío en proceso.';
+ else if(j.providerState===null){note.textContent='Entrega pendiente.';delete article.dataset.deliveryOrder}
+ }catch{}}}finally{deliveryPolling=false}
+}
+refresh.onclick=async()=>{await load();await pollDeliveries()};more.onclick=async()=>{await load(true);await pollDeliveries()};load().then(pollDeliveries);setInterval(pollDeliveries,25000);
 </script></html>
