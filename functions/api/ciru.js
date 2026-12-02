@@ -60,7 +60,23 @@ export async function onRequest({request,env}){
   if(b.action==='dispatch'){
    if(!enabled(env))return json({error:'Envíos deshabilitados por configuración o mensaje personalizado inválido.'},409);
    if(b.confirmed!==true||typeof b.orderId!=='string'||!/^[a-f0-9-]{36}$/i.test(b.orderId))return json({error:'Confirma el envío del pedido pagado.'},400);
-   const o=await env.DB.prepare("SELECT id,product_id,player_id,cents FROM yape_orders WHERE id=? AND status='paid' AND product_id>0 AND payment_id IS NOT NULL").bind(b.orderId).first();
+   return await dispatchPaidOrder(env,b.orderId);
+  }
+  return json({error:'Acción no disponible'},400);
+ }catch(e){return json({error:e?.name==='AbortError'?'CiruStore no respondió a tiempo.':'No se pudo completar la operación de CiruStore.'},502)}
+}
+
+// Internal server-only dispatch; callers must authorize the action before calling.
+export async function dispatchPaidOrder(env,orderId){
+ if(!env.DB||!env.CIRU_API_KEY||!enabled(env))return json({error:'Envíos CiruStore deshabilitados o sin configurar.'},409);
+ if(typeof orderId!=='string'||!/^[a-f0-9-]{36}$/i.test(orderId))return json({error:'Pedido inválido'},400);
+ try{
+  await env.DB.batch([
+   env.DB.prepare("CREATE TABLE IF NOT EXISTS ciru_mapping (product_id INTEGER PRIMARY KEY, provider_id TEXT NOT NULL, quantity INTEGER NOT NULL CHECK(quantity>0), max_cost INTEGER NOT NULL CHECK(max_cost>0))"),
+   env.DB.prepare("CREATE TABLE IF NOT EXISTS ciru_dispatch (order_id TEXT PRIMARY KEY, reference TEXT NOT NULL UNIQUE, provider_id TEXT NOT NULL, quantity INTEGER NOT NULL, state TEXT NOT NULL, remote_id TEXT, remote_state TEXT, updated INTEGER NOT NULL)")
+  ]);
+  const eligible=(await catalog(env.DB)).filter(p=>p.active===1&&['passes','evo'].includes(p.category));
+   const o=await env.DB.prepare("SELECT id,product_id,player_id,cents FROM yape_orders WHERE id=? AND status='paid' AND product_id>0 AND payment_id IS NOT NULL").bind(orderId).first();
    if(!o||!/^\d{5,20}$/.test(o.player_id)||!eligible.some(x=>x.id===o.product_id))return json({error:'Pedido pagado no disponible para CiruStore.'},409);
    const m=await env.DB.prepare('SELECT * FROM ciru_mapping WHERE product_id=?').bind(o.product_id).first();
    if(!m||!GIFT_PRODUCTS.has(m.provider_id))return json({error:'Vincula primero un producto de regalo compatible de CiruStore.'},409);
@@ -88,7 +104,5 @@ export async function onRequest({request,env}){
     await env.DB.prepare("UPDATE ciru_dispatch SET state='needs_review',updated=? WHERE order_id=? AND state='sending'").bind(Date.now(),o.id).run();
     return json({error:'Resultado incierto. Revisa CiruStore con esta referencia antes de cualquier otro envío.',reference},502);
    }
-  }
-  return json({error:'Acción no disponible'},400);
- }catch(e){return json({error:e?.name==='AbortError'?'CiruStore no respondió a tiempo.':'No se pudo completar la operación de CiruStore.'},502)}
+ }catch(e){return json({error:'No se pudo completar la operación de CiruStore. Consulta el estado antes de repetir.'},502)}
 }
