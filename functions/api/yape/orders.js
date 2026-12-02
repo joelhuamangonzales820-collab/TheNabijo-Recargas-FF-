@@ -90,7 +90,7 @@ export async function onRequest({request,env}){
         return new Response(Uint8Array.from(atob(receipt.image_base64),c=>c.charCodeAt(0)),{headers:{'Content-Type':receipt.mime,'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; sandbox",'Cross-Origin-Resource-Policy':'same-origin'}});
       }
       if(query.get('view')==='admin_wallet'){
-        if(!admin)return json({error:'Acceso restringido'},403);
+        if(!owner)return json({error:'Acceso restringido'},403);
         await ensureProfiles(env.DB);
         const q=(query.get('q')||'').trim().slice(0,100),offset=Number(query.get('offset')||0);
         if(!Number.isSafeInteger(offset)||offset<0)return json({error:'Paginación inválida'},400);
@@ -147,7 +147,7 @@ export async function onRequest({request,env}){
       return json({ok:true,hidden:true});
     }
     if(body.action==='wallet_adjust'){
-      if(!admin)return json({error:'Acceso restringido'},403);
+      if(!owner)return json({error:'Acceso restringido'},403);
       await ensureProfiles(env.DB);
       const {userId,requestId,expectedCents,deltaCents}=body,reason=typeof body.reason==='string'?body.reason.trim():'';
       if(typeof userId!=='string'||!userId||userId.length>200||typeof requestId!=='string'||!/^[a-f0-9-]{36}$/i.test(requestId)||!Number.isSafeInteger(expectedCents)||expectedCents<0||!Number.isSafeInteger(deltaCents)||!deltaCents||Math.abs(deltaCents)>1000000||reason.length<5||reason.length>300||body.confirmed!==true)return json({error:'Confirma un ajuste válido e indica el motivo (5 a 300 caracteres).'},400);

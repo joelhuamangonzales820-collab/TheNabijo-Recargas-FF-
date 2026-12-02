@@ -44,7 +44,7 @@ if((action==='customers'||action==='customer-avatar')&&r.method==='GET'){
  const rows=await e.DB.prepare("SELECT a.user_id,a.alias,a.name,a.registered_at,b.birth_date,g.player_id,g.nickname AS game_nickname,"+counts+" AS orders,"+completed+" AS delivered FROM customer_accounts a LEFT JOIN birthday_profiles b ON b.user_id=a.user_id LEFT JOIN customer_game_ids g ON g.user_id=a.user_id"+where+" ORDER BY a.registered_at DESC,a.user_id LIMIT 51 OFFSET ?").bind(search,search,search,search,offset).all();
  const totals=await e.DB.prepare('SELECT COUNT(*) AS total,COUNT(alias) AS complete FROM customer_accounts').first();
  const customers=await Promise.all(rows.results.slice(0,50).map(async ({user_id,...rest})=>({...rest,photo:Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',enc.encode(user_id))),x=>x.toString(16).padStart(2,'0')).join('')})));
- return json({customers,total:totals.total,complete:totals.complete,next:rows.results.length>50?offset+50:null});
+ return json({customers,canManageWallet:isOwner(e,u),total:totals.total,complete:totals.complete,next:rows.results.length>50?offset+50:null});
 }
 if(action==='game-id'){
  const u=await read(e,get(r,'session'));if(!u||typeof u.sub!=='string'||!u.sub||typeof u.email!=='string')return json({error:'Inicia sesión con Google'},401);
