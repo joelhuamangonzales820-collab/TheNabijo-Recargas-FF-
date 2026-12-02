@@ -66,6 +66,19 @@ export async function sweepUnmatchedReviews(env){
  const now=Date.now(),rows=(await db.prepare("SELECT o.id FROM yape_orders o WHERE "+staleReviewCondition+" ORDER BY o.submitted LIMIT 20").bind(now,now-90000).all()).results;
  for(const row of rows)await cancelUnmatchedReview(db,row.id);
 }
+// Recover only review orders backed by an authenticated matching notification.
+// The normal approval transaction rechecks every antifraud condition and queues the send.
+export async function sweepVerifiedPayments(env,waitUntil=null){
+ if(!autoEnabled(env)||!env.DB)return 0;
+ const db=env.DB;
+ const tables=await db.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE type='table' AND name IN ('yape_orders','yape_inbox','yape_cancel_audit','bank_payment_claims')").first();
+ if(tables?.n!==4)return 0;
+ await autoSchema(db);
+ const rows=(await db.prepare("SELECT yape_orders.id FROM yape_orders WHERE status='review' AND payment_id IS NULL AND bank_ref IS NULL AND submitted BETWEEN created AND expires AND NOT EXISTS(SELECT 1 FROM bank_payment_claims b WHERE b.order_id=yape_orders.id) AND (SELECT COUNT(*) FROM yape_inbox p WHERE "+match+")=1 AND (SELECT COUNT(*) FROM yape_inbox p WHERE p.cents=yape_orders.cents AND p.received BETWEEN yape_orders.created AND yape_orders.expires)=1 AND NOT EXISTS(SELECT 1 FROM yape_inbox p WHERE "+match+" AND EXISTS(SELECT 1 FROM yape_orders other WHERE "+overlap+")) ORDER BY submitted LIMIT 3").all()).results;
+ let approved=0;
+ for(const row of rows){if(await tryAutoApprove(env,row.id,null,waitUntil))approved++;}
+ return approved;
+}
 export async function tryAutoApprove(env,orderId,paymentId=null,waitUntil=null){
  if(!autoEnabled(env))return false;
  const db=env.DB;
