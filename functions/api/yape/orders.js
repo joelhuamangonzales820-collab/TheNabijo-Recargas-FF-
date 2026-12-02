@@ -97,7 +97,7 @@ async function schema(db){
     db.prepare("CREATE INDEX IF NOT EXISTS yape_inbox_match ON yape_inbox(cents,code,received)")
   ]);
 }
-export async function onRequest({request,env}){
+export async function onRequest({request,env,waitUntil}){
   if(new URL(request.url).origin!==ORIGIN)return json({error:'Origen no autorizado'},403);
   if(!env.DB)return json({error:'Base de datos no configurada'},503);
   const u=await session(request,env);
@@ -267,14 +267,14 @@ export async function onRequest({request,env}){
       if(typeof body.orderId!=='string'||!/^[a-f0-9-]{36}$/i.test(body.orderId))return json({error:'Pedido inválido'},400);
       const own=await env.DB.prepare("SELECT status,product_id,submitted FROM yape_orders WHERE id=? AND user_id=?").bind(body.orderId,u.sub).first();
       if(!own)return json({error:'Pedido no encontrado'},404);
-      if(own.status==='review'&&own.submitted!=null){try{await tryAutoApprove(env,body.orderId)}catch(e){console.error('Yape automatic recheck failed',e?.name)}}
+      if(own.status==='review'&&own.submitted!=null){try{await tryAutoApprove(env,body.orderId,null,task=>waitUntil(task))}catch(e){console.error('Yape automatic recheck failed',e?.name)}}
       const current=await env.DB.prepare("SELECT status,product_id FROM yape_orders WHERE id=? AND user_id=?").bind(body.orderId,u.sub).first();
       return json({ok:true,status:current.status,message:['paid','delivered'].includes(current.status)?(current.product_id===0?'Recarga acreditada automáticamente.':'Pago confirmado automáticamente. Consulta el estado de entrega en Mis pedidos.'):'Seguimos verificando el pago. No vuelvas a pagar.'});
     }
     if(body.action==='retry_auto'){
       if(!admin)return json({error:'Acceso restringido'},403);
       if(typeof body.orderId!=='string'||!/^[a-f0-9-]{36}$/i.test(body.orderId))return json({error:'Pedido inválido'},400);
-      const approved=await tryAutoApprove(env,body.orderId);
+      const approved=await tryAutoApprove(env,body.orderId,null,task=>waitUntil(task));
       return json({ok:true,approved,automatic:await autoDiagnostics(env,body.orderId),message:approved?'Pago confirmado automáticamente.':'No cumple todas las condiciones de confirmación automática.'});
     }
     if(body.action==='approve'){
@@ -385,7 +385,7 @@ export async function onRequest({request,env}){
       if(attempt.outcome==='locked')return json({error:'Cuenta temporalmente bloqueada. No realices pagos.',code:'SECURITY_LOCK'},429);
       if(attempt.outcome==='unavailable')return json({error:'Pedido vencido, ya enviado o no disponible. Contacta a soporte si realizaste un pago.'},409);
       if(attempt.outcome==='invalid')return json({error:'Código incorrecto o no válido para este pedido. Te quedan '+Math.max(0,5-attempt.failures)+' intentos. Si ya pagaste, revisa tu comprobante y no vuelvas a pagar.',code:'CODE_INVALID',remaining:Math.max(0,5-attempt.failures)},409);
-      try{await tryAutoApprove(env,body.orderId)}catch(e){console.error('Yape automatic approval failed',e?.name)}
+      try{await tryAutoApprove(env,body.orderId,null,task=>waitUntil(task))}catch(e){console.error('Yape automatic approval failed',e?.name)}
       const current=await env.DB.prepare("SELECT status,product_id FROM yape_orders WHERE id=? AND user_id=?").bind(body.orderId,u.sub).first();
       if(current&&['paid','delivered'].includes(current.status))return json({ok:true,orderId:body.orderId,status:current.status,message:current.product_id===0?'Recarga acreditada automáticamente.':'Pago confirmado automáticamente. Consulta el estado de entrega en Mis pedidos.'});
       return json({ok:true,orderId:body.orderId,status:'review',message:'Estamos verificando tu pago. Si no hay una coincidencia segura, se revisará manualmente. No vuelvas a pagar.'});
