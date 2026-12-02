@@ -33,7 +33,7 @@ style.textContent=`
 #yape-payment-dialog .yp-countdown{display:flex;align-items:center;justify-content:center;gap:10px;border:1px solid #5c5030;background:#ffd0440d;color:#ffd044;border-radius:12px;padding:10px;margin:10px 0;font-size:13px}
 #yape-payment-dialog .yp-countdown strong{font-size:23px;color:inherit;line-height:1;margin:0;font-variant-numeric:tabular-nums;letter-spacing:1px}
 #yape-payment-dialog .yp-countdown[data-urgent=true]{color:#ff9a91;border-color:#a84d51;background:#a84d5126}
-#yape-payment-dialog .yp-code{text-align:center;letter-spacing:10px;font-size:25px;font-weight:800;margin:7px 0 12px}
+#yape-payment-dialog .yp-verify-card{border-color:#647ea5;padding:16px}#yape-payment-dialog .yp-verify-card h3{font-size:19px;text-align:center;color:#ffd044;margin:0 0 10px}#yape-payment-dialog .yp-code-example{display:block;width:100%;height:auto;border-radius:10px;margin:12px auto 5px;background:#fff}#yape-payment-dialog .yp-code{text-align:center;letter-spacing:10px;font-size:25px;font-weight:800;margin:7px 0 12px}
 #yape-payment-dialog .yp-method{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0 12px}#yape-payment-dialog .yp-method button{width:auto;flex:1;background:#192e49;color:#e1eafa;border:1px solid #506783;font-size:12px;padding:10px 7px}#yape-payment-dialog .yp-method button[aria-pressed=true]{background:#ffd044;color:#101827;border-color:#ffd044}#yape-payment-dialog .yp-bank input{margin:5px 0 9px}#yape-payment-dialog .yp-code::placeholder{letter-spacing:6px;color:#8192ad}
 #yape-payment-dialog .yp-primary{background:#ffd044;color:#101827;border-radius:12px}
 #yape-payment-dialog .yp-cancel-order{background:transparent;color:#ffabb3;border:1px solid #a84d51;margin-top:12px;border-radius:12px;width:100%;padding:12px}#yape-payment-dialog .yp-cancel-order:disabled{opacity:.5}
@@ -189,6 +189,7 @@ function render(o){
   startCountdown(o,timer,clock);
 }
 function renderYape(o){
+  if(o.paidDeclared===true){renderYapeCode(o);return;}
   show('Escanea el QR o copia el número. Transfiere únicamente el importe exacto.');
   const summary=node('div',undefined,'yp-summary');
   summary.append(node('p',o.product||document.querySelector('#producto')?.textContent||'Tu pedido'),node('p','Total a pagar'),node('strong','S/ '+(o.cents/100).toFixed(2)));
@@ -202,20 +203,32 @@ function renderYape(o){
   copy.onclick=async()=>{try{await navigator.clipboard.writeText(o.receiver.number);feedback.textContent='¡Número copiado!';copy.textContent='COPIADO ✓'}catch{number.focus();number.select();feedback.textContent='Selecciona y copia el número manualmente.'}};
   row.append(number,copy);card.append(node('span','Número de Yape','yp-label'),row,feedback,node('p','Comprueba el nombre del destinatario antes de transferir.'));
   section.append(card);
-  const form=node('form',undefined,'yp-card'),label=node('label','Código de seguridad de la operación (3 dígitos)','yp-label'),input=node('input',undefined,'yp-code'),submit=node('button','VERIFICAR PAGO','yp-primary'),status=node('p','','yp-feedback');
+  const paid=node('button','YA PAGUÉ','yp-primary');paid.type='button';
+  paid.onclick=()=>{if(busy)return;if(Date.now()>=o.expires){expire(o);return}o.paidDeclared=true;remember(o);renderYapeCode(o);};
+  section.append(paid);
+  const back=node('button','CAMBIAR MÉTODO DE PAGO','yp-wallet');back.type='button';back.onclick=()=>{if(!busy&&confirm('Cambia el método solo si todavía no has realizado una transferencia. ¿Continuar?'))render(o)};section.append(back);
+  cancelOrderOption(o);
+  startCountdown(o,timer,clock);
+}
+function renderYapeCode(o){
+  show('Verificación de pago por Yape');
+  const summary=node('div',undefined,'yp-summary');
+  summary.append(node('p',o.product||'Tu pedido'),node('p','Importe del pedido'),node('strong','S/ '+(o.cents/100).toFixed(2)));section.append(summary);
+  const timer=node('div',undefined,'yp-countdown'),clock=node('strong','15:00');timer.append(node('span','Tiempo para verificar'),clock);section.append(timer);
+  const form=node('form',undefined,'yp-card yp-verify-card'),label=node('label','Digite el código de seguridad de su comprobante','yp-label'),input=node('input',undefined,'yp-code'),submit=node('button','VERIFICAR PAGO','yp-primary'),status=node('p','','yp-feedback');
   label.htmlFor='yapeCode';input.id='yapeCode';input.inputMode='numeric';input.pattern='[0-9]{3}';input.maxLength=3;input.required=true;input.autocomplete='off';input.placeholder='000';
   submit.type='submit';status.setAttribute('role','status');
-  form.append(label,node('p','Ingresa únicamente el código de tres dígitos que aparece en el comprobante. No es tu clave de acceso a Yape.'),input,submit,status);submit.textContent='VERIFICAR PAGO AUTOMÁTICAMENTE';section.append(form);
+  const example=node('img',undefined,'yp-code-example');example.src='/assets/yape-codigo-ayuda.svg';example.alt='En el comprobante de Yape, busca los tres números junto a Código de seguridad, indicados por la flecha roja.';example.width=440;example.height=110;
+  form.append(node('h3','Verificar pago'),label,example,node('p','Imagen de muestra: usa los tres dígitos de tu propio comprobante, no los de la imagen.','yp-meta'),input,node('p','No ingreses tu clave de acceso a Yape. Solo el código de seguridad de la operación.'),submit,status);submit.textContent='VERIFICAR PAGO AUTOMÁTICAMENTE';section.append(form);
   section.append(node('p','Yape se verifica automáticamente si los datos coinciden.'),node('p','Vence: '+new Date(o.expires).toLocaleString('es-PE'),'yp-meta'),node('p','Pedido: '+o.orderId,'yp-meta'));
-  const back=node('button','CAMBIAR MÉTODO DE PAGO','yp-wallet');back.type='button';back.onclick=()=>{if(!busy&&confirm('Cambia el método solo si todavía no has realizado una transferencia. ¿Continuar?'))render(o)};section.append(back);
   form.onsubmit=async e=>{
     e.preventDefault();if(busy||submit.disabled)return;if(Date.now()>=o.expires){expire(o);return}submit.disabled=true;setBusy(true);const my=epoch;status.textContent='En revisión · verificando tu pago automáticamente…';
     try{const result=await call({action:'submit',orderId:o.orderId,code:input.value.trim()});forget();if(my!==epoch)return;showTracking(o,result.status,null,null,result.message);if(['review','paid'].includes(result.status))void followAutomatic(o,my,result.status)}
     catch(e){if(my===epoch){window.showSecuritySupport(status,e);submit.disabled=false}}
     finally{if(my===epoch)setBusy(false)}
   };
-  cancelOrderOption(o);
   startCountdown(o,timer,clock);
+  if(Date.now()<o.expires){try{input.focus({preventScroll:true});form.scrollIntoView({block:'nearest'});}catch{}}
 }
 pay.onclick=async()=>{
   if(busy||pay.disabled)return;
@@ -224,8 +237,8 @@ pay.onclick=async()=>{
   complete=false;pay.disabled=true;
   const prior=stored();
   if(prior&&prior.expires>Date.now()){
-    if(prior.productId!==productId||prior.playerId!==playerId||(prior.quantity||1)!==quantity){show('Tienes un pedido reciente. Si lo abriste por error y todavía no pagaste, puedes cancelarlo aquí. Si ya pagaste, contacta a soporte.');const summary=node('div',undefined,'yp-summary');summary.append(node('p',prior.product||'Pedido anterior'),node('strong','S/ '+(prior.cents/100).toFixed(2)));section.append(summary);cancelOrderOption(prior);return}
-    price.textContent='S/ '+(prior.cents/100).toFixed(2);render(prior);return;
+    if(prior.productId!==productId||prior.playerId!==playerId||(prior.quantity||1)!==quantity){show('Tienes un pedido reciente. Si lo abriste por error y todavía no pagaste, puedes cancelarlo aquí. Si ya pagaste, contacta a soporte.');const summary=node('div',undefined,'yp-summary');summary.append(node('p',prior.product||'Pedido anterior'),node('strong','S/ '+(prior.cents/100).toFixed(2)));section.append(summary);if(prior.paidDeclared!==true)cancelOrderOption(prior);return}
+    price.textContent='S/ '+(prior.cents/100).toFixed(2);if(prior.paidDeclared===true)renderYapeCode(prior);else render(prior);return;
   }
   setBusy(true);show('Preparando pedido…');
   try{
