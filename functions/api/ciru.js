@@ -16,9 +16,38 @@ const un64=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/').padEnd(
 async function admin(request,env){
  try{if(!env.SESSION_SECRET||env.SESSION_SECRET.length<32||!env.ADMIN_EMAIL)return false;const token=request.headers.get('Cookie')?.split(';').map(x=>x.trim()).find(x=>x.startsWith('session='))?.slice(8);const [p,h,...rest]=token.split('.'),enc=new TextEncoder(),key=await crypto.subtle.importKey('raw',enc.encode(env.SESSION_SECRET),{name:'HMAC',hash:'SHA-256'},false,['verify']);if(rest.length||!await crypto.subtle.verify('HMAC',key,un64(h),enc.encode(p)))return false;const u=JSON.parse(new TextDecoder().decode(un64(p)));return u.exp>Date.now()&&typeof u.email==='string'&&u.email.toLowerCase()===env.ADMIN_EMAIL.trim().toLowerCase()}catch{return false}
 }
-async function ciru(env,path,body){
- const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),25000);
+async function ciru(env,path,body,timeout=25000){
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeout);
  try{const r=await fetch(BASE+path,{method:body?'POST':'GET',headers:{'X-API-Key':env.CIRU_API_KEY,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined,redirect:'manual',signal:controller.signal});let data;try{data=await r.json()}catch{throw Error('Respuesta no JSON de CiruStore')};if(!r.ok||data?.ok!==true)throw Error('CiruStore rechazó la solicitud (HTTP '+r.status+')');return data}finally{clearTimeout(timer)}
+}
+// Read-only provider limits; never expose supplier prices or credentials in the public catalog.
+let evoLimitsCache=null;
+export async function evoProviderLimits(env){
+ if(!env.CIRU_API_KEY)throw Error('Proveedor no configurado');
+ if(evoLimitsCache&&evoLimitsCache.expires>Date.now())return evoLimitsCache.products;
+ const data=await ciru(env,'/productos',undefined,5000);
+ if(!Array.isArray(data.productos))throw Error('Catálogo del proveedor inválido');
+ const products=new Map();
+ for(const p of data.productos){if(['crate','token','mx1'].includes(p.id)&&Number.isSafeInteger(p.min)&&p.min>0&&Number.isSafeInteger(p.max)&&p.max>=p.min&&typeof p.porUnidad==='boolean'&&Number.isSafeInteger(p.precioCent)&&p.precioCent>0)products.set(p.id,p);}
+ evoLimitsCache={products,expires:Date.now()+30000};return products;
+}
+export function evoSelection(local,quantity){
+ if(local.sku==='evo-token'||local.sku==='evo-crate')return {id:local.sku==='evo-crate'?'crate':'token',quantity,unit:true};
+ if(local.sku==='evo-max-1-7')return {id:'mx1',quantity:1,unit:false};
+ if(/^evo-max-[2-6]-7$/.test(local.sku||''))return {id:'token',quantity:local.min_qty,unit:true};
+ return null;
+}
+export async function checkEvoCheckout(env,local,quantity,total){
+ const selection=evoSelection(local,quantity);if(!selection)return null;
+ try{
+  if(!enabled(env))return 'Envíos de evolutivas temporalmente no disponibles.';
+  const p=(await evoProviderLimits(env)).get(selection.id);
+  if(!p||p.porUnidad!==selection.unit)return 'Producto temporalmente no disponible en el proveedor.';
+  if(!Number.isSafeInteger(selection.quantity)||selection.quantity<p.min||selection.quantity>p.max)return local.unit?'Selecciona entre '+p.min+' y '+p.max+' unidades.':'Este paquete no está disponible temporalmente.';
+  const cost=p.porUnidad?p.precioCent*selection.quantity:p.precioCent;
+  if(!Number.isSafeInteger(cost)||cost>total||(selection.id==='mx1'&&cost>9000))return 'Producto temporalmente no disponible. Contacta a soporte.';
+  return null;
+ }catch{return 'No se pudo verificar la disponibilidad con el proveedor. No realices pagos todavía.'}
 }
 export async function onRequest({request,env}){
  if(new URL(request.url).origin!==ORIGIN||!await admin(request,env))return json({error:'Acceso restringido'},403);
@@ -82,7 +111,7 @@ export async function dispatchPaidOrder(env,orderId){
    let m;
    if(local.unit){
     const units=await env.DB.prepare("SELECT quantity FROM yape_order_quantities WHERE order_id=?").bind(o.id).first();
-    if(!units||!Number.isSafeInteger(units.quantity)||units.quantity<local.min_qty||units.quantity>local.max_qty)return json({error:'Cantidad de unidades no confirmada.'},409);
+    if(!units||!Number.isSafeInteger(units.quantity)||units.quantity<1)return json({error:'Cantidad de unidades no confirmada.'},409);
     m={provider_id:local.sku==='evo-crate'?'crate':'token',quantity:units.quantity,max_cost:o.cents};
    }else if(local.sku==='evo-max-1-7'){if(local.min_qty!==1450||local.max_qty!==1450)return json({error:'Configuración del maxeo completo inválida.'},409);m={provider_id:'mx1',quantity:1,max_cost:Math.min(9000,o.cents)};}else if(/^evo-max-[2-6]-7$/.test(local.sku||'')){if(!Number.isSafeInteger(local.min_qty)||local.min_qty!==local.max_qty||local.min_qty<50||local.min_qty>1450)return json({error:'Cantidad fija de maxeo inválida.'},409);m={provider_id:'token',quantity:local.min_qty,max_cost:o.cents};}
    else m=await env.DB.prepare('SELECT * FROM ciru_mapping WHERE product_id=?').bind(o.product_id).first();
