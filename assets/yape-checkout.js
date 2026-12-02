@@ -34,7 +34,7 @@ style.textContent=`
 #yape-payment-dialog .yp-countdown strong{font-size:23px;color:inherit;line-height:1;margin:0;font-variant-numeric:tabular-nums;letter-spacing:1px}
 #yape-payment-dialog .yp-countdown[data-urgent=true]{color:#ff9a91;border-color:#a84d51;background:#a84d5126}
 #yape-payment-dialog .yp-code{text-align:center;letter-spacing:10px;font-size:25px;font-weight:800;margin:7px 0 12px}
-#yape-payment-dialog .yp-code::placeholder{letter-spacing:6px;color:#8192ad}
+#yape-payment-dialog .yp-method{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0 12px}#yape-payment-dialog .yp-method button{width:auto;flex:1;background:#192e49;color:#e1eafa;border:1px solid #506783;font-size:12px;padding:10px 7px}#yape-payment-dialog .yp-method button[aria-pressed=true]{background:#ffd044;color:#101827;border-color:#ffd044}#yape-payment-dialog .yp-bank input{margin:5px 0 9px}#yape-payment-dialog .yp-code::placeholder{letter-spacing:6px;color:#8192ad}
 #yape-payment-dialog .yp-primary{background:#ffd044;color:#101827;border-radius:12px}
 #yape-payment-dialog .yp-wallet{background:transparent;color:#e0e9fa;border:1px solid #61789b;margin-top:8px;border-radius:12px}
 #yape-payment-dialog .yp-meta{font-size:11px;color:#aebcd0}
@@ -104,12 +104,23 @@ function render(o){
   const form=node('form',undefined,'yp-card'),label=node('label','Código de seguridad de la operación (3 dígitos)','yp-label'),input=node('input',undefined,'yp-code'),submit=node('button','ENVIAR PAGO A REVISIÓN','yp-primary'),status=node('p','','yp-feedback');
   label.htmlFor='yapeCode';input.id='yapeCode';input.inputMode='numeric';input.pattern='[0-9]{3}';input.maxLength=3;input.required=true;input.autocomplete='off';input.placeholder='000';
   submit.type='submit';status.setAttribute('role','status');
-  form.append(label,node('p','Ingresa el código que aparece en el comprobante después de pagar. No es tu clave de acceso a Yape.'),input,submit,status);section.append(form);
+  const methods=node('div',undefined,'yp-method'),yapeFields=node('div'),bankFields=node('div',undefined,'yp-bank');
+  let method='yape';const choices=[['yape','Yape a Yape'],['plin','Plin a Yape'],['bank','Otro banco']];
+  const bank=node('input'),sender=node('input'),reference=node('input');
+  bank.maxLength=80;bank.minLength=2;bank.placeholder='Banco de origen';bank.autocomplete='off';
+  sender.maxLength=120;sender.minLength=2;sender.placeholder='Nombre del titular que pagó';sender.autocomplete='off';
+  reference.maxLength=80;reference.minLength=4;reference.placeholder='Número de operación del comprobante';reference.autocomplete='off';
+  for(const [field,caption] of [[bank,'Banco de origen'],[sender,'Nombre del pagador'],[reference,'Número de operación']]){const l=node('label',caption,'yp-label');l.append(field);bankFields.append(l)}
+  bankFields.prepend(node('p','Transfiere al Yape indicado si tu banco admite esta operación. No necesitas código de seguridad. Revisaremos el abono recibido.'));
+  yapeFields.append(label,node('p','Ingresa el código que aparece en el comprobante después de pagar. No es tu clave de acceso a Yape.'),input);
+  const buttons=choices.map(([value,name])=>{const b=node('button',name);b.type='button';b.onclick=()=>choose(value);methods.append(b);return b});
+  function choose(value){method=value;const direct=value==='yape';yapeFields.hidden=!direct;bankFields.hidden=direct;input.disabled=!direct;for(const field of [bank,sender,reference]){field.disabled=direct;field.required=!direct}buttons.forEach((b,i)=>b.setAttribute('aria-pressed',String(choices[i][0]===value)))}
+  form.append(node('label','¿Desde dónde pagaste?','yp-label'),methods,yapeFields,bankFields,submit,status);choose('yape');section.append(form);
   section.append(node('p','La confirmación requiere revisión del administrador.'),node('p','Vence: '+new Date(o.expires).toLocaleString('es-PE'),'yp-meta'),node('p','Pedido: '+o.orderId,'yp-meta'));
   walletOption(o);
   form.onsubmit=async e=>{
     e.preventDefault();if(busy||submit.disabled)return;if(Date.now()>=o.expires){expire(o);return}submit.disabled=true;setBusy(true);const my=epoch;
-    try{const result=await call({action:'submit',orderId:o.orderId,code:input.value.trim()});forget();if(my!==epoch)return;finish(result.message,o)}
+    try{const result=await call(method==='yape'?{action:'submit',orderId:o.orderId,code:input.value.trim()}:{action:'submit_bank',orderId:o.orderId,method,bank:bank.value.trim(),sender:sender.value.trim(),reference:reference.value.trim()});forget();if(my!==epoch)return;finish(result.message,o)}
     catch(e){if(my===epoch){status.textContent=e.message;submit.disabled=false}}
     finally{if(my===epoch)setBusy(false)}
   };
