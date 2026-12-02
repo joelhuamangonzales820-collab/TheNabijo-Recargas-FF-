@@ -1,0 +1,24 @@
+import {catalog} from './catalog.js';
+
+export async function promotionRows(db){
+ const products=await catalog(db);
+ await db.prepare("CREATE TABLE IF NOT EXISTS storefront_promotions (id INTEGER PRIMARY KEY AUTOINCREMENT,title TEXT NOT NULL,product_id INTEGER,layout TEXT NOT NULL CHECK(layout IN ('banner','product')),image TEXT NOT NULL DEFAULT '',position INTEGER NOT NULL DEFAULT 0,active INTEGER NOT NULL DEFAULT 1)").run();
+ await db.prepare("CREATE TABLE IF NOT EXISTS storefront_promo_meta (key TEXT PRIMARY KEY)").run();
+ const max=products.find(p=>p.sku==='evo-max-1-7');
+ // Seed the existing carousel only once; subsequent edits belong to the administrator.
+ await db.batch([
+ db.prepare("INSERT INTO storefront_promotions(title,layout,position) SELECT 'TheNabijo Recargas','banner',0 WHERE NOT EXISTS(SELECT 1 FROM storefront_promo_meta WHERE key='seed-v1')"),
+ db.prepare("INSERT INTO storefront_promotions(title,product_id,layout,position) SELECT 'Maxeo de armas evolutivas',?,'product',10 WHERE ? IS NOT NULL AND NOT EXISTS(SELECT 1 FROM storefront_promo_meta WHERE key='seed-v1')").bind(max?.id??null,max?.id??null),
+ db.prepare("INSERT INTO storefront_promotions(title,product_id,layout,position) SELECT 'Pase Booyah',7,'product',20 WHERE NOT EXISTS(SELECT 1 FROM storefront_promo_meta WHERE key='seed-v1')"),
+ db.prepare("INSERT INTO storefront_promotions(title,product_id,layout,position) SELECT '6160 diamantes',6,'product',30 WHERE NOT EXISTS(SELECT 1 FROM storefront_promo_meta WHERE key='seed-v1')"),
+ db.prepare("INSERT OR IGNORE INTO storefront_promo_meta(key) VALUES('seed-v1')")
+ ]);
+ return {products,rows:(await db.prepare("SELECT * FROM storefront_promotions ORDER BY position,id").all()).results};
+}
+export async function onRequestGet({env}){
+ try{
+ const {products,rows}=await promotionRows(env.DB);
+ const active=new Set(products.filter(p=>p.active===1).map(p=>p.id));
+ return Response.json({promotions:rows.filter(p=>p.active===1&&(!p.product_id||active.has(p.product_id))).map(({id,title,product_id,layout,image})=>({id,title,productId:product_id,layout,image}))},{headers:{'Cache-Control':'no-store'}});
+ }catch{return Response.json({error:'Promociones no disponibles'},{status:503,headers:{'Cache-Control':'no-store'}})}
+}
