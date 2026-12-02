@@ -92,17 +92,18 @@ async function call(data){
 }
 function trackingPresentation(status,providerState){
  if(status==='delivered')return {key:'sent',icon:'✓',title:'Enviado',message:'Tu producto fue enviado correctamente. Revisa tu cuenta de Free Fire.',progress:3};
- if(status==='cancelled'||status==='expired'||['failed','cancelled','needs_review'].includes(providerState))return {key:'attention',icon:'!',title:'Revisión necesaria',message:'Contacta a soporte con tu número de pedido. No vuelvas a pagar.',progress:status==='paid'?2:1};
+ if(status==='cancelled')return {key:'attention',icon:'!',title:'Pedido cancelado',message:'Contacta a soporte si ya realizaste un pago. No vuelvas a pagar.',progress:0};
+ if(status==='expired'||['failed','cancelled','needs_review'].includes(providerState))return {key:'attention',icon:'!',title:'Revisión necesaria',message:'Contacta a soporte con tu número de pedido. No vuelvas a pagar.',progress:status==='paid'?2:1};
  if(status==='paid')return {key:'sending',icon:'◈',title:'En proceso de envío',message:'Pago confirmado. Estamos procesando tu producto.',progress:2};
  return {key:'review',icon:'⌛',title:'En revisión',message:'Estamos verificando tu pago automáticamente. No vuelvas a pagar.',progress:1};
 }
-function showTracking(o,status,providerState=null,balanceCent=null){
+function showTracking(o,status,providerState=null,balanceCent=null,detail=null){
  complete=true;stopCountdown();
  const state=trackingPresentation(status,providerState);
  show('Seguimiento de tu pedido');
  const track=node('section',undefined,'yp-track');track.dataset.state=state.key;track.setAttribute('role','status');track.setAttribute('aria-live','polite');
  const symbol=node('div',state.icon,'yp-track-icon');symbol.setAttribute('aria-hidden','true');if(state.key==='review')symbol.innerHTML='<svg class="yp-clock" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><circle cx="24" cy="24" r="18"/><path d="M24 12v12l8 5"/></svg>';
- track.append(symbol,node('h3',state.title),node('p',state.message));
+ track.append(symbol,node('h3',state.title),node('p',status==='cancelled'&&detail?detail:state.message));
  const steps=node('div',undefined,'yp-track-steps');['1. En revisión','2. Pago confirmado','3. Enviado'].forEach((label,i)=>{const step=node('span',label);step.dataset.done=String(i<state.progress);steps.append(step)});track.append(steps);
  const summary=node('div',undefined,'yp-summary');summary.append(node('p',o.product||'Tu pedido'),node('strong','S/ '+(o.cents/100).toFixed(2)));section.append(track,summary);
  if(Number.isSafeInteger(balanceCent))section.append(node('p','Saldo restante: S/ '+(balanceCent/100).toFixed(2)));
@@ -118,12 +119,13 @@ async function followAutomatic(o,my,status,balanceCent=null){
   await new Promise(resolve=>setTimeout(resolve,i<4?5000:15000));
   if(my!==epoch||!modal.open||!complete)return;
   try{
-   if(status==='review'){const r=await call({action:'check_auto',orderId:o.orderId});status=r.status;}
+   let detail=null;
+   if(status==='review'){const r=await call({action:'check_auto',orderId:o.orderId});status=r.status;detail=r.message;}
    let providerState=null;
    if(status==='paid'){const r=await fetch('/api/yape/orders?'+new URLSearchParams({view:'delivery_status',orderId:o.orderId}),{cache:'no-store'});const j=await r.json();if(r.ok){status=j.status;providerState=j.providerState;}}
    if(my!==epoch||!modal.open||!complete)return;
    const key=trackingPresentation(status,providerState).key;
-   if(key!==lastKey){showTracking(o,status,providerState,balanceCent);lastKey=key;}
+   if(key!==lastKey){showTracking(o,status,providerState,balanceCent,detail);lastKey=key;}
    if(key==='sent'||key==='attention')return;
   }catch{}
  }
@@ -188,7 +190,7 @@ function renderYape(o){
   const back=node('button','CAMBIAR MÉTODO DE PAGO','yp-wallet');back.type='button';back.onclick=()=>{if(!busy&&confirm('Cambia el método solo si todavía no has realizado una transferencia. ¿Continuar?'))render(o)};section.append(back);
   form.onsubmit=async e=>{
     e.preventDefault();if(busy||submit.disabled)return;if(Date.now()>=o.expires){expire(o);return}submit.disabled=true;setBusy(true);const my=epoch;status.textContent='En revisión · verificando tu pago automáticamente…';
-    try{const result=await call({action:'submit',orderId:o.orderId,code:input.value.trim()});forget();if(my!==epoch)return;showTracking(o,result.status);if(['review','paid'].includes(result.status))void followAutomatic(o,my,result.status)}
+    try{const result=await call({action:'submit',orderId:o.orderId,code:input.value.trim()});forget();if(my!==epoch)return;showTracking(o,result.status,null,null,result.message);if(['review','paid'].includes(result.status))void followAutomatic(o,my,result.status)}
     catch(e){if(my===epoch){window.showSecuritySupport(status,e);submit.disabled=false}}
     finally{if(my===epoch)setBusy(false)}
   };
