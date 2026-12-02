@@ -21,5 +21,12 @@ export async function catalog(db){await db.prepare('CREATE TABLE IF NOT EXISTS p
 ]);await db.prepare("CREATE TABLE IF NOT EXISTS catalog_migrations (name TEXT PRIMARY KEY)").run();await db.batch([
  db.prepare("UPDATE catalog SET old=20 WHERE id=(SELECT product_id FROM catalog_units WHERE sku='evo-token') AND cents=15 AND old=0 AND NOT EXISTS(SELECT 1 FROM catalog_migrations WHERE name='evo-token-reference-20')"),
  db.prepare("INSERT OR IGNORE INTO catalog_migrations(name) VALUES('evo-token-reference-20')")
-]);return (await db.prepare('SELECT c.*,g.category AS saved_category,u.sku,u.min_qty,u.max_qty FROM catalog c LEFT JOIN catalog_categories g ON g.product_id=c.id LEFT JOIN catalog_units u ON u.product_id=c.id ORDER BY c.id').all()).results.map(p=>({...p,category:['evo-token','evo-max-1-7','evo-crate'].includes(p.sku)?'evo':p.saved_category||categoryFor(p.name),unit:['evo-token','evo-crate'].includes(p.sku)}))}
-export async function onRequestGet({env}){try{return Response.json({products:(await catalog(env.DB)).filter(p=>p.active===1).map(({id,name,cents,old,image,category,unit,min_qty,max_qty,sku})=>({id,name,cents,old,image,category,unit,min_qty,max_qty,sku,bundleQty:sku==='evo-max-1-7'?1450:null}))},{headers:{'Cache-Control':'no-store'}})}catch{return Response.json({error:'Catálogo no disponible'},{status:503})}}
+]);const maxBundles=[[2,1420],[3,1360],[4,1240],[5,1000],[6,600]];
+await db.batch(maxBundles.flatMap(([level,qty])=>{
+ const name='Maxeo nivel '+level+' a 7',sku='evo-max-'+level+'-7';
+ return [
+ db.prepare("INSERT INTO catalog(name,cents,cost,old,active) SELECT ?,0,0,?,0 WHERE NOT EXISTS(SELECT 1 FROM catalog_units WHERE sku=?) AND NOT EXISTS(SELECT 1 FROM catalog WHERE lower(trim(name))=lower(?))").bind(name,qty*15,sku,name),
+ db.prepare("INSERT OR IGNORE INTO catalog_units(product_id,sku,min_qty,max_qty) SELECT id,?,?,? FROM catalog WHERE lower(trim(name))=lower(?) AND NOT EXISTS(SELECT 1 FROM catalog_units WHERE sku=?) AND NOT EXISTS(SELECT 1 FROM catalog_units u WHERE u.product_id=catalog.id) ORDER BY id LIMIT 1").bind(sku,qty,qty,name,sku)
+ ];
+}));return (await db.prepare('SELECT c.*,g.category AS saved_category,u.sku,u.min_qty,u.max_qty FROM catalog c LEFT JOIN catalog_categories g ON g.product_id=c.id LEFT JOIN catalog_units u ON u.product_id=c.id ORDER BY c.id').all()).results.map(p=>({...p,category:(['evo-token','evo-crate'].includes(p.sku)||/^evo-max-[1-6]-7$/.test(p.sku||''))?'evo':p.saved_category||categoryFor(p.name),unit:['evo-token','evo-crate'].includes(p.sku)}))}
+export async function onRequestGet({env}){try{return Response.json({products:(await catalog(env.DB)).filter(p=>p.active===1).map(({id,name,cents,old,image,category,unit,min_qty,max_qty,sku})=>({id,name,cents,old,image,category,unit,min_qty,max_qty,sku,bundleQty:/^evo-max-[1-6]-7$/.test(sku||'')?min_qty:null}))},{headers:{'Cache-Control':'no-store'}})}catch{return Response.json({error:'Catálogo no disponible'},{status:503})}}
