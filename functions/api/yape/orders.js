@@ -1,6 +1,6 @@
 import {getProfile,ensureProfiles} from '../../_lib/customer-profile.js';
 import {catalog} from '../catalog.js';
-import {dispatchPaidOrder,syncDelivery} from '../ciru.js';
+import {dispatchPaidOrder,syncDelivery,checkEvoCheckout} from '../ciru.js';
 import {autoSchema,autoDiagnostics,tryAutoApprove} from '../../_lib/yape-auto.js';
 
 const ORIGIN='https://thenabijo.pages.dev';
@@ -244,7 +244,8 @@ export async function onRequest({request,env}){
       const p=(await catalog(env.DB)).find(x=>x.id===o.product_id&&x.active===1);
       const units=await env.DB.prepare("SELECT quantity FROM yape_order_quantities WHERE order_id=?").bind(id).first();
       const qty=units?.quantity||1;
-      if(!p||(p.unit&&(!units||qty<p.min_qty||qty>p.max_qty))||(!p.unit&&units)||p.cents*qty!==o.cents)return json({error:'El producto o precio cambió. Actualiza la tienda.'},409);
+      if(!p||(p.unit&&(!units||!Number.isSafeInteger(qty)||qty<1))||(!p.unit&&units)||p.cents*qty!==o.cents)return json({error:'El producto o precio cambió. Actualiza la tienda.'},409);
+      const supplierError=await checkEvoCheckout(env,p,qty,o.cents);if(supplierError)return json({error:supplierError},409);
       // Transition the existing unpaid order and debit its owner's balance in one atomic statement.
       const debit=await env.DB.prepare("UPDATE OR IGNORE yape_orders SET status='paid',payment_id=? WHERE id=? AND user_id=? AND product_id>0 AND cents=? AND status='awaiting' AND expires>=? AND payment_id IS NULL AND ("+accountBalanceSQL+")>=?").bind(tag,id,u.sub,o.cents,now,u.sub,u.sub,o.cents).run();
       if(debit.meta.changes!==1){
@@ -271,9 +272,10 @@ export async function onRequest({request,env}){
       let player;try{player=JSON.parse(verified?.data||'null')}catch{}
       if(player?.valido!==true)return json({error:'Verifica nuevamente tu ID de Free Fire'},409);
       const qty=body.quantity===undefined?1:body.quantity;
-      if(!Number.isSafeInteger(qty)||(p.unit?(qty<p.min_qty||qty>p.max_qty):qty!==1))return json({error:p.unit?'Selecciona entre '+p.min_qty+' y '+p.max_qty+' unidades.':'Cantidad inválida'},400);
+      if(!Number.isSafeInteger(qty)||(p.unit?qty<1:qty!==1))return json({error:'Cantidad inválida'},400);
       const total=p.cents*qty,productName=p.unit?p.name+' × '+qty:p.name;
       if(!Number.isSafeInteger(total)||total<=0)return json({error:'Importe inválido'},400);
+      const supplierError=await checkEvoCheckout(env,p,qty,total);if(supplierError)return json({error:supplierError},409);
       const id=crypto.randomUUID(),expires=now+TTL;
       // One atomic statement bounds new orders even for simultaneous requests.
       const statements=[env.DB.prepare("INSERT INTO yape_orders(id,user_id,product_id,product_name,player_id,nickname,cents,created,expires) SELECT ?,?,?,?,?,?,?,?,? WHERE (SELECT COUNT(*) FROM yape_orders WHERE user_id=? AND created>?)<5").bind(id,u.sub,p.id,productName,body.playerId,String(player.nickname||'').slice(0,120),total,now,expires,u.sub,now-TTL)];
