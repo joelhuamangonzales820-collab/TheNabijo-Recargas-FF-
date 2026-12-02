@@ -1,4 +1,4 @@
-import {autoSchema,tryAutoApprove,sweepUnmatchedReviews} from '../../_lib/yape-auto.js';
+import {autoSchema,tryAutoApprove,sweepUnmatchedReviews,sweepVerifiedPayments} from '../../_lib/yape-auto.js';
 import {processSupplierQueue} from '../ciru.js';
 export async function onRequestPost({request,env,waitUntil}){
 const reply=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store'}});
@@ -8,10 +8,20 @@ const a=await hash(request.headers.get('X-Webhook-Secret')||''),b=await hash(env
 try{
 const raw=await request.text();if(raw.length>4000)return reply({error:'Mensaje demasiado largo'},400);
 const work=task=>waitUntil(task.catch(e=>console.error('Ciru queue operation failed',e?.name)));
+const reconcile=async()=>{
+ const results=await Promise.allSettled([sweepVerifiedPayments(env,work),processSupplierQueue(env)]);
+ await sweepUnmatchedReviews(env);
+ return results;
+};
 let message=raw;if(request.headers.get('Content-Type')?.includes('application/json')){
  const payload=JSON.parse(raw);
  // Existing webhook secret is required before a heartbeat can process already verified payments.
- if(payload?.action==='heartbeat'){work(processSupplierQueue(env));work(sweepUnmatchedReviews(env));return reply({ok:true,mode:'heartbeat',scheduled:true});}
+ if(payload?.action==='heartbeat'){
+ await env.DB.prepare("CREATE TABLE IF NOT EXISTS yape_heartbeat (id INTEGER PRIMARY KEY CHECK(id=1), received INTEGER NOT NULL)").run();
+ await env.DB.prepare("INSERT INTO yape_heartbeat(id,received) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET received=excluded.received").bind(Date.now()).run();
+ work(reconcile());
+ return reply({ok:true,mode:'heartbeat',scheduled:true});
+}
  message=payload?.message;
 }
 if(typeof message!=='string')return reply({error:'Mensaje inválido'},400);
@@ -23,7 +33,7 @@ await env.DB.prepare('CREATE TABLE IF NOT EXISTS yape_inbox (id TEXT PRIMARY KEY
 const result=await env.DB.prepare('INSERT OR IGNORE INTO yape_inbox(id,cents,code,received) VALUES(?,?,?,?)').bind(fingerprint,cents,m[2],Date.now()).run();
 let approved=false;
 try{await autoSchema(env.DB);approved=await tryAutoApprove(env,null,fingerprint,work)}catch(e){console.error('Yape automatic reconciliation failed',e?.name)}
-work(processSupplierQueue(env));work(sweepUnmatchedReviews(env));
+work(reconcile());
 return reply({ok:true,registered:result.meta.changes===1,mode:approved?'automatic':'review',amountCent:cents});
 }catch{return reply({error:'No se pudo registrar la notificación'},503)}
 }
