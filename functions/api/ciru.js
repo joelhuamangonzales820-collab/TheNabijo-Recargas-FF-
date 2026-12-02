@@ -84,7 +84,7 @@ export async function dispatchPaidOrder(env,orderId){
     const units=await env.DB.prepare("SELECT quantity FROM yape_order_quantities WHERE order_id=?").bind(o.id).first();
     if(!units||!Number.isSafeInteger(units.quantity)||units.quantity<local.min_qty||units.quantity>local.max_qty)return json({error:'Cantidad de unidades no confirmada.'},409);
     m={provider_id:local.sku==='evo-crate'?'crate':'token',quantity:units.quantity,max_cost:o.cents};
-   }else if(/^evo-max-[1-6]-7$/.test(local.sku||'')){if(!Number.isSafeInteger(local.min_qty)||local.min_qty!==local.max_qty||local.min_qty<50||local.min_qty>1450)return json({error:'Cantidad fija de maxeo inválida.'},409);m={provider_id:'token',quantity:local.min_qty,max_cost:o.cents};}
+   }else if(local.sku==='evo-max-1-7'){if(local.min_qty!==1450||local.max_qty!==1450)return json({error:'Configuración del maxeo completo inválida.'},409);m={provider_id:'mx1',quantity:1,max_cost:Math.min(9000,o.cents)};}else if(/^evo-max-[2-6]-7$/.test(local.sku||'')){if(!Number.isSafeInteger(local.min_qty)||local.min_qty!==local.max_qty||local.min_qty<50||local.min_qty>1450)return json({error:'Cantidad fija de maxeo inválida.'},409);m={provider_id:'token',quantity:local.min_qty,max_cost:o.cents};}
    else m=await env.DB.prepare('SELECT * FROM ciru_mapping WHERE product_id=?').bind(o.product_id).first();
    if(!m||!GIFT_PRODUCTS.has(m.provider_id))return json({error:'Vincula primero un producto de regalo compatible de CiruStore.'},409);
    const previous=await env.DB.prepare('SELECT state,reference,remote_id FROM ciru_dispatch WHERE order_id=?').bind(o.id).first();
@@ -92,7 +92,8 @@ export async function dispatchPaidOrder(env,orderId){
    // Verify product, permitted quantity, and current estimated cost before any paid request.
    const products=await ciru(env,'/productos'),p=products.productos?.find(x=>x.id===m.provider_id);
    if(!p||!Number.isSafeInteger(p.min)||!Number.isSafeInteger(p.max)||!Number.isSafeInteger(p.precioCent)||p.precioCent<=0||typeof p.porUnidad!=='boolean'||m.quantity<p.min||m.quantity>p.max)return json({error:'Producto o cantidad no confirmados en el catálogo del proveedor.'},409);
-   if((local.unit||/^evo-max-[1-6]-7$/.test(local.sku||''))&&p.porUnidad!==true)return json({error:'CiruStore no confirma el precio unitario del producto.'},409);
+   if((local.unit||/^evo-max-[2-6]-7$/.test(local.sku||''))&&p.porUnidad!==true)return json({error:'CiruStore no confirma el precio unitario del producto.'},409);
+   if(local.sku==='evo-max-1-7'&&p.porUnidad!==false)return json({error:'CiruStore no confirma el precio fijo del maxeo completo.'},409);
    const cost=p.porUnidad?p.precioCent*m.quantity:p.precioCent;
    if(!Number.isSafeInteger(cost)||cost<=0||cost>m.max_cost||cost>o.cents)return json({error:'El costo actual supera el límite autorizado.'},409);
    const account=await ciru(env,'/saldo');
