@@ -218,7 +218,7 @@ function renderYapeCode(o){
   const form=node('form',undefined,'yp-card yp-verify-card'),label=node('label','Digite el código de seguridad de su comprobante','yp-label'),input=node('input',undefined,'yp-code'),submit=node('button','VERIFICAR PAGO','yp-primary'),status=node('p','','yp-feedback');
   label.htmlFor='yapeCode';input.id='yapeCode';input.inputMode='numeric';input.pattern='[0-9]{3}';input.maxLength=3;input.required=true;input.autocomplete='off';input.placeholder='000';
   submit.type='submit';status.setAttribute('role','status');
-  const example=node('img',undefined,'yp-code-example');example.src='/assets/yape-codigo-ayuda.svg';example.alt='En el comprobante de Yape, busca los tres números junto a Código de seguridad, indicados por la flecha roja.';example.width=440;example.height=110;
+  const example=node('img',undefined,'yp-code-example');example.src='/assets/yape-codigo-ayuda.svg?v=2';example.alt='En el comprobante de Yape, busca los tres números junto a Código de seguridad, indicados por la flecha roja.';example.width=440;example.height=110;
   form.append(node('h3','Verificar pago'),label,example,node('p','Imagen de muestra: usa los tres dígitos de tu propio comprobante, no los de la imagen.','yp-meta'),input,node('p','No ingreses tu clave de acceso a Yape. Solo el código de seguridad de la operación.'),submit,status);submit.textContent='VERIFICAR PAGO AUTOMÁTICAMENTE';section.append(form);
   section.append(node('p','Yape se verifica automáticamente si los datos coinciden.'),node('p','Vence: '+new Date(o.expires).toLocaleString('es-PE'),'yp-meta'),node('p','Pedido: '+o.orderId,'yp-meta'));
   form.onsubmit=async e=>{
