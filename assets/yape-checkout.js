@@ -39,6 +39,7 @@ style.textContent=`
 #yape-payment-dialog .yp-wallet{background:transparent;color:#e0e9fa;border:1px solid #61789b;margin-top:8px;border-radius:12px}
 #yape-payment-dialog .yp-meta{font-size:11px;color:#aebcd0}
 #yape-payment-dialog .yp-feedback:empty{display:none}
+#yape-payment-dialog .yp-choice-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:14px 0}#yape-payment-dialog .yp-choice{min-width:0;width:100%;min-height:88px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;background:#080f1d;color:#f7faff;border:1px solid #36465b;border-radius:15px;padding:12px 5px;box-shadow:0 3px 9px #0003}#yape-payment-dialog .yp-choice[aria-pressed=true]{border-color:#ffd044;background:#172b42;box-shadow:0 0 0 1px #ffd044,inset 0 0 15px #ffd04412}#yape-payment-dialog .yp-choice .yp-logo{font-size:22px;background:linear-gradient(130deg,#ac2bae,#75219d);border-radius:10px;padding:5px 20px}#yape-payment-dialog .yp-choice-balance{color:#57e6a3;font-size:17px;margin:0;line-height:1.2;font-variant-numeric:tabular-nums}#yape-payment-dialog .yp-choice-title{font-size:15px;color:#fff;margin:5px 0 0}#yape-payment-dialog .yp-choice-hint{text-align:center;min-height:22px}#yape-payment-dialog .yp-choice-confirm:disabled{opacity:.45}
 #yape-payment-dialog a{color:#ffd044}
 @media(prefers-reduced-motion:reduce){#yape-payment-dialog[open],#yape-payment-dialog::backdrop{animation:none!important}}
 `;
@@ -64,8 +65,8 @@ async function call(data){
   const j=await r.json();if(!r.ok)throw Object.assign(Error(j.error||'No se pudo completar la solicitud'),{code:j.code,balanceCent:j.balanceCent,missingCent:j.missingCent});return j;
 }
 function finish(message,o){complete=true;show(message);const link=node('a','Consultar Mis pedidos');link.href='/mis-pedidos.html';section.append(node('p','Pedido: '+o.orderId,'yp-meta'),link)}
-function walletOption(o){
-  const button=node('button','PAGAR CON SALDO DE MI BILLETERA','yp-wallet'),msg=node('p','','yp-feedback');
+function walletOption(o,label='PAGAR CON SALDO DE MI BILLETERA'){
+  const button=node('button',label,'yp-primary yp-choice-confirm'),msg=node('p','','yp-feedback');
   button.type='button';msg.setAttribute('role','status');section.append(button,msg);
   button.onclick=async()=>{
     if(busy||button.disabled)return;
@@ -86,8 +87,23 @@ function walletOption(o){
     }}
     finally{if(my===epoch)setBusy(false)}
   };
+  return button;
 }
 function render(o){
+  show('Selecciona tu método de pago.');
+  const summary=node('div',undefined,'yp-summary');summary.append(node('p',o.product||document.querySelector('#producto')?.textContent||'Tu pedido'),node('p','Total a pagar'),node('strong','S/ '+(o.cents/100).toFixed(2)));section.append(summary);
+  const timer=node('div',undefined,'yp-countdown'),clock=node('strong','15:00');timer.append(node('span','Tiempo para pagar'),clock);section.append(timer);
+  const heading=node('h3','Método de pago','yp-choice-title'),methods=node('div',undefined,'yp-choice-grid');methods.setAttribute('role','group');methods.setAttribute('aria-label','Método de pago');
+  const yape=node('button',undefined,'yp-choice'),wallet=node('button',undefined,'yp-choice'),balance=node('strong','Consultando…','yp-choice-balance');yape.type=wallet.type='button';yape.append(node('span','yape','yp-logo'));wallet.append(node('span','◈ Mi saldo'),balance);methods.append(yape,wallet);
+  const hint=node('p','Elige un método para continuar','yp-choice-hint');hint.setAttribute('role','status');section.append(heading,methods,hint);
+  const proceed=node('button','CONTINUAR AL PAGO','yp-primary yp-choice-confirm');proceed.type='button';proceed.disabled=true;section.append(proceed);const walletPay=walletOption(o,'PAGAR CON MI SALDO');walletPay.hidden=true;
+  let selected=null,available=null;const my=epoch;
+  function choose(method){selected=method;yape.setAttribute('aria-pressed',String(method==='yape'));wallet.setAttribute('aria-pressed',String(method==='wallet'));proceed.hidden=method==='wallet';proceed.disabled=method!=='yape';walletPay.hidden=method!=='wallet';hint.textContent=method==='yape'?'Paga con Yape y verifica tu operación.':available!==null&&available<o.cents?'Saldo insuficiente. Podrás recargar lo que te falta.':'Confirma para pagar desde tu billetera.';}
+  yape.setAttribute('aria-pressed','false');wallet.setAttribute('aria-pressed','false');yape.onclick=()=>{if(!busy)choose('yape')};wallet.onclick=()=>{if(!busy)choose('wallet')};proceed.onclick=()=>{if(!busy&&selected==='yape'){if(Date.now()>=o.expires)expire(o);else renderYape(o)}};
+  fetch('/api/yape/orders?view=wallet',{cache:'no-store'}).then(async r=>{const j=await r.json();if(!r.ok||!Number.isSafeInteger(j.balanceCent))throw Error('Saldo no disponible');if(my!==epoch||!balance.isConnected)return;available=j.balanceCent;balance.textContent='S/ '+(available/100).toFixed(2);if(selected==='wallet')choose('wallet')}).catch(()=>{if(my===epoch&&balance.isConnected)balance.textContent='No disponible'});
+  startCountdown(o,timer,clock);
+}
+function renderYape(o){
   show('Escanea el QR o copia el número. Transfiere únicamente el importe exacto.');
   const summary=node('div',undefined,'yp-summary');
   summary.append(node('p',o.product||document.querySelector('#producto')?.textContent||'Tu pedido'),node('p','Total a pagar'),node('strong','S/ '+(o.cents/100).toFixed(2)));
@@ -105,7 +121,7 @@ function render(o){
   label.htmlFor='yapeCode';input.id='yapeCode';input.inputMode='numeric';input.pattern='[0-9]{3}';input.maxLength=3;input.required=true;input.autocomplete='off';input.placeholder='000';
   submit.type='submit';status.setAttribute('role','status');
   const methods=node('div',undefined,'yp-method'),yapeFields=node('div'),bankFields=node('div',undefined,'yp-bank');
-  let method='yape';const choices=[['yape','Yape a Yape'],['plin','Plin a Yape'],['bank','Otro banco']];
+  let method='yape';const choices=[['yape','Yape a Yape']];
   const bank=node('input'),sender=node('input'),reference=node('input'),receipt=node('input');receipt.type='file';receipt.accept='image/jpeg,image/png,image/webp';
   bank.maxLength=80;bank.minLength=2;bank.placeholder='Banco de origen';bank.autocomplete='off';
   sender.maxLength=120;sender.minLength=2;sender.placeholder='Nombre del titular que pagó';sender.autocomplete='off';
@@ -116,9 +132,9 @@ function render(o){
   yapeFields.append(label,node('p','Ingresa el código que aparece en el comprobante después de pagar. No es tu clave de acceso a Yape.'),input);
   const buttons=choices.map(([value,name])=>{const b=node('button',name);b.type='button';b.onclick=()=>choose(value);methods.append(b);return b});
   function choose(value){method=value;const direct=value==='yape';yapeFields.hidden=!direct;bankFields.hidden=direct;input.disabled=!direct;submit.textContent=direct?'VERIFICAR PAGO AUTOMÁTICAMENTE':'ENVIAR A REVISIÓN';for(const field of [bank,sender,reference,receipt]){field.disabled=direct;field.required=!direct}buttons.forEach((b,i)=>b.setAttribute('aria-pressed',String(choices[i][0]===value)))}
-  form.append(node('label','¿Desde dónde pagaste?','yp-label'),methods,yapeFields,bankFields,submit,status);choose('yape');section.append(form);
-  section.append(node('p','Yape a Yape se verifica automáticamente si los datos coinciden. Plin y otros bancos requieren revisión.'),node('p','Vence: '+new Date(o.expires).toLocaleString('es-PE'),'yp-meta'),node('p','Pedido: '+o.orderId,'yp-meta'));
-  walletOption(o);
+  form.append(yapeFields,bankFields,submit,status);choose('yape');section.append(form);
+  section.append(node('p','Yape se verifica automáticamente si los datos coinciden.'),node('p','Vence: '+new Date(o.expires).toLocaleString('es-PE'),'yp-meta'),node('p','Pedido: '+o.orderId,'yp-meta'));
+  const back=node('button','CAMBIAR MÉTODO DE PAGO','yp-wallet');back.type='button';back.onclick=()=>{if(!busy&&confirm('Cambia el método solo si todavía no has realizado una transferencia. ¿Continuar?'))render(o)};section.append(back);
   form.onsubmit=async e=>{
     e.preventDefault();if(busy||submit.disabled)return;if(Date.now()>=o.expires){expire(o);return}submit.disabled=true;setBusy(true);const my=epoch;
     try{const image=method==='yape'?null:await (await import('/assets/payment-receipt.js')).prepareReceipt(receipt.files[0]);const result=await call(method==='yape'?{action:'submit',orderId:o.orderId,code:input.value.trim()}:{action:'submit_bank',orderId:o.orderId,method,bank:bank.value.trim(),sender:sender.value.trim(),reference:reference.value.trim(),receipt:image});forget();if(my!==epoch)return;finish(result.message,o)}
