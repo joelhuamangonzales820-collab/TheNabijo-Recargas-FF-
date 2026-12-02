@@ -28,3 +28,41 @@ footer{border-top:1px solid #bfa76860;margin-top:24px!important}
 .tn-footer{display:block;font:600 12px system-ui;color:#ffdf8a;text-align:center;padding:14px 8px}
 @media(max-width:480px){.tn-holiday{padding:12px;gap:8px}.tn-holiday svg{width:37px;height:47px}.tn-lights{gap:5px}.tn-lights i:nth-child(n+20){display:none}.tn-note{font-size:11px!important}}
 @media(prefers-reduced-motion:reduce){body::before,body::after,.tn-lights i{animation:none!important}}
+
+/* Navidad PRO — seasonal accents, preserving native control layout and semantics. */
+body{background:radial-gradient(ellipse at 0 12%,#13604c66,transparent 38%),radial-gradient(ellipse at 100% 4%,#9d244b55,transparent 34%),radial-gradient(ellipse at 50% 25%,#164971,transparent 65%),linear-gradient(170deg,#071225,#0a1c2b 55%,#122329)!important}
+body::before{opacity:.8;background-image:radial-gradient(circle at 16px 28px,#fff 0 1.5px,transparent 2.5px),radial-gradient(circle at 91px 67px,#d8edff 0 2px,transparent 3px),radial-gradient(circle at 162px 140px,#fff9 0 1px,transparent 2px);animation-duration:24s}
+body::after{opacity:.45;animation-duration:36s}
+.tn-lights{height:32px;padding:4px 8px 8px;border-top:3px solid #467958;margin-bottom:12px;border-radius:0 0 50% 50%}
+.tn-lights i{width:12px;height:16px;border-top:4px solid #263d34;box-shadow:0 0 13px 3px #ffcf53aa}
+.tn-lights i:nth-child(3n+1){box-shadow:0 0 14px 3px #ff656daa}
+.tn-lights i:nth-child(3n+2){box-shadow:0 0 14px 3px #57d99baa}
+.tn-holiday{position:relative;min-height:98px;isolation:isolate;overflow:hidden;border:1px solid #ffdc8988;background:radial-gradient(ellipse at 85% 5%,#ffcc6e45,transparent 40%),linear-gradient(115deg,#154f38,#143b56 53%,#7b2338);box-shadow:0 8px 28px #0005,0 0 24px #ffd56b20;padding:18px 20px}
+.tn-holiday::after{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;background:radial-gradient(circle at 20px 12px,#fff8 0 1px,transparent 2px),radial-gradient(circle at 42px 39px,#ffd96699 0 2px,transparent 4px);background-size:65px 57px;opacity:.55}
+.tn-holiday svg{width:64px;height:76px;filter:drop-shadow(0 0 12px #ffd66b55)}
+.tn-brand{filter:drop-shadow(0 0 7px #ffce5e45)}
+h1,.category-heading,.evo-section-title{color:#ffe39b;text-shadow:0 0 14px #ffd56b44}
+#catalogo article,#catalogo .evo-max-grid article{position:relative;border-color:#8bb99799;background:radial-gradient(ellipse at 50% 0,#285c70 0,transparent 55%),linear-gradient(155deg,#15394d,#112a38 60%,#10271f);box-shadow:0 8px 24px #0005,0 0 14px #64d69b12}
+#catalogo article::before{content:"";position:absolute;inset:0 5px auto;height:7px;border-radius:16px 16px 60% 60%;pointer-events:none;background:radial-gradient(ellipse at 10px 0,#f4faff 0 6px,transparent 7px) repeat-x;background-size:21px 9px;opacity:.9}
+#catalogo article:nth-child(2n){border-color:#b78d7799}
+#catalogo article:hover{border-color:#ffde85;box-shadow:0 12px 30px #0006,0 0 20px #ffdd7530}
+#catalogo article>button:not(:disabled),#pagar:not(:disabled),#verificar button:not(:disabled),#quantity-dialog form button[type=submit]:not(:disabled),#yape-payment-dialog .yp-primary:not(:disabled),#banner-action button:not(:disabled),.slide .promo-details button:not(:disabled),button.save:not(:disabled),.admin-nav a.green{color:white;background:linear-gradient(120deg,#fff0 70%,#fff2),linear-gradient(145deg,#a62a3d,#c92f42 46%,#8a2032)!important;border:1px solid #ffd47b!important;box-shadow:0 3px 0 #65192a,0 5px 14px #da395340,inset 0 1px 0 #fff4;text-shadow:0 1px 2px #0005}
+#catalogo article:nth-child(2n)>button:not(:disabled),#verificar button:not(:disabled),#yape-payment-dialog .yp-primary:not(:disabled),button.save:not(:disabled),.admin-nav a.green{background:linear-gradient(145deg,#23824f,#14643e 55%,#104c32)!important;box-shadow:0 3px 0 #0b3828,0 5px 14px #28b46d40,inset 0 1px 0 #fff4}
+#catalogo article>button:not(:disabled)::before{content:"✦";color:#ffe9ad;margin-right:5px;font-size:12px}
+#catalogo article>button:not(:disabled)::after{content:"✦";color:#ffe9ad;margin-left:5px;font-size:12px}
+#catalogo article>button:not(:disabled):hover,#pagar:not(:disabled):hover,#yape-payment-dialog .yp-primary:not(:disabled):hover,.admin-nav a:hover{filter:brightness(1.16);box-shadow:0 4px 0 #514322,0 0 20px #ffdb7770}
+#catalogo article>button:disabled{background:linear-gradient(145deg,#344a58,#223347)!important;color:#cfdae9!important;border:1px solid #6a8190!important;box-shadow:none!important}
+.category-tabs button,.catalog-tabs a{border-color:#c9ae6a77;background:linear-gradient(145deg,#224a43,#142d3b);color:#f3f8ee}
+.category-tabs button[aria-pressed=true],.catalog-tabs a.selected{background:linear-gradient(145deg,#ffe8a0,#ffca50);color:#182d27;border-color:#fff0bd;box-shadow:0 0 16px #ffd56b40}
+#catalogo .promo-tag,.max-promo small{background:linear-gradient(145deg,#ad2942,#ce3e4e);color:#fff4d4;border:1px solid #ffcf72}
+#promotions-carousel .slides{border:2px solid #ffcf76;box-shadow:0 0 22px #ffd36c40,0 12px 24px #0007}
+.dots button[aria-current=true]{background:#ffdc73;box-shadow:0 0 10px #ffda72}
+#pedido,#quantity-dialog,#yape-payment-dialog{background:radial-gradient(ellipse at top right,#22573d55,transparent 45%),linear-gradient(150deg,#183e55,#101d30 60%,#281d2b)!important}
+#pedido input:not([type=checkbox]),#quantity-dialog input,#yape-payment-dialog input:not([type=checkbox]),textarea{border-color:#bdab6380}
+#pedido input:focus-visible,#quantity-dialog input:focus-visible,#yape-payment-dialog input:focus-visible{outline:2px solid #ffdb83;outline-offset:2px}
+#yape-payment-dialog .yp-choice[aria-pressed=true]{border-color:#ffdf8b!important;box-shadow:0 0 0 1px #ffdf8b,0 0 15px #ffdf8b33!important}
+button.danger:not(:disabled),button.remove:not(:disabled),.order-trash:not(:disabled){background:linear-gradient(145deg,#a92d43,#7f1c31);color:#fff;border-color:#e89094}
+.admin-nav a:not(.green){border-color:#ffdc89}
+.tn-footer{background:linear-gradient(100deg,#103d30,#152f45,#502331);border-radius:14px;border:1px solid #dab36a66;padding:14px;margin:10px 0}
+@media(max-width:480px){.tn-holiday{padding:13px;min-height:86px}.tn-holiday svg{width:48px;height:61px}.tn-lights i{width:9px;height:13px}.evo-max-grid article>button:not(:disabled)::before,.evo-max-grid article>button:not(:disabled)::after{font-size:9px;margin-left:2px;margin-right:2px}}
+@media(prefers-reduced-motion:reduce){body::before,body::after,.tn-lights i{animation:none!important}}
