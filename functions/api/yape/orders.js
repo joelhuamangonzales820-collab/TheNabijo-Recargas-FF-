@@ -45,6 +45,7 @@ async function schema(db){
   await db.batch([
     db.prepare("CREATE TABLE IF NOT EXISTS yape_inbox (id TEXT PRIMARY KEY, cents INTEGER NOT NULL, code TEXT NOT NULL, received INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'review')"),
     db.prepare("CREATE TABLE IF NOT EXISTS yape_orders (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, product_id INTEGER NOT NULL, product_name TEXT NOT NULL, player_id TEXT NOT NULL, nickname TEXT NOT NULL, cents INTEGER NOT NULL, created INTEGER NOT NULL, expires INTEGER NOT NULL, code TEXT, submitted INTEGER, status TEXT NOT NULL DEFAULT 'awaiting', payment_id TEXT UNIQUE, bank_ref TEXT UNIQUE)"),
+    db.prepare("CREATE TABLE IF NOT EXISTS admin_hidden_orders (order_id TEXT PRIMARY KEY REFERENCES yape_orders(id), user_id TEXT NOT NULL, hidden_at INTEGER NOT NULL)"),
     db.prepare("CREATE TABLE IF NOT EXISTS yape_approval_audit (order_id TEXT PRIMARY KEY, payment_id TEXT NOT NULL UNIQUE, bank_ref TEXT NOT NULL UNIQUE, admin_id TEXT NOT NULL, approved_at INTEGER NOT NULL)"),
     db.prepare("CREATE TABLE IF NOT EXISTS bank_payment_claims (order_id TEXT PRIMARY KEY REFERENCES yape_orders(id), method TEXT NOT NULL CHECK(method IN ('plin','bank')), sender TEXT NOT NULL, reference TEXT NOT NULL, bank_name TEXT NOT NULL)"),
     db.prepare("CREATE TABLE IF NOT EXISTS payment_receipts (order_id TEXT PRIMARY KEY REFERENCES yape_orders(id), mime TEXT NOT NULL, image_base64 TEXT NOT NULL, digest TEXT NOT NULL UNIQUE, created INTEGER NOT NULL)"),
@@ -119,9 +120,9 @@ export async function onRequest({request,env}){
         const before=cursor===null?null:Number(cursor);
         if(before!==null&&(!Number.isSafeInteger(before)||before<0||!(/^[a-f0-9-]{36}$/i.test(cursorId))))return json({error:'Paginación inválida'},400);
         const now=Date.now();
-        const rows=await env.DB.prepare("SELECT id,product_id,product_name,player_id,nickname,cents,created,expires,submitted,(SELECT reason FROM yape_cancel_audit WHERE order_id=yape_orders.id) AS cancel_reason,CASE WHEN status='awaiting' AND expires<? THEN 'expired' ELSE status END AS status,(SELECT stars FROM order_ratings WHERE order_id=yape_orders.id) AS rating,(SELECT comment FROM order_ratings WHERE order_id=yape_orders.id) AS rating_comment FROM yape_orders WHERE user_id=? AND product_id>0 AND (? IS NULL OR created<? OR (created=? AND id<?)) ORDER BY created DESC,id DESC LIMIT 31").bind(now,u.sub,before,before,before,cursorId).all();
+        const rows=await env.DB.prepare("SELECT id,product_id,product_name,player_id,nickname,cents,created,expires,submitted,(SELECT reason FROM yape_cancel_audit WHERE order_id=yape_orders.id) AS cancel_reason,CASE WHEN status='awaiting' AND expires<? THEN 'expired' ELSE status END AS status,(SELECT stars FROM order_ratings WHERE order_id=yape_orders.id) AS rating,(SELECT comment FROM order_ratings WHERE order_id=yape_orders.id) AS rating_comment FROM yape_orders WHERE user_id=? AND product_id>0 AND (?=0 OR NOT EXISTS(SELECT 1 FROM admin_hidden_orders h WHERE h.order_id=yape_orders.id AND h.user_id=yape_orders.user_id)) AND (? IS NULL OR created<? OR (created=? AND id<?)) ORDER BY created DESC,id DESC LIMIT 31").bind(now,u.sub,admin?1:0,before,before,before,cursorId).all();
         const items=rows.results.slice(0,30),last=items[items.length-1];
-        return json({orders:items,next:rows.results.length>30?{before:last.created,beforeId:last.id}:null});
+        return json({orders:items,canHideOwnOrders:admin,next:rows.results.length>30?{before:last.created,beforeId:last.id}:null});
       }
       if(!admin)return json({error:'Acceso restringido'},403);
       const rows=await env.DB.prepare("SELECT o.id,o.product_id,o.product_name,o.player_id,o.nickname,o.cents,o.created,o.expires,o.submitted,o.status,o.code,(SELECT reason FROM yape_cancel_audit WHERE order_id=o.id) AS cancel_reason,EXISTS(SELECT 1 FROM payment_receipts WHERE order_id=o.id) AS has_receipt,(SELECT method FROM bank_payment_claims WHERE order_id=o.id) AS bank_method,(SELECT sender FROM bank_payment_claims WHERE order_id=o.id) AS bank_sender,(SELECT reference FROM bank_payment_claims WHERE order_id=o.id) AS bank_reference,(SELECT bank_name FROM bank_payment_claims WHERE order_id=o.id) AS bank_name,(SELECT stars FROM order_ratings WHERE order_id=o.id) AS rating,(SELECT comment FROM order_ratings WHERE order_id=o.id) AS rating_comment,(SELECT visible FROM review_publication WHERE order_id=o.id) AS review_visible,COALESCE((SELECT a.approved_at FROM yape_approval_audit a WHERE a.order_id=o.id),(SELECT a.approved_at FROM yape_auto_audit a WHERE a.order_id=o.id)) AS approved_at,EXISTS(SELECT 1 FROM yape_auto_audit a WHERE a.order_id=o.id) AS auto_approved,(SELECT COUNT(*) FROM yape_inbox p WHERE p.cents=o.cents AND p.code=o.code AND p.received BETWEEN o.created AND o.expires AND p.status='review' AND NOT EXISTS(SELECT 1 FROM yape_orders used WHERE used.payment_id=p.id)) AS candidates,(SELECT COUNT(*) FROM yape_orders other WHERE other.id<>o.id AND other.status='review' AND other.cents=o.cents AND other.code=o.code AND other.created<=o.expires AND other.expires>=o.created) AS competing_claims FROM yape_orders o WHERE (?=0 OR o.status='review') ORDER BY o.created DESC LIMIT 100").bind(query.get('view')==='pending'?1:0).all();
@@ -136,6 +137,14 @@ export async function onRequest({request,env}){
     if(raw.length>8000&&body.action!=='submit_bank')return json({error:'Solicitud demasiado larga'},400);
     const now=Date.now();
     if(['start','wallet_topup','wallet_buy'].includes(body.action)&&!await getProfile(env.DB,u.sub))return json({error:'Crea tu alias en Perfil antes de comprar o recargar.',code:'ALIAS_REQUIRED'},403);
+    if(body.action==='hide_own_order'){
+      if(!admin)return json({error:'Acceso restringido'},403);
+      if(typeof body.orderId!=='string'||!/^[a-f0-9-]{36}$/i.test(body.orderId)||body.confirmed!==true)return json({error:'Confirma el pedido que deseas quitar de tu historial.'},400);
+      const own=await env.DB.prepare("SELECT id FROM yape_orders WHERE id=? AND user_id=? AND product_id>0").bind(body.orderId,u.sub).first();
+      if(!own)return json({error:'Pedido propio no encontrado'},404);
+      await env.DB.prepare("INSERT OR IGNORE INTO admin_hidden_orders(order_id,user_id,hidden_at) SELECT id,user_id,? FROM yape_orders WHERE id=? AND user_id=? AND product_id>0").bind(now,body.orderId,u.sub).run();
+      return json({ok:true,hidden:true});
+    }
     if(body.action==='wallet_adjust'){
       if(!admin)return json({error:'Acceso restringido'},403);
       await ensureProfiles(env.DB);
