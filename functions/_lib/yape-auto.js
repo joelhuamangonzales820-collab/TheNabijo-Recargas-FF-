@@ -32,6 +32,20 @@ export async function autoDiagnostics(env,orderId){
  const blockers=[];if(!enabled)blockers.push('Modo automático deshabilitado');if(o.status!=='review')blockers.push('Pedido no está en revisión');if(!o.code||!submittedInTime)blockers.push('Código ausente o fuera del plazo');if(bank||o.bank_ref||o.payment_id)blockers.push('Pago previamente vinculado o interbancario');if(stats.candidates!==1)blockers.push('No hay una única notificación válida');if(stats.amount_count!==1)blockers.push('El importe no identifica un único abono dentro del plazo');if(stats.ambiguous!==0)blockers.push('Otros pedidos del mismo importe coincidieron en el tiempo');
  return {enabled,status:o.status,codeSubmitted:!!o.code,submittedInTime,bank:!!bank,amountCount:stats.amount_count,candidates:stats.candidates,ambiguous:stats.ambiguous,blockers};
 }
+// Cancel only a uniquely attributable wrong-amount notification, never consume the
+// notification or touch a paid order. A three-digit code alone is not proof of identity.
+export async function rejectAmountMismatch(db,orderId,code){
+ if(typeof code!=='string'||!/^\d{3}$/.test(code))return false;
+ const reason='El importe recibido por Yape no coincide con el total del pedido. Contacta a soporte si ya realizaste un pago. No vuelvas a pagar.';
+ const now=Date.now();
+ const eligible="p.code=? AND p.received BETWEEN o.created AND o.expires AND p.status='review' AND NOT EXISTS(SELECT 1 FROM yape_orders used WHERE used.payment_id=p.id)";
+ const sql="UPDATE yape_orders AS o SET status='cancelled' WHERE o.id=? AND o.status IN ('awaiting','review') AND o.payment_id IS NULL AND o.bank_ref IS NULL AND o.expires>=? AND NOT EXISTS(SELECT 1 FROM bank_payment_claims b WHERE b.order_id=o.id) AND NOT EXISTS(SELECT 1 FROM yape_inbox exact WHERE exact.cents=o.cents AND exact.received BETWEEN o.created AND o.expires) AND (SELECT COUNT(*) FROM yape_inbox p WHERE "+eligible+")=1 AND EXISTS(SELECT 1 FROM yape_inbox p WHERE "+eligible+" AND p.cents<>o.cents AND NOT EXISTS(SELECT 1 FROM yape_orders other WHERE other.id<>o.id AND other.status IN ('awaiting','review') AND other.payment_id IS NULL AND p.received BETWEEN other.created AND other.expires AND (other.cents=p.cents OR other.code=p.code)))";
+ const out=await db.batch([
+  db.prepare(sql).bind(orderId,now,code,code),
+  db.prepare("INSERT INTO yape_cancel_audit(order_id,admin_id,reason,cancelled_at) SELECT id,'system:amount-mismatch',?,? FROM yape_orders WHERE id=? AND status='cancelled' AND changes()=1").bind(reason,now,orderId)
+ ]);
+ return out[0].meta.changes===1;
+}
 export async function tryAutoApprove(env,orderId,paymentId=null,waitUntil=null){
  if(!autoEnabled(env))return false;
  const db=env.DB;
@@ -39,7 +53,13 @@ export async function tryAutoApprove(env,orderId,paymentId=null,waitUntil=null){
  if(!exists)return false;
  if(!orderId&&paymentId){
   const matches=await db.prepare("SELECT o.id FROM yape_orders o JOIN yape_inbox p ON p.id=? WHERE o.status='review' AND o.cents=p.cents AND o.code=p.code AND p.received BETWEEN o.created AND o.expires LIMIT 2").bind(paymentId).all();
-  if(matches.results.length!==1)return false;orderId=matches.results[0].id;
+  if(matches.results.length!==1){
+   if(matches.results.length===0){
+    const candidates=await db.prepare("SELECT o.id,o.code FROM yape_orders o JOIN yape_inbox p ON p.id=? WHERE o.status='review' AND o.code=p.code AND o.cents<>p.cents AND p.received BETWEEN o.created AND o.expires LIMIT 2").bind(paymentId).all();
+    if(candidates.results.length===1)await rejectAmountMismatch(db,candidates.results[0].id,candidates.results[0].code);
+   }
+   return false;
+  }orderId=matches.results[0].id;
  }
  if(!orderId)return false;
  const sql="UPDATE OR IGNORE yape_orders SET status='paid',payment_id=(SELECT p.id FROM yape_inbox p WHERE "+match+") WHERE id=? AND status='review' AND payment_id IS NULL AND bank_ref IS NULL AND submitted BETWEEN created AND expires AND NOT EXISTS(SELECT 1 FROM bank_payment_claims b WHERE b.order_id=yape_orders.id) AND (SELECT COUNT(*) FROM yape_inbox p WHERE "+match+")=1 AND (SELECT COUNT(*) FROM yape_inbox p WHERE p.cents=yape_orders.cents AND p.received BETWEEN yape_orders.created AND yape_orders.expires)=1 AND NOT EXISTS(SELECT 1 FROM yape_inbox p WHERE "+match+" AND EXISTS(SELECT 1 FROM yape_orders other WHERE "+overlap+"))";
