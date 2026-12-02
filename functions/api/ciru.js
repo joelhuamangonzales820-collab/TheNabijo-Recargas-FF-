@@ -33,9 +33,14 @@ export async function setManualSalesPaused(db,paused){
  await manualSalesPaused(db);
  await db.prepare("INSERT INTO store_sales_pause(id,paused) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET paused=excluded.paused").bind(paused?1:0).run();
 }
+async function emergencyPaused(db){
+ await db.prepare("CREATE TABLE IF NOT EXISTS ciru_emergency_pause (id INTEGER PRIMARY KEY CHECK(id=1), paused INTEGER NOT NULL CHECK(paused IN (0,1)), updated INTEGER NOT NULL)").run();
+ const row=await db.prepare("SELECT paused FROM ciru_emergency_pause WHERE id=1").first();
+ return row?.paused===1;
+}
 export async function supplierSalesOpen(env){
  try{
-  if(await manualSalesPaused(env.DB))return false;
+  if(await manualSalesPaused(env.DB)||await emergencyPaused(env.DB))return false;
   if(!env.CIRU_API_KEY)return false;
   const a=await ciru(env,'/saldo',undefined,5000);
   const reserve=env.CIRU_MIN_BALANCE_CENT===undefined?0:Number(env.CIRU_MIN_BALANCE_CENT);
@@ -163,11 +168,18 @@ export async function onRequest({request,env}){
    const exists=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='yape_orders'").first();
    await recoverySchema(env.DB);
    const paid=exists?(await env.DB.prepare("SELECT o.id,o.product_id,o.product_name,o.player_id,o.cents,d.state,d.remote_id,d.reference,r.error AS dispatch_error,r.attempted AS last_attempt FROM yape_orders o LEFT JOIN ciru_dispatch d ON d.order_id=o.id LEFT JOIN ciru_recovery r ON r.order_id=o.id WHERE o.status='paid' AND o.product_id>0 ORDER BY o.created DESC LIMIT 100").all()).results:[];
-   return json({message:MESSAGE,live:enabled(env),messageConfigured:messageConfigured(),eligible:eligible.map(({id,name,cents,category,unit,min_qty,max_qty,sku})=>({id,name,cents,category,unit,min_qty,max_qty,sku,bundleQty:/^evo-max-[1-6]-7$/.test(sku||'')?min_qty:null})),mappings,paid});
+   const emergency=await emergencyPaused(env.DB);
+   return json({message:MESSAGE,emergencyPaused:emergency,live:enabled(env)&&!emergency,messageConfigured:messageConfigured(),eligible:eligible.map(({id,name,cents,category,unit,min_qty,max_qty,sku})=>({id,name,cents,category,unit,min_qty,max_qty,sku,bundleQty:/^evo-max-[1-6]-7$/.test(sku||'')?min_qty:null})),mappings,paid});
   }
   if(request.method!=='POST'||request.headers.get('Origin')!==ORIGIN)return json({error:'Solicitud no autorizada'},403);
   const raw=await request.text();if(raw.length>4000)return json({error:'Solicitud demasiado larga'},400);
   const b=JSON.parse(raw);
+  if(b.action==='emergency-pause'){
+   if(typeof b.paused!=='boolean'||b.confirmed!==true)return json({error:'Confirma el cambio de seguridad.'},400);
+   await emergencyPaused(env.DB);
+   await env.DB.prepare("INSERT INTO ciru_emergency_pause(id,paused,updated) VALUES(1,?,?) ON CONFLICT(id) DO UPDATE SET paused=excluded.paused,updated=excluded.updated").bind(b.paused?1:0,Date.now()).run();
+   return json({ok:true,emergencyPaused:b.paused});
+  }
   if(b.action==='price-settings'){
    if(!b.margins||groups.some(g=>!Number.isInteger(b.margins[g])||b.margins[g]<0||b.margins[g]>40))return json({error:'Margen inválido (0–40%)'},400);
    await priceSettings(env.DB);await env.DB.batch(groups.map(g=>env.DB.prepare('INSERT INTO ciru_price_settings VALUES(?,?) ON CONFLICT(category) DO UPDATE SET margin=excluded.margin').bind(g,b.margins[g])));return json({ok:true});
@@ -208,6 +220,7 @@ export async function dispatchPaidOrder(env,orderId){
 // Only retry orders created with the new recovery audit, never historical/manual orders without evidence.
 export async function recoverPaidOrder(env,orderId){
  if(!enabled(env)||!env.DB)return false;
+ if(await emergencyPaused(env.DB))return false;
  await recoverySchema(env.DB);
  const table=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='ciru_dispatch'").first();
  if(!table)return false;
@@ -218,6 +231,7 @@ export async function recoverPaidOrder(env,orderId){
 }
 export async function recoverPendingOrders(env){
  if(!enabled(env)||!env.DB)return;
+ if(await emergencyPaused(env.DB))return;
  await recoverySchema(env.DB);
  const exists=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='ciru_dispatch'").first();
  if(!exists)return;
@@ -238,6 +252,7 @@ async function dispatchPaidOrderCore(env,orderId){
  if(!env.DB||!env.CIRU_API_KEY||!enabled(env))return json({error:'Envíos CiruStore deshabilitados o sin configurar.'},409);
  if(typeof orderId!=='string'||!/^[a-f0-9-]{36}$/i.test(orderId))return json({error:'Pedido inválido'},400);
  try{
+  if(await emergencyPaused(env.DB))return json({error:'Envíos suspendidos por seguridad. El pedido pagado permanece pendiente.'},409);
   await env.DB.batch([
    env.DB.prepare("CREATE TABLE IF NOT EXISTS ciru_mapping (product_id INTEGER PRIMARY KEY, provider_id TEXT NOT NULL, quantity INTEGER NOT NULL CHECK(quantity>0), max_cost INTEGER NOT NULL CHECK(max_cost>0))"),
    env.DB.prepare("CREATE TABLE IF NOT EXISTS ciru_dispatch (order_id TEXT PRIMARY KEY, reference TEXT NOT NULL UNIQUE, provider_id TEXT NOT NULL, quantity INTEGER NOT NULL, state TEXT NOT NULL, remote_id TEXT, remote_state TEXT, updated INTEGER NOT NULL)")
@@ -275,7 +290,7 @@ async function dispatchPaidOrderCore(env,orderId){
    if(!Number.isSafeInteger(account.saldoCent)||account.saldoCent<cost||account.plan?.activo!==true)return json({error:'Saldo insuficiente o plan de CiruStore no activo.'},409);
    const reference='thenabijo-'+o.id;
    // Persist a unique claim before contacting the provider. Never auto-retry an ambiguous request.
-   const claim=await env.DB.prepare("INSERT OR IGNORE INTO ciru_dispatch(order_id,reference,provider_id,quantity,state,updated) SELECT id,?,?,?,'sending',? FROM yape_orders WHERE id=? AND status='paid'").bind(reference,m.provider_id,m.quantity,Date.now(),o.id).run();
+   const claim=await env.DB.prepare("INSERT OR IGNORE INTO ciru_dispatch(order_id,reference,provider_id,quantity,state,updated) SELECT id,?,?,?,'sending',? FROM yape_orders WHERE id=? AND status='paid' AND NOT EXISTS(SELECT 1 FROM ciru_emergency_pause WHERE id=1 AND paused=1)").bind(reference,m.provider_id,m.quantity,Date.now(),o.id).run();
    if(claim.meta.changes!==1)return json({error:'El pedido cambió o ya fue reclamado para envío.'},409);
    try{
     const payload=direct?directDiamondPayload(m.provider_id,o.player_id,reference):giftPayload(m.provider_id,m.quantity,o.player_id,reference);
