@@ -323,9 +323,17 @@ export async function onRequest({request,env}){
     if(body.action==='submit'){
       if(typeof body.orderId!=='string'||!/^[a-f0-9-]{36}$/i.test(body.orderId)||typeof body.code!=='string'||!/^\d{3}$/.test(body.code))return json({error:'Ingresa los tres dígitos del código de seguridad'},400);
       if(!LIVE_PAYMENTS||env.YAPE_CHECKOUT_ENABLED!=='true')return json({error:'Pagos no habilitados'},503);
-      // Only one code attempt per order, with no sender name required.
-      const saved=await env.DB.prepare("UPDATE yape_orders SET code=?,submitted=?,status='review' WHERE id=? AND user_id=? AND status='awaiting' AND expires>=? AND payment_id IS NULL").bind(body.code,now,body.orderId,u.sub,now).run();
-      if(saved.meta.changes!==1){const prior=await env.DB.prepare("SELECT status,product_id,code FROM yape_orders WHERE id=? AND user_id=?").bind(body.orderId,u.sub).first();if(!prior||prior.code!==body.code||!['review','paid','delivered'].includes(prior.status))return json({error:'Pedido vencido, ya enviado o no disponible. Contacta a soporte si realizaste un pago.'},409);}
+      // One code per order, with idempotent retries. Reusing a recent code on another
+      // order requires a new authenticated, unused notification for that order's amount and time.
+      // Never permanently ban a three-digit code: genuine independent payments can repeat it.
+      const replayGuard="(NOT EXISTS(SELECT 1 FROM yape_orders prior WHERE prior.id<>yape_orders.id AND prior.user_id=yape_orders.user_id AND prior.code=? AND prior.submitted>=?) OR EXISTS(SELECT 1 FROM yape_inbox p WHERE p.code=? AND p.cents=yape_orders.cents AND p.received BETWEEN yape_orders.created AND yape_orders.expires AND p.status='review' AND NOT EXISTS(SELECT 1 FROM yape_orders used WHERE used.payment_id=p.id)))";
+      const recent=now-86400000;
+      const saved=await env.DB.prepare("UPDATE yape_orders SET code=?,submitted=?,status='review' WHERE id=? AND user_id=? AND status='awaiting' AND expires>=? AND payment_id IS NULL AND "+replayGuard).bind(body.code,now,body.orderId,u.sub,now,body.code,recent,body.code).run();
+      if(saved.meta.changes!==1){
+        const prior=await env.DB.prepare("SELECT status,product_id,code,expires FROM yape_orders WHERE id=? AND user_id=?").bind(body.orderId,u.sub).first();
+        if(prior?.status==='awaiting'&&prior.expires>=now)return json({error:'No se pudo validar el código para este nuevo pedido. Si hiciste una nueva transferencia, espera su notificación y vuelve a verificar este mismo pedido. No vuelvas a pagar.',code:'PAYMENT_RECHECK'},409);
+        if(!prior||prior.code!==body.code||!['review','paid','delivered'].includes(prior.status))return json({error:'Pedido vencido, ya enviado o no disponible. Contacta a soporte si realizaste un pago.'},409);
+      }
       try{await tryAutoApprove(env,body.orderId)}catch(e){console.error('Yape automatic approval failed',e?.name)}
       const current=await env.DB.prepare("SELECT status,product_id FROM yape_orders WHERE id=? AND user_id=?").bind(body.orderId,u.sub).first();
       if(current&&['paid','delivered'].includes(current.status))return json({ok:true,orderId:body.orderId,status:current.status,message:current.product_id===0?'Recarga acreditada automáticamente.':'Pago confirmado automáticamente. Consulta el estado de entrega en Mis pedidos.'});

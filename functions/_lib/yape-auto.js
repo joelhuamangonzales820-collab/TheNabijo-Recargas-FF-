@@ -4,6 +4,17 @@ export async function autoSchema(db){
  await db.batch([
   db.prepare("CREATE TABLE IF NOT EXISTS yape_auto_audit (order_id TEXT PRIMARY KEY, payment_id TEXT NOT NULL UNIQUE, approved_at INTEGER NOT NULL)")
  ]);
+ // The webhook can run before the first checkout has initialized the orders table.
+ const orders=await db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='yape_orders'").first();
+ if(!orders)return;
+ await db.batch([
+  db.prepare("CREATE TABLE IF NOT EXISTS yape_security_migrations (name TEXT PRIMARY KEY)"),
+  db.prepare("CREATE INDEX IF NOT EXISTS yape_orders_user_code_submitted ON yape_orders(user_id,code,submitted)"),
+  db.prepare("CREATE TRIGGER IF NOT EXISTS yape_payment_consume AFTER UPDATE OF payment_id ON yape_orders WHEN OLD.payment_id IS NULL AND NEW.payment_id IS NOT NULL BEGIN UPDATE yape_inbox SET status='used' WHERE id=NEW.payment_id AND status='review'; END"),
+  db.prepare("CREATE TRIGGER IF NOT EXISTS yape_payment_immutable BEFORE UPDATE OF payment_id ON yape_orders WHEN OLD.payment_id IS NOT NULL AND NEW.payment_id IS NOT OLD.payment_id BEGIN SELECT RAISE(ABORT,'El pago ya fue asignado'); END"),
+  db.prepare("UPDATE yape_inbox SET status='used' WHERE status='review' AND NOT EXISTS(SELECT 1 FROM yape_security_migrations WHERE name='consume-payments-v1') AND EXISTS(SELECT 1 FROM yape_orders o WHERE o.payment_id=yape_inbox.id)"),
+  db.prepare("INSERT OR IGNORE INTO yape_security_migrations(name) VALUES('consume-payments-v1')")
+ ]);
 }
 export function autoEnabled(env){return env.YAPE_CHECKOUT_ENABLED==='true'&&env.YAPE_AUTO_ENABLED!=='false'&&typeof env.YAPE_WEBHOOK_SECRET==='string'&&env.YAPE_WEBHOOK_SECRET.length>=32}
 // A direct Yape notification is authenticated by the webhook. Exact amount,
