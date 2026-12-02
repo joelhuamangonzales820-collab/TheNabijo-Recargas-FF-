@@ -1,4 +1,4 @@
-import {autoSchema,payerHash,tryAutoApprove} from '../../_lib/yape-auto.js';
+import {autoSchema,tryAutoApprove} from '../../_lib/yape-auto.js';
 export async function onRequestPost({request,env}){
 const reply=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store'}});
 if(!env.YAPE_WEBHOOK_SECRET||env.YAPE_WEBHOOK_SECRET.length<32||!env.DB)return reply({error:'Webhook no configurado'},503);
@@ -15,12 +15,7 @@ const fingerprint=Array.from(await hash(message.trim().replace(/\s+/g,' ')),x=>x
 await env.DB.prepare('CREATE TABLE IF NOT EXISTS yape_inbox (id TEXT PRIMARY KEY, cents INTEGER NOT NULL, code TEXT NOT NULL, received INTEGER NOT NULL, status TEXT NOT NULL DEFAULT \'review\')').run();
 const result=await env.DB.prepare('INSERT OR IGNORE INTO yape_inbox(id,cents,code,received) VALUES(?,?,?,?)').bind(fingerprint,cents,m[2],Date.now()).run();
 let approved=false;
-if(result.meta.changes===1){
- // Match the full sender name before the exact payment notification phrase.
- const prefix=message.normalize('NFC').slice(0,m.index).trim().replace(/^Yape[!:\s]+/i,'').trim();
- const payer=await payerHash(env,prefix);
- if(payer){await autoSchema(env.DB);await env.DB.prepare('INSERT OR IGNORE INTO yape_auto_notice(payment_id,payer_hash) VALUES(?,?)').bind(fingerprint,payer).run();try{approved=await tryAutoApprove(env,null,fingerprint)}catch(e){console.error('Yape automatic reconciliation failed',e?.name)}}
-}
+try{await autoSchema(env.DB);approved=await tryAutoApprove(env,null,fingerprint)}catch(e){console.error('Yape automatic reconciliation failed',e?.name)}
 return reply({ok:true,registered:result.meta.changes===1,mode:approved?'automatic':'review',amountCent:cents});
 }catch{return reply({error:'No se pudo registrar la notificación'},503)}
 }
