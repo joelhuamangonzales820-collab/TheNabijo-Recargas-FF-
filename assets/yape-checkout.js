@@ -76,7 +76,7 @@ function walletOption(o,label='PAGAR CON SALDO DE MI BILLETERA'){
     button.disabled=true;setBusy(true);const my=epoch;
     try{
       const j=await call({action:'wallet_buy',orderId:o.orderId,expectedCents:o.cents});
-      forget();if(my!==epoch)return;finish('Compra pagada con saldo. Entrega pendiente. Saldo restante: S/ '+(j.balanceCent/100).toFixed(2),o);
+      forget();if(my!==epoch)return;finish((j.message||'Compra pagada con saldo. Consulta el estado de entrega en Mis pedidos.')+' Saldo restante: S/ '+(j.balanceCent/100).toFixed(2),o);
     }catch(e){if(my===epoch){
       if(e.code==='INSUFFICIENT_BALANCE'&&Number.isSafeInteger(e.missingCent)&&e.missingCent>0){
         show('No tienes saldo suficiente para esta compra.');
@@ -120,24 +120,12 @@ function renderYape(o){
   const form=node('form',undefined,'yp-card'),label=node('label','Código de seguridad de la operación (3 dígitos)','yp-label'),input=node('input',undefined,'yp-code'),submit=node('button','VERIFICAR PAGO','yp-primary'),status=node('p','','yp-feedback');
   label.htmlFor='yapeCode';input.id='yapeCode';input.inputMode='numeric';input.pattern='[0-9]{3}';input.maxLength=3;input.required=true;input.autocomplete='off';input.placeholder='000';
   submit.type='submit';status.setAttribute('role','status');
-  const methods=node('div',undefined,'yp-method'),yapeFields=node('div'),bankFields=node('div',undefined,'yp-bank');
-  let method='yape';const choices=[['yape','Yape a Yape']];
-  const bank=node('input'),sender=node('input'),reference=node('input'),receipt=node('input');receipt.type='file';receipt.accept='image/jpeg,image/png,image/webp';
-  bank.maxLength=80;bank.minLength=2;bank.placeholder='Banco de origen';bank.autocomplete='off';
-  sender.maxLength=120;sender.minLength=2;sender.placeholder='Nombre del titular que pagó';sender.autocomplete='off';
-  reference.maxLength=80;reference.minLength=4;reference.placeholder='Número de operación del comprobante';reference.autocomplete='off';
-  for(const [field,caption] of [[bank,'Banco de origen'],[sender,'Nombre del pagador'],[reference,'Número de operación']]){const l=node('label',caption,'yp-label');l.append(field);bankFields.append(l)}
-  const receiptLabel=node('label','Adjuntar comprobante de pago (obligatorio)','yp-label');receiptLabel.append(receipt);bankFields.append(receiptLabel,node('p','Sube una captura legible del comprobante, sin mostrar claves ni datos innecesarios.'));
-  bankFields.prepend(node('p','Transfiere al Yape indicado si tu banco admite esta operación. No necesitas código de seguridad. Revisaremos el abono recibido.'));
-  yapeFields.append(label,node('p','Ingresa el código que aparece en el comprobante después de pagar. No es tu clave de acceso a Yape.'),input);
-  const buttons=choices.map(([value,name])=>{const b=node('button',name);b.type='button';b.onclick=()=>choose(value);methods.append(b);return b});
-  function choose(value){method=value;const direct=value==='yape';yapeFields.hidden=!direct;bankFields.hidden=direct;input.disabled=!direct;submit.textContent=direct?'VERIFICAR PAGO AUTOMÁTICAMENTE':'ENVIAR A REVISIÓN';for(const field of [bank,sender,reference,receipt]){field.disabled=direct;field.required=!direct}buttons.forEach((b,i)=>b.setAttribute('aria-pressed',String(choices[i][0]===value)))}
-  form.append(yapeFields,bankFields,submit,status);choose('yape');section.append(form);
+  form.append(label,node('p','Ingresa únicamente el código de tres dígitos que aparece en el comprobante. No es tu clave de acceso a Yape.'),input,submit,status);submit.textContent='VERIFICAR PAGO AUTOMÁTICAMENTE';section.append(form);
   section.append(node('p','Yape se verifica automáticamente si los datos coinciden.'),node('p','Vence: '+new Date(o.expires).toLocaleString('es-PE'),'yp-meta'),node('p','Pedido: '+o.orderId,'yp-meta'));
   const back=node('button','CAMBIAR MÉTODO DE PAGO','yp-wallet');back.type='button';back.onclick=()=>{if(!busy&&confirm('Cambia el método solo si todavía no has realizado una transferencia. ¿Continuar?'))render(o)};section.append(back);
   form.onsubmit=async e=>{
     e.preventDefault();if(busy||submit.disabled)return;if(Date.now()>=o.expires){expire(o);return}submit.disabled=true;setBusy(true);const my=epoch;
-    try{const image=method==='yape'?null:await (await import('/assets/payment-receipt.js')).prepareReceipt(receipt.files[0]);const result=await call(method==='yape'?{action:'submit',orderId:o.orderId,code:input.value.trim()}:{action:'submit_bank',orderId:o.orderId,method,bank:bank.value.trim(),sender:sender.value.trim(),reference:reference.value.trim(),receipt:image});forget();if(my!==epoch)return;finish(result.message,o)}
+    try{const result=await call({action:'submit',orderId:o.orderId,code:input.value.trim()});forget();if(my!==epoch)return;finish(result.message,o)}
     catch(e){if(my===epoch){status.textContent=e.message;submit.disabled=false}}
     finally{if(my===epoch)setBusy(false)}
   };

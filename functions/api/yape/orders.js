@@ -295,26 +295,13 @@ export async function onRequest({request,env}){
       if(created.meta.changes!==1)return json({error:'Demasiados pedidos recientes. Espera 15 minutos o contacta a soporte.'},429);
       return json({orderId:id,cents:total,product:productName,quantity:qty,expires,receiver:{number,name,qr:'/assets/yape-qr.png'},status:'awaiting'});
     }
-    if(body.action==='submit_bank'){
-      if(!LIVE_PAYMENTS||env.YAPE_CHECKOUT_ENABLED!=='true')return json({error:'Pagos no habilitados'},503);
-      const method=body.method,sender=typeof body.sender==='string'?body.sender.trim():'',reference=typeof body.reference==='string'?body.reference.trim():'',bank=typeof body.bank==='string'?body.bank.trim():'';
-      if(typeof body.orderId!=='string'||!/^[a-f0-9-]{36}$/i.test(body.orderId)||!['plin','bank'].includes(method)||sender.length<2||sender.length>120||reference.length<4||reference.length>80||bank.length<2||bank.length>80)return json({error:'Completa el banco de origen, nombre del pagador y número de operación del comprobante.'},400);
-      const receipt=await readReceipt(body.receipt);
-      if(!receipt)return json({error:'Adjunta una imagen válida del comprobante (JPG, PNG o WEBP, hasta 512 KB después de comprimir).'},400);
-      const saved=await env.DB.batch([
-        env.DB.prepare("INSERT OR IGNORE INTO payment_receipts(order_id,mime,image_base64,digest,created) SELECT id,?,?,?,? FROM yape_orders WHERE id=? AND user_id=? AND status='awaiting' AND expires>=?").bind(receipt.mime,receipt.data,receipt.hash,now,body.orderId,u.sub,now),
-        env.DB.prepare("INSERT OR IGNORE INTO bank_payment_claims(order_id,method,sender,reference,bank_name) SELECT id,?,?,?,? FROM yape_orders WHERE id=? AND user_id=? AND status='awaiting' AND expires>=? AND changes()=1").bind(method,sender,reference,bank,body.orderId,u.sub,now),
-        env.DB.prepare("UPDATE yape_orders SET submitted=?,status='review' WHERE id=? AND user_id=? AND status='awaiting' AND expires>=? AND changes()=1").bind(now,body.orderId,u.sub,now)
-      ]);
-      if(saved[2].meta.changes!==1)return json({error:'Comprobante ya utilizado, pedido vencido o ya enviado. Si pagaste, contacta a soporte.'},409);
-      return json({ok:true,orderId:body.orderId,status:'review',message:'Pago desde Plin u otro banco enviado a revisión. El administrador comprobará el abono recibido. No vuelvas a pagar.'});
-    }
+    if(body.action==='submit_bank')return json({error:'Utiliza Yape y el código de seguridad de tres dígitos. Si ya pagaste, contacta a soporte.'},409);
     if(body.action==='submit'){
       if(typeof body.orderId!=='string'||!/^[a-f0-9-]{36}$/i.test(body.orderId)||typeof body.code!=='string'||!/^\d{3}$/.test(body.code))return json({error:'Ingresa los tres dígitos del código de seguridad'},400);
       if(!LIVE_PAYMENTS||env.YAPE_CHECKOUT_ENABLED!=='true')return json({error:'Pagos no habilitados'},503);
       // Only one code attempt per order, with no sender name required.
       const saved=await env.DB.prepare("UPDATE yape_orders SET code=?,submitted=?,status='review' WHERE id=? AND user_id=? AND status='awaiting' AND expires>=? AND payment_id IS NULL").bind(body.code,now,body.orderId,u.sub,now).run();
-      if(saved.meta.changes!==1)return json({error:'Pedido vencido, ya enviado o no disponible. Contacta a soporte si realizaste un pago.'},409);
+      if(saved.meta.changes!==1){const prior=await env.DB.prepare("SELECT status,product_id,code FROM yape_orders WHERE id=? AND user_id=?").bind(body.orderId,u.sub).first();if(!prior||prior.code!==body.code||!['review','paid','delivered'].includes(prior.status))return json({error:'Pedido vencido, ya enviado o no disponible. Contacta a soporte si realizaste un pago.'},409);}
       try{await tryAutoApprove(env,body.orderId)}catch(e){console.error('Yape automatic approval failed',e?.name)}
       const current=await env.DB.prepare("SELECT status,product_id FROM yape_orders WHERE id=? AND user_id=?").bind(body.orderId,u.sub).first();
       if(current&&['paid','delivered'].includes(current.status))return json({ok:true,orderId:body.orderId,status:current.status,message:current.product_id===0?'Recarga acreditada automáticamente.':'Pago confirmado automáticamente. Consulta el estado de entrega en Mis pedidos.'});

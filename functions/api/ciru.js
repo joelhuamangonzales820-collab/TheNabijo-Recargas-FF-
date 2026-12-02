@@ -44,12 +44,14 @@ export async function checkEvoCheckout(env,local,quantity,total){
  try{
   if(!enabled(env))return 'Envíos de evolutivas temporalmente no disponibles.';
   const p=(await evoProviderLimits(env)).get(selection.id);
-  if(!p||p.porUnidad!==selection.unit)return 'Producto temporalmente no disponible en el proveedor.';
+  if(!p||p.porUnidad!==selection.unit)return 'Producto temporalmente no disponible.';
   if(!Number.isSafeInteger(selection.quantity)||selection.quantity<p.min||selection.quantity>p.max)return local.unit?'Selecciona entre '+p.min+' y '+p.max+' unidades.':'Este paquete no está disponible temporalmente.';
   const cost=p.porUnidad?p.precioCent*selection.quantity:p.precioCent;
-  if(!Number.isSafeInteger(cost)||cost>total||(Object.hasOwn(MAXEO_COST,selection.id)&&cost>MAXEO_COST[selection.id]))return 'Producto temporalmente no disponible. Contacta a soporte.';
+  if(!Number.isSafeInteger(cost)||cost<=0||cost>total||(Object.hasOwn(MAXEO_COST,selection.id)&&cost>MAXEO_COST[selection.id]))return 'Producto temporalmente no disponible. Contacta a soporte.';
+  const account=await ciru(env,'/saldo',undefined,5000);
+  if(!Number.isSafeInteger(account.saldoCent)||account.saldoCent<cost||account.plan?.activo!==true)return 'Producto temporalmente no disponible. No realices pagos todavía.';
   return null;
- }catch{return 'No se pudo verificar la disponibilidad con el proveedor. No realices pagos todavía.'}
+ }catch{return 'No se pudo verificar la disponibilidad. No realices pagos todavía.'}
 }
 export async function onRequest({request,env}){
  if(new URL(request.url).origin!==ORIGIN||!await ownerSession(request,env))return json({error:'Acceso restringido'},403);
