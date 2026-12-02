@@ -1,4 +1,4 @@
-import {getProfile} from '../../_lib/customer-profile.js';
+import {getProfile,ensureProfiles} from '../../_lib/customer-profile.js';
 import {catalog} from '../catalog.js';
 
 const ORIGIN='https://thenabijo.pages.dev';
@@ -7,7 +7,8 @@ const TTL=15*60*1000;
 const LIVE_PAYMENTS=true;
 const receiver={number:'927806395',name:'Joel Hua*',qr:'/assets/yape-qr.png'};
 const balanceSQL="COALESCE(SUM(CASE WHEN product_id=0 AND status='paid' THEN cents WHEN product_id>0 AND status IN ('paid','delivered') AND payment_id LIKE 'wallet:%' THEN -cents ELSE 0 END),0)";
-async function balance(db,user){return (await db.prepare("SELECT "+balanceSQL+" AS cents FROM yape_orders WHERE user_id=?").bind(user).first()).cents;}
+const accountBalanceSQL="(SELECT "+balanceSQL+" FROM yape_orders WHERE user_id=?) + (SELECT COALESCE(SUM(delta_cent),0) FROM wallet_adjustments WHERE user_id=?)";
+async function balance(db,user){return (await db.prepare("SELECT "+accountBalanceSQL+" AS cents").bind(user,user).first()).cents;}
 const json=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
 const un64=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/').padEnd(Math.ceil(s.length/4)*4,'=')),c=>c.charCodeAt(0));
 async function session(request,env){
@@ -30,6 +31,8 @@ async function schema(db){
     db.prepare("CREATE TABLE IF NOT EXISTS order_ratings (order_id TEXT PRIMARY KEY REFERENCES yape_orders(id), stars INTEGER NOT NULL CHECK(stars BETWEEN 1 AND 5), comment TEXT NOT NULL DEFAULT '' CHECK(length(comment)<=500), rated_at INTEGER NOT NULL)"),
     db.prepare("CREATE TABLE IF NOT EXISTS review_publication (order_id TEXT PRIMARY KEY REFERENCES order_ratings(order_id), visible INTEGER NOT NULL DEFAULT 1 CHECK(visible IN (0,1)))"),
     db.prepare("CREATE TABLE IF NOT EXISTS review_identity (order_id TEXT PRIMARY KEY REFERENCES order_ratings(order_id), public_id TEXT NOT NULL UNIQUE, alias TEXT NOT NULL)"),
+    db.prepare("CREATE TABLE IF NOT EXISTS wallet_adjustments (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, admin_id TEXT NOT NULL, delta_cent INTEGER NOT NULL CHECK(delta_cent<>0), reason TEXT NOT NULL, created INTEGER NOT NULL, before_cent INTEGER NOT NULL)"),
+    db.prepare("CREATE INDEX IF NOT EXISTS wallet_adjustments_user ON wallet_adjustments(user_id,created)"),
     db.prepare("CREATE INDEX IF NOT EXISTS yape_orders_user_created ON yape_orders(user_id,created)"),
     db.prepare("CREATE INDEX IF NOT EXISTS yape_inbox_match ON yape_inbox(cents,code,received)")
   ]);
@@ -44,9 +47,20 @@ export async function onRequest({request,env}){
     await schema(env.DB);
     if(request.method==='GET'){
       const query=new URL(request.url).searchParams;
+      if(query.get('view')==='admin_wallet'){
+        if(!admin)return json({error:'Acceso restringido'},403);
+        await ensureProfiles(env.DB);
+        const q=(query.get('q')||'').trim().slice(0,100),offset=Number(query.get('offset')||0);
+        if(!Number.isSafeInteger(offset)||offset<0)return json({error:'Paginación inválida'},400);
+        const pattern='%'+q+'%';
+        const rows=await env.DB.prepare("SELECT a.user_id,a.alias,a.name, (SELECT "+balanceSQL+" FROM yape_orders WHERE user_id=a.user_id)+(SELECT COALESCE(SUM(delta_cent),0) FROM wallet_adjustments WHERE user_id=a.user_id) AS balanceCent FROM customer_accounts a WHERE COALESCE(a.alias,'') LIKE ? OR a.name LIKE ? OR a.user_id LIKE ? ORDER BY a.registered_at DESC,a.user_id LIMIT 51 OFFSET ?").bind(pattern,pattern,pattern,offset).all();
+        const adjustments=await env.DB.prepare("SELECT w.id,w.user_id,a.alias,a.name,w.delta_cent,w.reason,w.created,w.before_cent,w.admin_id FROM wallet_adjustments w LEFT JOIN customer_accounts a ON a.user_id=w.user_id ORDER BY w.created DESC,w.id DESC LIMIT 50").all();
+        return json({customers:rows.results.slice(0,50),next:rows.results.length>50?offset+50:null,adjustments:adjustments.results});
+      }
       if(query.get('view')==='wallet'){
         const rows=await env.DB.prepare("SELECT id,cents,created,expires,CASE WHEN status='awaiting' AND expires<? THEN 'expired' ELSE status END AS status,CASE WHEN product_id=0 THEN 'credit' ELSE 'debit' END AS kind FROM yape_orders WHERE user_id=? AND (product_id=0 OR payment_id LIKE 'wallet:%') ORDER BY created DESC LIMIT 100").bind(Date.now(),u.sub).all();
-        return json({balanceCent:await balance(env.DB,u.sub),movements:rows.results});
+        const adjustments=await env.DB.prepare("SELECT id,ABS(delta_cent) AS cents,created,'paid' AS status,CASE WHEN delta_cent>0 THEN 'adjust_credit' ELSE 'adjust_debit' END AS kind,reason FROM wallet_adjustments WHERE user_id=? ORDER BY created DESC LIMIT 100").bind(u.sub).all();
+        return json({balanceCent:await balance(env.DB,u.sub),movements:[...rows.results,...adjustments.results].sort((a,b)=>b.created-a.created).slice(0,100)});
       }
       if(query.get('view')==='mine'){
         // Never accept a user ID from the browser. Scope all rows to the verified session.
@@ -71,6 +85,15 @@ export async function onRequest({request,env}){
     if(!body||typeof body!=='object')return json({error:'Solicitud inválida'},400);
     const now=Date.now();
     if(['start','wallet_topup','wallet_buy'].includes(body.action)&&!await getProfile(env.DB,u.sub))return json({error:'Crea tu alias en Perfil antes de comprar o recargar.',code:'ALIAS_REQUIRED'},403);
+    if(body.action==='wallet_adjust'){
+      if(!admin)return json({error:'Acceso restringido'},403);
+      await ensureProfiles(env.DB);
+      const {userId,requestId,expectedCents,deltaCents}=body,reason=typeof body.reason==='string'?body.reason.trim():'';
+      if(typeof userId!=='string'||!userId||userId.length>200||typeof requestId!=='string'||!/^[a-f0-9-]{36}$/i.test(requestId)||!Number.isSafeInteger(expectedCents)||expectedCents<0||!Number.isSafeInteger(deltaCents)||!deltaCents||Math.abs(deltaCents)>1000000||reason.length<5||reason.length>300||body.confirmed!==true)return json({error:'Confirma un ajuste válido e indica el motivo (5 a 300 caracteres).'},400);
+      const saved=await env.DB.prepare("INSERT OR IGNORE INTO wallet_adjustments(id,user_id,admin_id,delta_cent,reason,created,before_cent) SELECT ?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM customer_accounts WHERE user_id=?) AND ("+accountBalanceSQL+")=? AND ?+?>=0").bind(requestId,userId,u.sub,deltaCents,reason,now,expectedCents,userId,userId,userId,expectedCents,expectedCents,deltaCents).run();
+      if(saved.meta.changes!==1){const old=await env.DB.prepare("SELECT user_id,admin_id,delta_cent,reason,before_cent FROM wallet_adjustments WHERE id=?").bind(requestId).first();if(!old||old.user_id!==userId||old.admin_id!==u.sub||old.delta_cent!==deltaCents||old.reason!==reason||old.before_cent!==expectedCents)return json({error:'El saldo cambió, el ajuste dejaría saldo negativo o el cliente no existe. Actualiza y revisa.'},409);}
+      return json({ok:true,balanceCent:await balance(env.DB,userId)});
+    }
     if(body.action==='rate'){
       if(typeof body.orderId!=='string'||!/^[a-f0-9-]{36}$/i.test(body.orderId)||!Number.isInteger(body.stars)||body.stars<1||body.stars>5)return json({error:'Selecciona entre 1 y 5 estrellas'},400);
       if(body.comment!==undefined&&typeof body.comment!=='string')return json({error:'Comentario inválido'},400);
@@ -143,11 +166,14 @@ export async function onRequest({request,env}){
       const p=(await catalog(env.DB)).find(x=>x.id===o.product_id&&x.active===1);
       if(!p||p.cents!==o.cents)return json({error:'El producto o precio cambió. Actualiza la tienda.'},409);
       // Transition the existing unpaid order and debit its owner's balance in one atomic statement.
-      const debit=await env.DB.prepare("UPDATE OR IGNORE yape_orders SET status='paid',payment_id=? WHERE id=? AND user_id=? AND product_id>0 AND cents=? AND status='awaiting' AND expires>=? AND payment_id IS NULL AND (SELECT "+balanceSQL+" FROM yape_orders WHERE user_id=?)>=?").bind(tag,id,u.sub,o.cents,now,u.sub,o.cents).run();
+      const debit=await env.DB.prepare("UPDATE OR IGNORE yape_orders SET status='paid',payment_id=? WHERE id=? AND user_id=? AND product_id>0 AND cents=? AND status='awaiting' AND expires>=? AND payment_id IS NULL AND ("+accountBalanceSQL+")>=?").bind(tag,id,u.sub,o.cents,now,u.sub,u.sub,o.cents).run();
       if(debit.meta.changes!==1){
         const existing=await env.DB.prepare("SELECT status FROM yape_orders WHERE id=? AND user_id=? AND payment_id=?").bind(id,u.sub,tag).first();
         if(existing&&['paid','delivered'].includes(existing.status))return json({ok:true,orderId:id,status:existing.status,balanceCent:await balance(env.DB,u.sub)});
-        return json({error:'Saldo insuficiente o pedido vencido/no disponible.'},409);
+        const pending=await env.DB.prepare("SELECT id FROM yape_orders WHERE id=? AND user_id=? AND status='awaiting' AND expires>=? AND payment_id IS NULL").bind(id,u.sub,Date.now()).first();
+        const available=await balance(env.DB,u.sub);
+        if(pending&&available<o.cents)return json({error:'Saldo insuficiente',code:'INSUFFICIENT_BALANCE',balanceCent:available,missingCent:o.cents-available},409);
+        return json({error:'Pedido vencido o no disponible. Actualiza e intenta nuevamente.'},409);
       }
       return json({ok:true,orderId:id,status:'paid',balanceCent:await balance(env.DB,u.sub)});
     }
