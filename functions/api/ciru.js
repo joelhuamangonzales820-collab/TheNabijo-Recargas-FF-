@@ -262,8 +262,9 @@ async function dispatchPaidOrderCore(env,orderId){
    if(!m||(!direct&&!GIFT_PRODUCTS.has(m.provider_id))||(direct&&GIFT_PRODUCTS.has(m.provider_id)))return json({error:'Vincula primero un producto de regalo compatible de CiruStore.'},409);
    const previous=await env.DB.prepare('SELECT state,reference,remote_id FROM ciru_dispatch WHERE order_id=?').bind(o.id).first();
    if(previous)return json({error:'Este pedido ya tiene un intento de envío. Consulta su estado; no lo repitas.',dispatch:previous},409);
-   // Verify product, permitted quantity, and current estimated cost before any paid request.
-   const products=await ciru(env,'/productos',undefined,5000),p=products.productos?.find(x=>x.id===m.provider_id);
+   // Fetch both read-only checks concurrently; never dispatch until both are validated.
+   const [products,account]=await Promise.all([ciru(env,'/productos',undefined,5000),ciru(env,'/saldo',undefined,5000)]);
+   const p=products.productos?.find(x=>x.id===m.provider_id);
    if(!p||!Number.isSafeInteger(p.min)||!Number.isSafeInteger(p.max)||!Number.isSafeInteger(p.precioCent)||p.precioCent<=0||typeof p.porUnidad!=='boolean'||m.quantity<p.min||m.quantity>p.max)return json({error:'Producto o cantidad no confirmados en el catálogo del proveedor.'},409);
    if(direct&&(p.porUnidad!==false||diamondAmount(p.nombre)!==m.diamond_amount))return json({error:'El paquete directo cambió. Revisión necesaria.'},409);
    if(isBooyah(local)&&p.porUnidad!==false)return json({error:'El proveedor no confirma el precio fijo del pase.'},409);
@@ -271,7 +272,6 @@ async function dispatchPaidOrderCore(env,orderId){
    if(/^evo-max-[1-6]-7$/.test(local.sku||'')&&p.porUnidad!==false)return json({error:'CiruStore no confirma el precio fijo del maxeo completo.'},409);
    const cost=p.porUnidad?p.precioCent*m.quantity:p.precioCent;
    if(!Number.isSafeInteger(cost)||cost<=0||cost>m.max_cost||cost>=o.cents)return json({error:'El costo actual supera el límite autorizado.'},409);
-   const account=await ciru(env,'/saldo',undefined,5000);
    if(!Number.isSafeInteger(account.saldoCent)||account.saldoCent<cost||account.plan?.activo!==true)return json({error:'Saldo insuficiente o plan de CiruStore no activo.'},409);
    const reference='thenabijo-'+o.id;
    // Persist a unique claim before contacting the provider. Never auto-retry an ambiguous request.
