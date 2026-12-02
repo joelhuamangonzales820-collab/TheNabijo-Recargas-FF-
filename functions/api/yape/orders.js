@@ -1,5 +1,6 @@
 import {getProfile,ensureProfiles} from '../../_lib/customer-profile.js';
 import {catalog} from '../catalog.js';
+import {dispatchPaidOrder} from '../ciru.js';
 
 const ORIGIN='https://thenabijo.pages.dev';
 const TTL=15*60*1000;
@@ -22,12 +23,30 @@ async function session(request,env){
     return typeof u.sub==='string'&&u.sub&&typeof u.email==='string'&&u.exp>Date.now()?u:null;
   }catch{return null}
 }
+async function readReceipt(value){
+ if(typeof value!=='string'||value.length<20||value.length>700000||!/^[A-Za-z0-9+/]+={0,2}$/.test(value))return null;
+ try{const bytes=Uint8Array.from(atob(value),c=>c.charCodeAt(0));if(bytes.length>524288||bytes.length<12)return null;
+ const mime=bytes[0]===255&&bytes[1]===216&&bytes[2]===255?'image/jpeg':bytes[0]===137&&bytes[1]===80&&bytes[2]===78&&bytes[3]===71&&bytes[4]===13&&bytes[5]===10&&bytes[6]===26&&bytes[7]===10?'image/png':String.fromCharCode(...bytes.slice(0,4))==='RIFF'&&String.fromCharCode(...bytes.slice(8,12))==='WEBP'?'image/webp':null;
+ if(!mime)return null;const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),x=>x.toString(16).padStart(2,'0')).join('');return {mime,hash,data:value};
+ }catch{return null}
+}
+async function approvedResult(env,orderId,message){
+ const order=await env.DB.prepare('SELECT product_id FROM yape_orders WHERE id=?').bind(orderId).first();
+ if(order?.product_id===0)return json({ok:true,status:'paid',message:'Recarga de billetera acreditada.'});
+ try{const p=(await catalog(env.DB)).find(x=>x.id===order?.product_id);if(p&&['passes','evo'].includes(p.category)){
+ const response=await dispatchPaidOrder(env,orderId),result=await response.json();
+ if(response.ok&&result.ok)return json({ok:true,status:'paid',dispatch:result.state,message:'Pago aprobado. Pedido enviado a CiruStore; entrega aún por confirmar.'});
+ return json({ok:true,status:'paid',dispatch:'needs_attention',message:'Pago aprobado. Envío CiruStore pendiente de revisión: '+(result.error||'Consulta el proveedor.')});
+ }}catch{return json({ok:true,status:'paid',dispatch:'needs_attention',message:'Pago aprobado. No se pudo comprobar el envío; consulta CiruStore antes de repetir.'})}
+ return json({ok:true,status:'paid',message:message||'Pago aprobado. Entrega manual pendiente.'});
+}
 async function schema(db){
   await db.batch([
     db.prepare("CREATE TABLE IF NOT EXISTS yape_inbox (id TEXT PRIMARY KEY, cents INTEGER NOT NULL, code TEXT NOT NULL, received INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'review')"),
     db.prepare("CREATE TABLE IF NOT EXISTS yape_orders (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, product_id INTEGER NOT NULL, product_name TEXT NOT NULL, player_id TEXT NOT NULL, nickname TEXT NOT NULL, cents INTEGER NOT NULL, created INTEGER NOT NULL, expires INTEGER NOT NULL, code TEXT, submitted INTEGER, status TEXT NOT NULL DEFAULT 'awaiting', payment_id TEXT UNIQUE, bank_ref TEXT UNIQUE)"),
     db.prepare("CREATE TABLE IF NOT EXISTS yape_approval_audit (order_id TEXT PRIMARY KEY, payment_id TEXT NOT NULL UNIQUE, bank_ref TEXT NOT NULL UNIQUE, admin_id TEXT NOT NULL, approved_at INTEGER NOT NULL)"),
     db.prepare("CREATE TABLE IF NOT EXISTS bank_payment_claims (order_id TEXT PRIMARY KEY REFERENCES yape_orders(id), method TEXT NOT NULL CHECK(method IN ('plin','bank')), sender TEXT NOT NULL, reference TEXT NOT NULL, bank_name TEXT NOT NULL)"),
+    db.prepare("CREATE TABLE IF NOT EXISTS payment_receipts (order_id TEXT PRIMARY KEY REFERENCES yape_orders(id), mime TEXT NOT NULL, image_base64 TEXT NOT NULL, digest TEXT NOT NULL UNIQUE, created INTEGER NOT NULL)"),
     db.prepare("CREATE TABLE IF NOT EXISTS yape_delivery_audit (order_id TEXT PRIMARY KEY REFERENCES yape_orders(id), admin_id TEXT NOT NULL, delivered_at INTEGER NOT NULL)"),
     db.prepare("CREATE TABLE IF NOT EXISTS order_ratings (order_id TEXT PRIMARY KEY REFERENCES yape_orders(id), stars INTEGER NOT NULL CHECK(stars BETWEEN 1 AND 5), comment TEXT NOT NULL DEFAULT '' CHECK(length(comment)<=500), rated_at INTEGER NOT NULL)"),
     db.prepare("CREATE TABLE IF NOT EXISTS review_publication (order_id TEXT PRIMARY KEY REFERENCES order_ratings(order_id), visible INTEGER NOT NULL DEFAULT 1 CHECK(visible IN (0,1)))"),
@@ -48,6 +67,13 @@ export async function onRequest({request,env}){
     await schema(env.DB);
     if(request.method==='GET'){
       const query=new URL(request.url).searchParams;
+      if(query.get('view')==='receipt'){
+        if(!admin)return json({error:'Acceso restringido'},403);
+        const id=query.get('orderId')||'';if(!/^[a-f0-9-]{36}$/i.test(id))return json({error:'Pedido inválido'},400);
+        const receipt=await env.DB.prepare('SELECT mime,image_base64 FROM payment_receipts WHERE order_id=?').bind(id).first();
+        if(!receipt)return json({error:'Comprobante no disponible'},404);
+        return new Response(Uint8Array.from(atob(receipt.image_base64),c=>c.charCodeAt(0)),{headers:{'Content-Type':receipt.mime,'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; sandbox",'Cross-Origin-Resource-Policy':'same-origin'}});
+      }
       if(query.get('view')==='admin_wallet'){
         if(!admin)return json({error:'Acceso restringido'},403);
         await ensureProfiles(env.DB);
@@ -75,15 +101,16 @@ export async function onRequest({request,env}){
         return json({orders:items,next:rows.results.length>30?{before:last.created,beforeId:last.id}:null});
       }
       if(!admin)return json({error:'Acceso restringido'},403);
-      const rows=await env.DB.prepare("SELECT o.id,o.product_id,o.product_name,o.player_id,o.nickname,o.cents,o.created,o.expires,o.submitted,o.status,o.code,(SELECT method FROM bank_payment_claims WHERE order_id=o.id) AS bank_method,(SELECT sender FROM bank_payment_claims WHERE order_id=o.id) AS bank_sender,(SELECT reference FROM bank_payment_claims WHERE order_id=o.id) AS bank_reference,(SELECT bank_name FROM bank_payment_claims WHERE order_id=o.id) AS bank_name,(SELECT stars FROM order_ratings WHERE order_id=o.id) AS rating,(SELECT comment FROM order_ratings WHERE order_id=o.id) AS rating_comment,(SELECT visible FROM review_publication WHERE order_id=o.id) AS review_visible,(SELECT a.approved_at FROM yape_approval_audit a WHERE a.order_id=o.id) AS approved_at,(SELECT COUNT(*) FROM yape_inbox p WHERE p.cents=o.cents AND p.code=o.code AND p.received BETWEEN o.created AND o.expires AND p.status='review' AND NOT EXISTS(SELECT 1 FROM yape_orders used WHERE used.payment_id=p.id)) AS candidates,(SELECT COUNT(*) FROM yape_orders other WHERE other.id<>o.id AND other.status='review' AND other.cents=o.cents AND other.code=o.code AND other.created<=o.expires AND other.expires>=o.created) AS competing_claims FROM yape_orders o ORDER BY o.created DESC LIMIT 100").all();
+      const rows=await env.DB.prepare("SELECT o.id,o.product_id,o.product_name,o.player_id,o.nickname,o.cents,o.created,o.expires,o.submitted,o.status,o.code,EXISTS(SELECT 1 FROM payment_receipts WHERE order_id=o.id) AS has_receipt,(SELECT method FROM bank_payment_claims WHERE order_id=o.id) AS bank_method,(SELECT sender FROM bank_payment_claims WHERE order_id=o.id) AS bank_sender,(SELECT reference FROM bank_payment_claims WHERE order_id=o.id) AS bank_reference,(SELECT bank_name FROM bank_payment_claims WHERE order_id=o.id) AS bank_name,(SELECT stars FROM order_ratings WHERE order_id=o.id) AS rating,(SELECT comment FROM order_ratings WHERE order_id=o.id) AS rating_comment,(SELECT visible FROM review_publication WHERE order_id=o.id) AS review_visible,(SELECT a.approved_at FROM yape_approval_audit a WHERE a.order_id=o.id) AS approved_at,(SELECT COUNT(*) FROM yape_inbox p WHERE p.cents=o.cents AND p.code=o.code AND p.received BETWEEN o.created AND o.expires AND p.status='review' AND NOT EXISTS(SELECT 1 FROM yape_orders used WHERE used.payment_id=p.id)) AS candidates,(SELECT COUNT(*) FROM yape_orders other WHERE other.id<>o.id AND other.status='review' AND other.cents=o.cents AND other.code=o.code AND other.created<=o.expires AND other.expires>=o.created) AS competing_claims FROM yape_orders o WHERE (?=0 OR o.status='review') ORDER BY o.created DESC LIMIT 100").bind(query.get('view')==='pending'?1:0).all();
       const ratings=await env.DB.prepare('SELECT COUNT(*) AS total, AVG(stars) AS average FROM order_ratings').first();
       return json({orders:rows.results,ratings});
     }
     if(request.method!=='POST'||request.headers.get('Origin')!==ORIGIN)return json({error:'Solicitud no autorizada'},403);
     const raw=await request.text();
-    if(raw.length>8000)return json({error:'Solicitud demasiado larga'},400);
+    if(raw.length>720000)return json({error:'Solicitud demasiado larga'},400);
     let body;try{body=JSON.parse(raw)}catch{return json({error:'Solicitud inválida'},400)}
     if(!body||typeof body!=='object')return json({error:'Solicitud inválida'},400);
+    if(raw.length>8000&&body.action!=='submit_bank')return json({error:'Solicitud demasiado larga'},400);
     const now=Date.now();
     if(['start','wallet_topup','wallet_buy'].includes(body.action)&&!await getProfile(env.DB,u.sub))return json({error:'Crea tu alias en Perfil antes de comprar o recargar.',code:'ALIAS_REQUIRED'},403);
     if(body.action==='wallet_adjust'){
@@ -145,8 +172,7 @@ export async function onRequest({request,env}){
           env.DB.prepare("INSERT OR IGNORE INTO yape_approval_audit(order_id,payment_id,bank_ref,admin_id,approved_at) SELECT id,payment_id,bank_ref,?,? FROM yape_orders WHERE id=? AND status='paid' AND bank_ref=? AND changes()=1").bind(u.sub,now,body.orderId,ref)
         ]);
         if(saved[0].meta.changes!==1)return json({error:'Operación ya utilizada o pedido no disponible. Revisa el movimiento real.'},409);
-        const order=await env.DB.prepare('SELECT product_id FROM yape_orders WHERE id=?').bind(body.orderId).first();
-        return json({ok:true,status:'paid',message:order?.product_id===0?'Recarga de billetera acreditada.':'Pago interbancario aprobado. Entrega pendiente.'});
+        return await approvedResult(env,body.orderId,'Pago interbancario aprobado. Entrega manual pendiente.');
       }
       // Re-evaluate matches and competing claims atomically at approval time.
       // Unique payment_id and bank_ref prevent double allocation, including concurrent approvals.
@@ -156,8 +182,7 @@ export async function onRequest({request,env}){
         env.DB.prepare("INSERT OR IGNORE INTO yape_approval_audit(order_id,payment_id,bank_ref,admin_id,approved_at) SELECT id,payment_id,bank_ref,?,? FROM yape_orders WHERE id=? AND status='paid' AND bank_ref=?").bind(u.sub,now,body.orderId,ref)
       ]);
       if(result[0].meta.changes!==1)return json({error:'No se aprobó: el pedido cambió, el pago ya se usó o no existe una coincidencia única. Actualiza y revisa manualmente.'},409);
-      const order=await env.DB.prepare('SELECT product_id FROM yape_orders WHERE id=?').bind(body.orderId).first();
-      return json({ok:true,status:'paid',message:order?.product_id===0?'Recarga de billetera acreditada.':'Pago aprobado por el administrador. Entrega pendiente.'});
+      return await approvedResult(env,body.orderId,'Pago aprobado. Entrega manual pendiente.');
     }
     if(body.action==='wallet_topup'){
       if(!LIVE_PAYMENTS||env.YAPE_CHECKOUT_ENABLED!=='true')return json({error:'Recargas aún no habilitadas. No realices transferencias.'},503);
@@ -211,11 +236,14 @@ export async function onRequest({request,env}){
       if(!LIVE_PAYMENTS||env.YAPE_CHECKOUT_ENABLED!=='true')return json({error:'Pagos no habilitados'},503);
       const method=body.method,sender=typeof body.sender==='string'?body.sender.trim():'',reference=typeof body.reference==='string'?body.reference.trim():'',bank=typeof body.bank==='string'?body.bank.trim():'';
       if(typeof body.orderId!=='string'||!/^[a-f0-9-]{36}$/i.test(body.orderId)||!['plin','bank'].includes(method)||sender.length<2||sender.length>120||reference.length<4||reference.length>80||bank.length<2||bank.length>80)return json({error:'Completa el banco de origen, nombre del pagador y número de operación del comprobante.'},400);
+      const receipt=await readReceipt(body.receipt);
+      if(!receipt)return json({error:'Adjunta una imagen válida del comprobante (JPG, PNG o WEBP, hasta 512 KB después de comprimir).'},400);
       const saved=await env.DB.batch([
-        env.DB.prepare("INSERT OR IGNORE INTO bank_payment_claims(order_id,method,sender,reference,bank_name) SELECT id,?,?,?,? FROM yape_orders WHERE id=? AND user_id=? AND status='awaiting' AND expires>=?").bind(method,sender,reference,bank,body.orderId,u.sub,now),
+        env.DB.prepare("INSERT OR IGNORE INTO payment_receipts(order_id,mime,image_base64,digest,created) SELECT id,?,?,?,? FROM yape_orders WHERE id=? AND user_id=? AND status='awaiting' AND expires>=?").bind(receipt.mime,receipt.data,receipt.hash,now,body.orderId,u.sub,now),
+        env.DB.prepare("INSERT OR IGNORE INTO bank_payment_claims(order_id,method,sender,reference,bank_name) SELECT id,?,?,?,? FROM yape_orders WHERE id=? AND user_id=? AND status='awaiting' AND expires>=? AND changes()=1").bind(method,sender,reference,bank,body.orderId,u.sub,now),
         env.DB.prepare("UPDATE yape_orders SET submitted=?,status='review' WHERE id=? AND user_id=? AND status='awaiting' AND expires>=? AND changes()=1").bind(now,body.orderId,u.sub,now)
       ]);
-      if(saved[1].meta.changes!==1)return json({error:'Pedido vencido o ya enviado. Si pagaste, contacta a soporte.'},409);
+      if(saved[2].meta.changes!==1)return json({error:'Comprobante ya utilizado, pedido vencido o ya enviado. Si pagaste, contacta a soporte.'},409);
       return json({ok:true,orderId:body.orderId,status:'review',message:'Pago desde Plin u otro banco enviado a revisión. El administrador comprobará el abono recibido. No vuelvas a pagar.'});
     }
     if(body.action==='submit'){
