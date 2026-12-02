@@ -189,8 +189,11 @@ export async function onRequest({request,env}){
 }
 
 // Internal server-only dispatch; callers must authorize the action before calling.
-async function recoverySchema(db){
- await db.prepare("CREATE TABLE IF NOT EXISTS ciru_recovery (order_id TEXT PRIMARY KEY, attempted INTEGER NOT NULL, error TEXT NOT NULL)").run();
+export async function recoverySchema(db){
+ await db.batch([
+  db.prepare("CREATE TABLE IF NOT EXISTS ciru_recovery (order_id TEXT PRIMARY KEY, attempted INTEGER NOT NULL, error TEXT NOT NULL)"),
+  db.prepare("CREATE TABLE IF NOT EXISTS ciru_dispatch (order_id TEXT PRIMARY KEY, reference TEXT NOT NULL UNIQUE, provider_id TEXT NOT NULL, quantity INTEGER NOT NULL, state TEXT NOT NULL, remote_id TEXT, remote_state TEXT, updated INTEGER NOT NULL)")
+ ]);
 }
 export async function dispatchPaidOrder(env,orderId){
  const response=await dispatchPaidOrderCore(env,orderId);
@@ -221,6 +224,16 @@ export async function recoverPendingOrders(env){
  const rows=(await env.DB.prepare("SELECT r.order_id FROM ciru_recovery r JOIN yape_orders o ON o.id=r.order_id LEFT JOIN ciru_dispatch d ON d.order_id=o.id WHERE o.status='paid' AND d.order_id IS NULL AND r.attempted<=? ORDER BY r.attempted LIMIT 2").bind(Date.now()-60000).all()).results;
  for(const row of rows)await recoverPaidOrder(env,row.order_id);
 }
+// Server-side authenticated heartbeat; never sends an order with a previous provider claim.
+export async function processSupplierQueue(env){
+ if(!env.DB||!env.CIRU_API_KEY)return;
+ await recoverySchema(env.DB);
+ // A stopped invocation after the unique claim is ambiguous: never resend it.
+ await env.DB.prepare("UPDATE ciru_dispatch SET state='needs_review',updated=? WHERE state='sending' AND remote_id IS NULL AND updated<=?").bind(Date.now(),Date.now()-120000).run();
+ // Read-only delivery reconciliation is safe even if new sales have been disabled.
+ const pending=(await env.DB.prepare("SELECT d.order_id FROM ciru_dispatch d JOIN yape_orders o ON o.id=d.order_id WHERE o.status='paid' AND d.remote_id IS NOT NULL AND d.state='submitted' AND d.updated<=? ORDER BY d.updated LIMIT 2").bind(Date.now()-20000).all()).results;
+ await Promise.allSettled([recoverPendingOrders(env),...pending.map(row=>syncDelivery(env,row.order_id))]);
+}
 async function dispatchPaidOrderCore(env,orderId){
  if(!env.DB||!env.CIRU_API_KEY||!enabled(env))return json({error:'Envíos CiruStore deshabilitados o sin configurar.'},409);
  if(typeof orderId!=='string'||!/^[a-f0-9-]{36}$/i.test(orderId))return json({error:'Pedido inválido'},400);
@@ -250,7 +263,7 @@ async function dispatchPaidOrderCore(env,orderId){
    const previous=await env.DB.prepare('SELECT state,reference,remote_id FROM ciru_dispatch WHERE order_id=?').bind(o.id).first();
    if(previous)return json({error:'Este pedido ya tiene un intento de envío. Consulta su estado; no lo repitas.',dispatch:previous},409);
    // Verify product, permitted quantity, and current estimated cost before any paid request.
-   const products=await ciru(env,'/productos'),p=products.productos?.find(x=>x.id===m.provider_id);
+   const products=await ciru(env,'/productos',undefined,5000),p=products.productos?.find(x=>x.id===m.provider_id);
    if(!p||!Number.isSafeInteger(p.min)||!Number.isSafeInteger(p.max)||!Number.isSafeInteger(p.precioCent)||p.precioCent<=0||typeof p.porUnidad!=='boolean'||m.quantity<p.min||m.quantity>p.max)return json({error:'Producto o cantidad no confirmados en el catálogo del proveedor.'},409);
    if(direct&&(p.porUnidad!==false||diamondAmount(p.nombre)!==m.diamond_amount))return json({error:'El paquete directo cambió. Revisión necesaria.'},409);
    if(isBooyah(local)&&p.porUnidad!==false)return json({error:'El proveedor no confirma el precio fijo del pase.'},409);
@@ -258,7 +271,7 @@ async function dispatchPaidOrderCore(env,orderId){
    if(/^evo-max-[1-6]-7$/.test(local.sku||'')&&p.porUnidad!==false)return json({error:'CiruStore no confirma el precio fijo del maxeo completo.'},409);
    const cost=p.porUnidad?p.precioCent*m.quantity:p.precioCent;
    if(!Number.isSafeInteger(cost)||cost<=0||cost>m.max_cost||cost>=o.cents)return json({error:'El costo actual supera el límite autorizado.'},409);
-   const account=await ciru(env,'/saldo');
+   const account=await ciru(env,'/saldo',undefined,5000);
    if(!Number.isSafeInteger(account.saldoCent)||account.saldoCent<cost||account.plan?.activo!==true)return json({error:'Saldo insuficiente o plan de CiruStore no activo.'},409);
    const reference='thenabijo-'+o.id;
    // Persist a unique claim before contacting the provider. Never auto-retry an ambiguous request.
@@ -268,8 +281,11 @@ async function dispatchPaidOrderCore(env,orderId){
     const payload=direct?directDiamondPayload(m.provider_id,o.player_id,reference):giftPayload(m.provider_id,m.quantity,o.player_id,reference);
     const response=await ciru(env,'/pedidos',payload);
     if(typeof response.id!=='string'||!response.id||response.id.length>200||typeof response.estado!=='string')throw Error('Respuesta de creación incompleta');
-    const state=Number.isSafeInteger(response.totalCent)&&response.totalCent===cost?'submitted':'needs_review';
-    await env.DB.prepare('UPDATE ciru_dispatch SET state=?,remote_id=?,remote_state=?,updated=? WHERE order_id=?').bind(state,response.id,response.estado.slice(0,100),Date.now(),o.id).run();
+    const state=Number.isSafeInteger(response.totalCent)&&response.totalCent===cost?(response.estado==='enviado'?'delivered':'submitted'):'needs_review';
+    await env.DB.batch([
+      env.DB.prepare('UPDATE ciru_dispatch SET state=?,remote_id=?,remote_state=?,updated=? WHERE order_id=?').bind(state,response.id,response.estado.slice(0,100),Date.now(),o.id),
+      env.DB.prepare("UPDATE yape_orders SET status='delivered' WHERE id=? AND status='paid' AND payment_id IS NOT NULL AND EXISTS(SELECT 1 FROM ciru_dispatch WHERE order_id=? AND state='delivered' AND remote_id=?)").bind(o.id,o.id,response.id)
+    ]);
     return json({ok:true,state,id:response.id,estado:response.estado,totalCent:response.totalCent,saldoCent:response.saldoCent,reference});
    }catch(e){
     await env.DB.prepare("UPDATE ciru_dispatch SET state='needs_review',updated=? WHERE order_id=? AND state='sending'").bind(Date.now(),o.id).run();
