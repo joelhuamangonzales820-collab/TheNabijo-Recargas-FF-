@@ -5,7 +5,7 @@ function avatarUrl(value){
 }
 function playerExtras(j){
  const profiles=[j,j.player,j.jugador,j.data,j.profile,j.basicInfo,j.data?.basicInfo].filter(v=>v&&typeof v==='object');
- let avatar=null,likes=null;
+ let avatar=avatarUrl(j.foto),likes=null;
  for(const p of profiles){
   for(const candidate of [p.avatarUrl,p.avatarURL,p.avatar_url,p.avatarImageUrl,p.avatar_image_url,p.avatarImage,p.avatar_image,p.avatar,p.avatar?.url,p.avatar?.imageUrl,p.avatar?.src,p.iconUrl,p.icon_url,p.profilePicture,p.profilePictureUrl,p.profile_picture,p.foto,p.fotoUrl,p.foto_url]){
    avatar=avatar||avatarUrl(candidate);
@@ -15,7 +15,7 @@ function playerExtras(j){
    if(Number.isSafeInteger(n)&&n>=0){likes=n;break}
   }
  }
- return {avatarUrl:avatar,likes};
+ return {foto:avatar,avatarUrl:avatar,likes};
 }
 export async function onRequestPost({request,env}){
 const reply=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store'}});
@@ -30,7 +30,7 @@ if(row.hits>8)return reply({error:'Espera un minuto antes de volver a verificar'
 await env.DB.prepare('DELETE FROM verify_limits WHERE slot<?').bind(slot-10).run();
 await env.DB.prepare('CREATE TABLE IF NOT EXISTS player_cache (id TEXT PRIMARY KEY, data TEXT NOT NULL, expires INTEGER NOT NULL)').run();
 const cached=await env.DB.prepare('SELECT data FROM player_cache WHERE id=? AND expires>?').bind(playerId,Date.now()).first();
-if(cached){const data=JSON.parse(cached.data);if(Object.hasOwn(data,'avatarUrl')&&Object.hasOwn(data,'likes'))return reply(data)}
+if(cached){const data=JSON.parse(cached.data);if(Object.hasOwn(data,'foto')&&Object.hasOwn(data,'avatarUrl')&&Object.hasOwn(data,'likes'))return reply(data)}
 stage='conexión con CiruStore';const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),30000);const r=await fetch('https://cirustore-api.cirustore-api.workers.dev/v1/jugador',{method:'POST',headers:{'Content-Type':'application/json','X-API-Key':env.CIRU_API_KEY},body:JSON.stringify({playerId}),redirect:'manual',signal:controller.signal});
 clearTimeout(timer);if(r.status>=300&&r.status<400)return reply({error:'CiruStore devolvió una redirección HTTP '+r.status},502);if(r.status===401||r.status===403)return reply({error:'CiruStore rechazó la autenticación. Contacta al administrador.'},502);if(r.status===429)return reply({error:'CiruStore limita las consultas. Intenta más tarde.'},429);stage='respuesta de CiruStore';const j=await r.json();if(!r.ok||!j.ok)return reply({error:'CiruStore rechazó la consulta (HTTP '+r.status+').'},502);
 if(j.valido!==true)return reply({ok:true,valido:false});
