@@ -1,0 +1,23 @@
+(()=>{
+function node(tag,text,cls){const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e}
+function ratingBox(o,onSaved=()=>{}){
+ const box=node('section',undefined,'feedback');box.id='rating-'+o.id;box.append(node('h2','Califica la atención de tu compra'),node('p','¿Cómo fue tu experiencia con TheNabijo? Selecciona estrellas y, si quieres, una o varias frases rápidas.'));
+ function done(stars,comment){box.replaceChildren(node('h2','¡Gracias por tu opinión!'),node('p','★'.repeat(stars)+'☆'.repeat(5-stars),'rated'));if(comment)box.append(node('p',comment,'review-comment'))}
+ if(Number.isInteger(o.rating)&&o.rating>=1&&o.rating<=5){done(o.rating,o.rating_comment);return box}
+ const form=node('form'),group=node('div',undefined,'stars'),label=node('p','Selecciona de 1 a 5 estrellas'),commentLabel=node('label','Cuéntanos cómo fue tu experiencia (opcional)'),comment=node('textarea'),count=node('p','0 / 500 caracteres'),submit=node('button','Enviar calificación'),msg=node('p','');
+ const quick=node('div',undefined,'quick-reviews'),quickTitle=node('p','Reseñas rápidas (opcional)');quick.setAttribute('role','group');quick.setAttribute('aria-label','Frases rápidas para tu opinión');
+ const options=['Confiable 100%','Seguro 100%','Atención excelente','Entrega rápida','Precios accesibles','Recomendado','Volvería a comprar','Buena comunicación','Todo llegó correctamente','Atención regular','Demoró la entrega','Podría mejorar el servicio','Tuve problemas con mi compra'];
+ const chips=options.map(phrase=>{const b=node('button',phrase);b.type='button';b.setAttribute('aria-pressed','false');b.onclick=()=>{const parts=comment.value.split(' · ').map(x=>x.trim()).filter(Boolean);const i=parts.indexOf(phrase);if(i>=0)parts.splice(i,1);else parts.push(phrase);const value=parts.join(' · ');if(value.length>500){msg.textContent='Tu comentario admite hasta 500 caracteres.';return}comment.value=value;comment.dispatchEvent(new Event('input'));msg.textContent=''};quick.append(b);return b});
+ let selected=0;const descriptions=['Muy mala','Mala','Regular','Buena','Excelente'];
+ group.setAttribute('role','group');group.setAttribute('aria-label','Calificación de la tienda');
+ const stars=Array.from({length:5},(_,i)=>{const b=node('button','☆');b.type='button';b.setAttribute('aria-label',(i+1)+' de 5 estrellas');b.setAttribute('aria-pressed','false');b.onclick=()=>{selected=i+1;for(let k=0;k<stars.length;k++){stars[k].textContent=k<selected?'★':'☆';stars[k].classList.toggle('selected',k<selected);stars[k].setAttribute('aria-pressed',String(k===i))}label.textContent=selected+' de 5 · '+descriptions[i];submit.disabled=false};group.append(b);return b});
+ comment.id='feedback-'+o.id;commentLabel.htmlFor=comment.id;comment.maxLength=500;comment.rows=4;comment.placeholder='¿Qué te pareció la atención, la rapidez y el servicio?';comment.oninput=()=>count.textContent=comment.value.length+' / 500 caracteres';submit.type='submit';submit.disabled=true;msg.setAttribute('role','status');
+ const consent=node('input'),consentLabel=node('label');consent.type='checkbox';consent.style.width='auto';consentLabel.append(consent,document.createTextNode(' Acepto publicar mi calificación, alias, foto de perfil actual y comentario (si lo escribo) en la tienda.'));
+ const syncConsent=()=>{consent.required=!!comment.value.trim();const parts=comment.value.split(' · ').map(x=>x.trim());chips.forEach(b=>b.setAttribute('aria-pressed',String(parts.includes(b.textContent))))};comment.addEventListener('input',syncConsent);
+ form.append(group,label,quickTitle,quick,commentLabel,comment,count,node('p','Tus estrellas siempre cuentan en la puntuación general. Si aceptas publicar tu perfil, cualquier visitante podrá ver tu alias, foto y opinión. Si no aceptas, puedes enviar solo las estrellas. No incluyas correos, teléfonos ni códigos de pago.'),consentLabel,submit,msg);box.append(form);
+ form.onsubmit=async e=>{e.preventDefault();if(!selected||submit.disabled)return;submit.disabled=true;[...stars,...chips].forEach(b=>b.disabled=true);comment.disabled=true;consent.disabled=true;try{const r=await fetch('/api/yape/orders',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'rate',orderId:o.id,stars:selected,comment:comment.value.trim(),publishProfile:consent.checked})});const j=await r.json();if(!r.ok)throw Error(j.error||'No se pudo guardar');done(j.rating,j.comment);onSaved()}catch(e){msg.textContent=e.message;submit.disabled=false;[...stars,...chips].forEach(b=>b.disabled=false);comment.disabled=false;consent.disabled=false}};
+ return box;
+}
+
+window.createOrderRating=ratingBox;
+})();

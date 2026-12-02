@@ -46,7 +46,24 @@ style.textContent=`
 #yape-payment-dialog .yp-track[data-state=sent] h3{color:#75f0b0}
 #yape-payment-dialog .yp-track[data-state=attention]{border-color:#a84d51;background:#a84d5126}
 #yape-payment-dialog .yp-track[data-state=attention] h3{color:#ffb2ba}
-#yape-payment-dialog .yp-track-icon{font-size:34px;line-height:1.3}
+#yape-payment-dialog .yp-track-icon{font-size:34px;line-height:1.3;display:inline-grid;place-items:center;width:48px;height:48px}
+#yape-payment-dialog .yp-track[data-state=review] .yp-track-icon{color:#ffd044}
+#yape-payment-dialog .yp-clock{width:42px;height:42px;animation:yp-clock-turn 2.4s linear infinite;transform-origin:center}
+@keyframes yp-clock-turn{to{transform:rotate(360deg)}}
+#yape-payment-dialog .feedback{border-top:1px solid #38536d;margin:18px 0 8px;padding-top:14px;text-align:left}
+#yape-payment-dialog .feedback h2{font-size:17px;color:#ffd044}
+#yape-payment-dialog .stars{display:flex;justify-content:center;gap:2px;margin:10px 0}
+#yape-payment-dialog .stars button{width:auto;background:transparent;color:#9aacc4;font-size:32px;line-height:1;padding:5px;flex:1}
+#yape-payment-dialog .stars button.selected{color:#ffd044}
+#yape-payment-dialog .quick-reviews{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+#yape-payment-dialog .quick-reviews button{width:auto;background:#102541;color:#dbeafe;border:1px solid #45658a;font-size:12px;padding:8px;border-radius:999px}
+#yape-payment-dialog .quick-reviews button[aria-pressed=true]{background:#ffd044;color:#111827;border-color:#ffd044}
+#yape-payment-dialog .feedback textarea{display:block;width:100%;resize:vertical;min-height:85px;background:#08162a;color:#fff;border:1px solid #45658a;border-radius:12px;padding:10px;font:inherit;margin:8px 0}
+#yape-payment-dialog .feedback label{display:block;font-size:12px;line-height:1.5;margin:8px 0}
+#yape-payment-dialog .feedback input[type=checkbox]{width:auto;margin:0 5px 0 0}
+#yape-payment-dialog .feedback .rated{color:#ffd044;font-size:24px;letter-spacing:3px}
+#yape-payment-dialog .feedback .review-comment{white-space:pre-wrap}
+@media(prefers-reduced-motion:reduce){#yape-payment-dialog .yp-clock{animation:none}}
 #yape-payment-dialog .yp-track-steps{display:flex;justify-content:space-between;gap:6px;margin:14px 0;font-size:11px;color:#98a8bd}
 #yape-payment-dialog .yp-track-steps span[data-done=true]{color:#75f0b0;font-weight:750}
 #yape-payment-dialog a{color:#ffd044}
@@ -84,12 +101,14 @@ function showTracking(o,status,providerState=null,balanceCent=null){
  const state=trackingPresentation(status,providerState);
  show('Seguimiento de tu pedido');
  const track=node('section',undefined,'yp-track');track.dataset.state=state.key;track.setAttribute('role','status');track.setAttribute('aria-live','polite');
- track.append(node('div',state.icon,'yp-track-icon'),node('h3',state.title),node('p',state.message));
+ const symbol=node('div',state.icon,'yp-track-icon');symbol.setAttribute('aria-hidden','true');if(state.key==='review')symbol.innerHTML='<svg class="yp-clock" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><circle cx="24" cy="24" r="18"/><path d="M24 12v12l8 5"/></svg>';
+ track.append(symbol,node('h3',state.title),node('p',state.message));
  const steps=node('div',undefined,'yp-track-steps');['1. En revisión','2. Pago confirmado','3. Enviado'].forEach((label,i)=>{const step=node('span',label);step.dataset.done=String(i<state.progress);steps.append(step)});track.append(steps);
  const summary=node('div',undefined,'yp-summary');summary.append(node('p',o.product||'Tu pedido'),node('strong','S/ '+(o.cents/100).toFixed(2)));section.append(track,summary);
  if(Number.isSafeInteger(balanceCent))section.append(node('p','Saldo restante: S/ '+(balanceCent/100).toFixed(2)));
  const link=node('a','Consultar Mis pedidos');link.href='/mis-pedidos.html';section.append(node('p','Pedido: '+o.orderId,'yp-meta'),link);
  if(state.key==='review'||state.key==='sending')section.append(node('p','El estado se actualiza automáticamente. Puedes cerrar esta ventana y seguirlo en Mis pedidos.','yp-meta'));
+ if(state.key==='sent'){section.append(node('p','Gracias por comprar en TheNabijo Store.'));if(typeof window.createOrderRating==='function')section.append(window.createOrderRating({id:o.orderId}));}
  return state.key;
 }
 // Webhook and submit approve payments; these checks only reconcile the existing order and consult delivery.

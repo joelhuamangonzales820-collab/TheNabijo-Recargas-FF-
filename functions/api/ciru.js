@@ -59,7 +59,9 @@ export async function evoProviderLimits(env){
  for(const p of data.productos){if(typeof p.id==='string'&&p.id.length>0&&p.id.length<=200&&Number.isSafeInteger(p.min)&&p.min>0&&Number.isSafeInteger(p.max)&&p.max>=p.min&&typeof p.porUnidad==='boolean'&&Number.isSafeInteger(p.precioCent)&&p.precioCent>0)products.set(p.id,p);}
  evoLimitsCache={products,expires:Date.now()+30000};return products;
 }
+function isBooyah(local){return local.category==='passes'&&!local.unit&&/^pase\s+booyah$/i.test(String(local.name||'').trim())}
 export function evoSelection(local,quantity){
+ if(isBooyah(local))return {id:'pase-booyah',quantity:1,unit:false};
  if(local.sku==='evo-token'||local.sku==='evo-crate')return {id:local.sku==='evo-crate'?'crate':'token',quantity,unit:true};
  const match=/^evo-max-([1-6])-7$/.exec(local.sku||'');
  if(match)return {id:'mx'+match[1],quantity:1,unit:false};
@@ -68,7 +70,7 @@ export function evoSelection(local,quantity){
 export async function checkEvoCheckout(env,local,quantity,total){
  const selection=evoSelection(local,quantity);if(!selection)return null;
  try{
-  if(!enabled(env))return 'Envíos de evolutivas temporalmente no disponibles.';
+  if(!enabled(env))return 'Envíos temporalmente no disponibles.';
   const p=(await evoProviderLimits(env)).get(selection.id);
   if(!p||p.porUnidad!==selection.unit)return 'Producto temporalmente no disponible.';
   if(!Number.isSafeInteger(selection.quantity)||selection.quantity<p.min||selection.quantity>p.max)return local.unit?'Selecciona entre '+p.min+' y '+p.max+' unidades.':'Este paquete no está disponible temporalmente.';
@@ -104,6 +106,10 @@ export async function onRequest({request,env}){
       const ready=!!local&&!!p&&p.porUnidad===sel.unit&&Number.isSafeInteger(qty)&&qty>=p.min&&qty<=p.max&&Number.isSafeInteger(costCent)&&costCent>0&&Number.isSafeInteger(saleCent)&&costCent<=saleCent&&(!Object.hasOwn(MAXEO_COST,sel.id)||costCent<=MAXEO_COST[sel.id])&&Number.isSafeInteger(balanceCent)&&balanceCent>=costCent&&planActive&&enabled(env);
       return {sku,producto:local?.name||sku,providerId:sel.id,min,max,costoMinimoCent:costCent,ventaMinimaCent:saleCent,listo:ready};
     });
+    for(const local of eligible.filter(isBooyah)){
+      const p=products.get('pase-booyah'),cost=p?.precioCent??null;
+      checks.push({sku:local.sku||null,producto:local.name,providerId:p?.id??null,min:p?.min??null,max:p?.max??null,costoMinimoCent:cost,ventaMinimaCent:local.cents,listo:!!p&&p.porUnidad===false&&p.min<=1&&p.max>=1&&cost<=local.cents&&Number.isSafeInteger(balanceCent)&&balanceCent>=cost&&planActive&&enabled(env),motivo:!p?'Pase no confirmado en catálogo':null});
+    }
     for(const local of eligible.filter(x=>x.category==='diamonds')){
       const p=diamondProduct(local,products),cost=p?.precioCent??null;
       checks.push({sku:local.sku||null,producto:local.name,providerId:p?.id??null,min:1,max:1,costoMinimoCent:cost,ventaMinimaCent:local.cents,listo:!!p&&cost<=local.cents&&Number.isSafeInteger(balanceCent)&&balanceCent>=cost&&planActive&&enabled(env),motivo:!p?'Sin coincidencia exacta y única en catálogo':null});
@@ -128,7 +134,7 @@ export async function onRequest({request,env}){
   const b=JSON.parse(raw);
   if(b.action==='map'){
    const p=eligible.find(x=>x.id===b.productId);
-   if(!p||p.category==='diamonds'||p.unit||/^evo-max-[1-6]-7$/.test(p.sku||'')||typeof b.providerId!=='string'||!GIFT_PRODUCTS.has(b.providerId)||!Number.isSafeInteger(b.quantity)||b.quantity<1||b.quantity>10000||!Number.isSafeInteger(b.maxCost)||b.maxCost<1||b.maxCost>p.cents)return json({error:'Mapeo o límite de costo inválido'},400);
+   if(!p||p.category==='diamonds'||isBooyah(p)||p.unit||/^evo-max-[1-6]-7$/.test(p.sku||'')||typeof b.providerId!=='string'||!GIFT_PRODUCTS.has(b.providerId)||!Number.isSafeInteger(b.quantity)||b.quantity<1||b.quantity>10000||!Number.isSafeInteger(b.maxCost)||b.maxCost<1||b.maxCost>p.cents)return json({error:'Mapeo o límite de costo inválido'},400);
    await env.DB.prepare("INSERT INTO ciru_mapping VALUES(?,?,?,?) ON CONFLICT(product_id) DO UPDATE SET provider_id=excluded.provider_id,quantity=excluded.quantity,max_cost=excluded.max_cost").bind(p.id,b.providerId,b.quantity,b.maxCost).run();
    return json({ok:true});
   }
@@ -160,7 +166,8 @@ export async function dispatchPaidOrder(env,orderId){
     const snap=table?await env.DB.prepare('SELECT provider_id,diamond_amount,max_cost FROM ciru_diamond_orders WHERE order_id=?').bind(o.id).first():null;
     if(!snap)return json({error:'Pedido antiguo o sin vínculo directo confirmado. Revisión del propietario necesaria.'},409);
     m={provider_id:snap.provider_id,quantity:1,max_cost:snap.max_cost,diamond_amount:snap.diamond_amount};
-   }else if(local.unit){
+   }else if(isBooyah(local)){m={provider_id:'pase-booyah',quantity:1,max_cost:o.cents};}
+   else if(local.unit){
     const units=await env.DB.prepare("SELECT quantity FROM yape_order_quantities WHERE order_id=?").bind(o.id).first();
     if(!units||!Number.isSafeInteger(units.quantity)||units.quantity<1)return json({error:'Cantidad de unidades no confirmada.'},409);
     m={provider_id:local.sku==='evo-crate'?'crate':'token',quantity:units.quantity,max_cost:o.cents};
@@ -173,6 +180,7 @@ export async function dispatchPaidOrder(env,orderId){
    const products=await ciru(env,'/productos'),p=products.productos?.find(x=>x.id===m.provider_id);
    if(!p||!Number.isSafeInteger(p.min)||!Number.isSafeInteger(p.max)||!Number.isSafeInteger(p.precioCent)||p.precioCent<=0||typeof p.porUnidad!=='boolean'||m.quantity<p.min||m.quantity>p.max)return json({error:'Producto o cantidad no confirmados en el catálogo del proveedor.'},409);
    if(direct&&(p.porUnidad!==false||diamondAmount(p.nombre)!==m.diamond_amount))return json({error:'El paquete directo cambió. Revisión necesaria.'},409);
+   if(isBooyah(local)&&p.porUnidad!==false)return json({error:'El proveedor no confirma el precio fijo del pase.'},409);
    if(local.unit&&p.porUnidad!==true)return json({error:'CiruStore no confirma el precio unitario del producto.'},409);
    if(/^evo-max-[1-6]-7$/.test(local.sku||'')&&p.porUnidad!==false)return json({error:'CiruStore no confirma el precio fijo del maxeo completo.'},409);
    const cost=p.porUnidad?p.precioCent*m.quantity:p.precioCent;
