@@ -109,6 +109,16 @@ export async function onRequest({request,env,waitUntil}){
     await securitySchema(env.DB);
     if(request.method==='GET'){
       const query=new URL(request.url).searchParams;
+      if(query.get('view')==='automation_status'){
+        if(!owner)return json({error:'Acceso restringido'},403);
+        const db=env.DB;
+        const table=await db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='yape_heartbeat'").first();
+        const heartbeat=table?await db.prepare('SELECT received FROM yape_heartbeat WHERE id=1').first():null;
+        const last=await db.prepare('SELECT MAX(received) AS received FROM yape_inbox').first();
+        const queue=await db.prepare("SELECT COUNT(*) AS total FROM ciru_recovery r JOIN yape_orders o ON o.id=r.order_id WHERE o.status='paid' AND NOT EXISTS(SELECT 1 FROM ciru_dispatch d WHERE d.order_id=o.id)").first();
+        const uncertain=await db.prepare("SELECT COUNT(*) AS total FROM ciru_dispatch WHERE state IN ('sending','needs_review')").first();
+        return json({ok:true,serverAutomationVersion:'heartbeat-v2',yapeAutomatic:env.YAPE_CHECKOUT_ENABLED==='true'&&env.YAPE_AUTO_ENABLED!=='false'&&typeof env.YAPE_WEBHOOK_SECRET==='string'&&env.YAPE_WEBHOOK_SECRET.length>=32,supplierDispatch:env.CIRU_DISPATCH_ENABLED==='true'&&!!env.CIRU_API_KEY,lastHeartbeat:heartbeat?.received??null,heartbeatRecent:!!heartbeat&&Date.now()-heartbeat.received<180000,lastPaymentNotification:last?.received??null,queued:queue?.total??0,uncertain:uncertain?.total??0,now:Date.now()});
+      }
       if(query.get('view')==='webhook_diagnostics'){
         if(!admin)return json({error:'Acceso restringido'},403);
         const id=query.get('orderId')||'';if(!/^[a-f0-9-]{36}$/i.test(id))return json({error:'Pedido inválido'},400);
