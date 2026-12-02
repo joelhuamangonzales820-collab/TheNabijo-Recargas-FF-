@@ -1,6 +1,6 @@
 import {getProfile,ensureProfiles} from '../../_lib/customer-profile.js';
 import {catalog} from '../catalog.js';
-import {dispatchPaidOrder} from '../ciru.js';
+import {dispatchPaidOrder,syncDelivery} from '../ciru.js';
 
 const ORIGIN='https://thenabijo.pages.dev';
 const TTL=15*60*1000;
@@ -97,6 +97,16 @@ export async function onRequest({request,env}){
         const rows=await env.DB.prepare("SELECT id,cents,created,expires,CASE WHEN status='awaiting' AND expires<? THEN 'expired' ELSE status END AS status,CASE WHEN product_id=0 THEN 'credit' ELSE 'debit' END AS kind FROM yape_orders WHERE user_id=? AND (product_id=0 OR payment_id LIKE 'wallet:%') ORDER BY created DESC LIMIT 100").bind(Date.now(),u.sub).all();
         const adjustments=await env.DB.prepare("SELECT id,ABS(delta_cent) AS cents,created,'paid' AS status,CASE WHEN delta_cent>0 THEN 'adjust_credit' ELSE 'adjust_debit' END AS kind,reason FROM wallet_adjustments WHERE user_id=? ORDER BY created DESC LIMIT 100").bind(u.sub).all();
         return json({balanceCent:await balance(env.DB,u.sub),movements:[...rows.results,...adjustments.results].sort((a,b)=>b.created-a.created).slice(0,100)});
+      }
+      if(query.get('view')==='delivery_status'){
+        const id=query.get('orderId')||'';if(!/^[a-f0-9-]{36}$/i.test(id))return json({error:'Pedido inválido'},400);
+        const order=await env.DB.prepare("SELECT id,status FROM yape_orders WHERE id=? AND user_id=? AND product_id>0").bind(id,u.sub).first();
+        if(!order)return json({error:'Pedido no disponible'},404);
+        const table=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='ciru_dispatch'").first();
+        if(!table||order.status!=='paid')return json({status:order.status,providerState:null});
+        const state=await syncDelivery(env,id);
+        const current=await env.DB.prepare("SELECT status FROM yape_orders WHERE id=? AND user_id=?").bind(id,u.sub).first();
+        return json({status:current.status,providerState:state.state,remoteState:state.remoteState});
       }
       if(query.get('view')==='mine'){
         // Never accept a user ID from the browser. Scope all rows to the verified session.
