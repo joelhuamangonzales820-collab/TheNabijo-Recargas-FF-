@@ -3,7 +3,7 @@ const pay=document.querySelector('#pagar'),section=document.querySelector('#yape
 const player=document.querySelector('#jugador'),price=document.querySelector('#precio');
 if(!pay||!section||!dialog||!player||!price)return;
 const storage='thenabijo-yape-pending';
-let epoch=0,busy=false,complete=false;
+let epoch=0,busy=false,complete=false,countdown=null;
 function stored(){try{return JSON.parse(sessionStorage.getItem(storage)||'null')}catch{return null}}
 function remember(o){try{sessionStorage.setItem(storage,JSON.stringify(o))}catch{}}
 function forget(){try{sessionStorage.removeItem(storage)}catch{}}
@@ -26,10 +26,13 @@ style.textContent=`
 #yape-payment-dialog .yp-qr{display:block;width:min(100%,210px);height:auto;margin:10px auto;border:8px solid white;border-radius:12px;background:white}
 #yape-payment-dialog .yp-center{text-align:center}
 #yape-payment-dialog .yp-label{display:block;font-size:13px;font-weight:700;color:#e6ecf8;margin:6px 0}
-#yape-payment-dialog .yp-number-row{display:flex;align-items:center;gap:8px}
+#yape-payment-dialog .yp-number-row{display:flex;flex-direction:column;align-items:center;gap:8px}
 #yape-payment-dialog input{width:100%;min-width:0;margin:0;background:#071426;border:1px solid #486080;border-radius:10px;color:white;padding:11px;font-size:16px}
-#yape-payment-dialog .yp-number{flex:1;text-align:center;font-weight:800}
-#yape-payment-dialog .yp-copy{width:auto;flex:none;background:#75299a;color:#fff;font-size:12px;padding:12px}
+#yape-payment-dialog .yp-number{text-align:center;font-weight:800}
+#yape-payment-dialog .yp-copy{width:auto;min-height:32px;flex:none;background:#75299a;color:#fff;font-size:11px;padding:7px 15px;border-radius:9px}
+#yape-payment-dialog .yp-countdown{display:flex;align-items:center;justify-content:center;gap:10px;border:1px solid #5c5030;background:#ffd0440d;color:#ffd044;border-radius:12px;padding:10px;margin:10px 0;font-size:13px}
+#yape-payment-dialog .yp-countdown strong{font-size:23px;color:inherit;line-height:1;margin:0;font-variant-numeric:tabular-nums;letter-spacing:1px}
+#yape-payment-dialog .yp-countdown[data-urgent=true]{color:#ff9a91;border-color:#a84d51;background:#a84d5126}
 #yape-payment-dialog .yp-code{text-align:center;letter-spacing:10px;font-size:25px;font-weight:800;margin:7px 0 12px}
 #yape-payment-dialog .yp-code::placeholder{letter-spacing:6px;color:#8192ad}
 #yape-payment-dialog .yp-primary{background:#ffd044;color:#101827;border-radius:12px}
@@ -45,10 +48,16 @@ const top=node('div',undefined,'yp-top'),brand=node('div',undefined,'yp-brand'),
 title.id='yp-title';close.type='button';close.setAttribute('aria-label','Cerrar ventana de pago');brand.append(logo,title);top.append(brand,close);modal.append(top,section);document.body.append(modal);
 pay.textContent='REALIZAR PAGO';
 function setBusy(value){busy=value;close.disabled=value}
-function show(text){section.hidden=false;section.replaceChildren(node('p',text));if(!modal.open)modal.showModal()}
-function dismiss(){if(busy)return;modal.close();if(complete){if(dialog.open)dialog.close()}else if(dialog.open){pay.disabled=false}}
+function stopCountdown(){if(countdown!==null){clearInterval(countdown);countdown=null}}
+function show(text){stopCountdown();section.hidden=false;section.replaceChildren(node('p',text));if(!modal.open)modal.showModal()}
+function expire(o){show('El plazo de 15 minutos ha vencido. No realices otra transferencia. Si ya pagaste, contacta con soporte e indica el número de pedido. Si no pagaste, cierra esta ventana para iniciar un nuevo pedido.');section.append(node('p','Pedido: '+o.orderId,'yp-meta'));const link=node('a','Consultar Mis pedidos');link.href='/mis-pedidos.html';section.append(link)}
+function startCountdown(o,box,clock){
+  const tick=()=>{const left=Math.max(0,Math.ceil((o.expires-Date.now())/1000));clock.textContent=String(Math.floor(left/60)).padStart(2,'0')+':'+String(left%60).padStart(2,'0');box.dataset.urgent=String(left<=60);if(left===0&&!busy)expire(o)};
+  stopCountdown();countdown=setInterval(tick,250);tick();
+}
+function dismiss(){if(busy)return;stopCountdown();modal.close();if(complete){if(dialog.open)dialog.close()}else if(dialog.open){pay.disabled=false}}
 close.onclick=dismiss;modal.addEventListener('cancel',e=>{e.preventDefault();dismiss()});
-function reset(){epoch++;complete=false;setBusy(false);pay.disabled=true;if(modal.open)modal.close();section.hidden=true;section.replaceChildren()}
+function reset(){stopCountdown();epoch++;complete=false;setBusy(false);pay.disabled=true;if(modal.open)modal.close();section.hidden=true;section.replaceChildren()}
 window.resetYapeCheckout=reset;
 async function call(data){
   const r=await fetch('/api/yape/orders',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
@@ -60,7 +69,9 @@ function walletOption(o){
   button.type='button';msg.setAttribute('role','status');section.append(button,msg);
   button.onclick=async()=>{
     if(busy||button.disabled)return;
+    if(Date.now()>=o.expires){expire(o);return}
     if(!confirm('¿Usar S/ '+(o.cents/100).toFixed(2)+' de tu billetera para esta compra? No lo hagas si ya pagaste por Yape.'))return;
+    if(Date.now()>=o.expires){expire(o);return}
     button.disabled=true;setBusy(true);const my=epoch;
     try{
       const j=await call({action:'wallet_buy',orderId:o.orderId,expectedCents:o.cents});
@@ -74,10 +85,11 @@ function render(o){
   const summary=node('div',undefined,'yp-summary');
   summary.append(node('p',o.product||document.querySelector('#producto')?.textContent||'Tu pedido'),node('p','Total a pagar'),node('strong','S/ '+(o.cents/100).toFixed(2)));
   section.append(summary);
+  const timer=node('div',undefined,'yp-countdown'),clock=node('strong','15:00');timer.append(node('span','Tiempo para pagar'),clock);section.append(timer);
   const card=node('div',undefined,'yp-card'),qr=node('img',undefined,'yp-qr');
   qr.src='/assets/yape-qr.png';qr.alt='Código QR de Yape del destinatario';qr.width=245;qr.height=233;
   card.append(node('p','Escanea desde tu aplicación Yape','yp-center'),qr,node('p','Destinatario: '+o.receiver.name,'yp-center'));
-  const row=node('div',undefined,'yp-number-row'),number=node('input',undefined,'yp-number'),copy=node('button','COPIAR','yp-copy'),feedback=node('p','','yp-feedback');
+  const row=node('div',undefined,'yp-number-row'),number=node('input',undefined,'yp-number'),copy=node('button','COPIAR NÚMERO','yp-copy'),feedback=node('p','','yp-feedback');
   number.value=o.receiver.number;number.readOnly=true;number.setAttribute('aria-label','Número de Yape');copy.type='button';feedback.setAttribute('role','status');
   copy.onclick=async()=>{try{await navigator.clipboard.writeText(o.receiver.number);feedback.textContent='¡Número copiado!';copy.textContent='COPIADO ✓'}catch{number.focus();number.select();feedback.textContent='Selecciona y copia el número manualmente.'}};
   row.append(number,copy);card.append(node('span','Número de Yape','yp-label'),row,feedback,node('p','Comprueba el nombre del destinatario antes de transferir.'));
@@ -89,11 +101,12 @@ function render(o){
   section.append(node('p','La confirmación requiere revisión del administrador.'),node('p','Vence: '+new Date(o.expires).toLocaleString('es-PE'),'yp-meta'),node('p','Pedido: '+o.orderId,'yp-meta'));
   walletOption(o);
   form.onsubmit=async e=>{
-    e.preventDefault();if(busy||submit.disabled)return;submit.disabled=true;setBusy(true);const my=epoch;
+    e.preventDefault();if(busy||submit.disabled)return;if(Date.now()>=o.expires){expire(o);return}submit.disabled=true;setBusy(true);const my=epoch;
     try{const result=await call({action:'submit',orderId:o.orderId,code:input.value.trim()});forget();if(my!==epoch)return;finish(result.message,o)}
     catch(e){if(my===epoch){status.textContent=e.message;submit.disabled=false}}
     finally{if(my===epoch)setBusy(false)}
   };
+  startCountdown(o,timer,clock);
 }
 pay.onclick=async()=>{
   if(busy||pay.disabled)return;
