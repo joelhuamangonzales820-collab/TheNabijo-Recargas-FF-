@@ -24,6 +24,12 @@ async function ciru(env,path,body,timeout=25000){
 }
 // Read-only provider limits; never expose supplier prices or credentials in the public catalog.
 let evoLimitsCache=null;
+const DEFAULT_MARGIN=10;
+const marginGroup=p=>p.category==='diamonds'?'diamonds':p.sku==='evo-token'?'tokens':p.sku==='evo-crate'?'crates':/^evo-max-/.test(p.sku||'')?'maxeo':'passes';
+const groups=['diamonds','tokens','crates','maxeo','passes'];
+async function priceSettings(db){await db.prepare('CREATE TABLE IF NOT EXISTS ciru_price_settings (category TEXT PRIMARY KEY, margin INTEGER NOT NULL)').run();const rows=(await db.prepare('SELECT category,margin FROM ciru_price_settings').all()).results;return Object.fromEntries(groups.map(g=>[g,rows.find(r=>r.category===g)?.margin??DEFAULT_MARGIN]));}
+export function profitable(cost,sale,margin){return Number.isSafeInteger(cost)&&cost>0&&Number.isSafeInteger(sale)&&sale>0&&cost<sale&&cost<=Math.floor(sale*(100-margin)/100);}
+
 // Accept only unambiguous fixed direct diamond packages, never gift products or region-specific labels.
 export function diamondAmount(name){
  const text=String(name||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase().replace(/\s+/g,' ');
@@ -40,8 +46,9 @@ export function diamondProduct(local,products){
 export async function diamondAvailability(env,items){
  const result=new Map();
  if(!enabled(env)||env.YAPE_CHECKOUT_ENABLED!=='true')return result;
- try{const [products,account]=await Promise.all([evoProviderLimits(env),ciru(env,'/saldo',undefined,5000)]);
- for(const local of items){const p=diamondProduct(local,products);if(p&&p.precioCent<=local.cents&&Number.isSafeInteger(account.saldoCent)&&account.saldoCent>=p.precioCent&&account.plan?.activo===true)result.set(local.id,p);}
+ try{const [products,account]=await Promise.all([evoProviderLimits(env,true),ciru(env,'/saldo',undefined,5000)]);
+ const margins=await priceSettings(env.DB);
+ for(const local of items){const p=diamondProduct(local,products);if(p&&profitable(p.precioCent,local.cents,margins.diamonds)&&Number.isSafeInteger(account.saldoCent)&&account.saldoCent>=p.precioCent&&account.plan?.activo===true)result.set(local.id,p);}
  }catch{}return result;
 }
 export async function diamondCheckout(env,local,total){
@@ -50,9 +57,9 @@ export async function diamondCheckout(env,local,total){
 }
 export function directDiamondPayload(productId,playerId,referencia){return {productId,cantidad:1,playerId,referencia};}
 
-export async function evoProviderLimits(env){
+export async function evoProviderLimits(env,fresh=false){
  if(!env.CIRU_API_KEY)throw Error('Proveedor no configurado');
- if(evoLimitsCache&&evoLimitsCache.expires>Date.now())return evoLimitsCache.products;
+ if(!fresh&&evoLimitsCache&&evoLimitsCache.expires>Date.now())return evoLimitsCache.products;
  const data=await ciru(env,'/productos',undefined,5000);
  if(!Array.isArray(data.productos))throw Error('Catálogo del proveedor inválido');
  const products=new Map();
@@ -71,11 +78,11 @@ export async function checkEvoCheckout(env,local,quantity,total){
  const selection=evoSelection(local,quantity);if(!selection)return null;
  try{
   if(!enabled(env))return 'Envíos temporalmente no disponibles.';
-  const p=(await evoProviderLimits(env)).get(selection.id);
+  const p=(await evoProviderLimits(env,true)).get(selection.id);
   if(!p||p.porUnidad!==selection.unit)return 'Producto temporalmente no disponible.';
   if(!Number.isSafeInteger(selection.quantity)||selection.quantity<p.min||selection.quantity>p.max)return local.unit?'Selecciona entre '+p.min+' y '+p.max+' unidades.':'Este paquete no está disponible temporalmente.';
   const cost=p.porUnidad?p.precioCent*selection.quantity:p.precioCent;
-  if(!Number.isSafeInteger(cost)||cost<=0||cost>total||(Object.hasOwn(MAXEO_COST,selection.id)&&cost>MAXEO_COST[selection.id]))return 'Producto temporalmente no disponible. Contacta a soporte.';
+  if(!profitable(cost,total,(await priceSettings(env.DB))[marginGroup(local)])||(Object.hasOwn(MAXEO_COST,selection.id)&&cost>MAXEO_COST[selection.id]))return 'Producto temporalmente no disponible. Contacta a soporte.';
   const account=await ciru(env,'/saldo',undefined,5000);
   if(!Number.isSafeInteger(account.saldoCent)||account.saldoCent<cost||account.plan?.activo!==true)return 'Producto temporalmente no disponible. No realices pagos todavía.';
   return null;
@@ -116,6 +123,14 @@ export async function onRequest({request,env}){
     }
     return json({sinCompras:true,yapeHabilitado:env.YAPE_CHECKOUT_ENABLED==='true',verificacionAutomaticaConfigurada:autoYape,enviosHabilitados:enabled(env),planActivo:planActive,saldoCent:balanceCent,productos:checks,listo:autoYape&&checks.every(p=>p.listo),nota:'Verificación de configuración y disponibilidad actual. No realiza pagos ni envíos. No confirma recepción de notificaciones reales.'});
    }
+   if(view==='price-control'){
+    const margins=await priceSettings(env.DB),products=await evoProviderLimits(env,true);
+    await env.DB.prepare('CREATE TABLE IF NOT EXISTS ciru_price_seen (product_id TEXT PRIMARY KEY, cents INTEGER NOT NULL, previous INTEGER, changed INTEGER)').run();
+    for(const p of products.values())await env.DB.prepare('INSERT INTO ciru_price_seen(product_id,cents) VALUES(?,?) ON CONFLICT(product_id) DO UPDATE SET previous=ciru_price_seen.cents,cents=excluded.cents,changed=? WHERE ciru_price_seen.cents<>excluded.cents').bind(p.id,p.precioCent,Date.now()).run();
+    const seen=(await env.DB.prepare('SELECT * FROM ciru_price_seen').all()).results;
+    const rows=eligible.filter(x=>x.category==='diamonds'||evoSelection(x,1)).map(x=>{const sel=evoSelection(x,1),p=sel?products.get(sel.id):diamondProduct(x,products),g=marginGroup(x),cost=p?.precioCent??null,valid=!!p&&p.porUnidad===!!x.unit&&(x.unit||p.min<=1&&p.max>=1),history=seen.find(z=>z.product_id===p?.id);return {id:x.id,name:x.name,group:g,unit:!!x.unit,sale:x.cents,cost,previous:history?.previous??null,changed:history?.changed??null,margin:margins[g],minimum:cost===null?null:Math.max(cost+1,Math.ceil(cost*100/(100-margins[g]))),allowed:valid&&profitable(cost,x.cents,margins[g])&&(!sel||!Object.hasOwn(MAXEO_COST,sel.id)||cost<=MAXEO_COST[sel.id])};});
+    return json({ok:true,margins,rows,checked:Date.now()});
+   }
    if(view==='products')return json(await ciru(env,'/productos'));
    if(view==='balance')return json(await ciru(env,'/saldo'));
    if(view==='movements')return json(await ciru(env,'/movimientos'));
@@ -132,6 +147,10 @@ export async function onRequest({request,env}){
   if(request.method!=='POST'||request.headers.get('Origin')!==ORIGIN)return json({error:'Solicitud no autorizada'},403);
   const raw=await request.text();if(raw.length>4000)return json({error:'Solicitud demasiado larga'},400);
   const b=JSON.parse(raw);
+  if(b.action==='price-settings'){
+   if(!b.margins||groups.some(g=>!Number.isInteger(b.margins[g])||b.margins[g]<0||b.margins[g]>40))return json({error:'Margen inválido (0–40%)'},400);
+   await priceSettings(env.DB);await env.DB.batch(groups.map(g=>env.DB.prepare('INSERT INTO ciru_price_settings VALUES(?,?) ON CONFLICT(category) DO UPDATE SET margin=excluded.margin').bind(g,b.margins[g])));return json({ok:true});
+  }
   if(b.action==='map'){
    const p=eligible.find(x=>x.id===b.productId);
    if(!p||p.category==='diamonds'||isBooyah(p)||p.unit||/^evo-max-[1-6]-7$/.test(p.sku||'')||typeof b.providerId!=='string'||!GIFT_PRODUCTS.has(b.providerId)||!Number.isSafeInteger(b.quantity)||b.quantity<1||b.quantity>10000||!Number.isSafeInteger(b.maxCost)||b.maxCost<1||b.maxCost>p.cents)return json({error:'Mapeo o límite de costo inválido'},400);
@@ -184,7 +203,7 @@ export async function dispatchPaidOrder(env,orderId){
    if(local.unit&&p.porUnidad!==true)return json({error:'CiruStore no confirma el precio unitario del producto.'},409);
    if(/^evo-max-[1-6]-7$/.test(local.sku||'')&&p.porUnidad!==false)return json({error:'CiruStore no confirma el precio fijo del maxeo completo.'},409);
    const cost=p.porUnidad?p.precioCent*m.quantity:p.precioCent;
-   if(!Number.isSafeInteger(cost)||cost<=0||cost>m.max_cost||cost>o.cents)return json({error:'El costo actual supera el límite autorizado.'},409);
+   if(!Number.isSafeInteger(cost)||cost<=0||cost>m.max_cost||cost>=o.cents)return json({error:'El costo actual supera el límite autorizado.'},409);
    const account=await ciru(env,'/saldo');
    if(!Number.isSafeInteger(account.saldoCent)||account.saldoCent<cost||account.plan?.activo!==true)return json({error:'Saldo insuficiente o plan de CiruStore no activo.'},409);
    const reference='thenabijo-'+o.id;
