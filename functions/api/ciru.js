@@ -161,7 +161,8 @@ export async function onRequest({request,env}){
    }
    const mappings=(await env.DB.prepare('SELECT * FROM ciru_mapping').all()).results;
    const exists=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='yape_orders'").first();
-   const paid=exists?(await env.DB.prepare("SELECT o.id,o.product_id,o.product_name,o.player_id,o.cents,d.state,d.remote_id,d.reference FROM yape_orders o LEFT JOIN ciru_dispatch d ON d.order_id=o.id WHERE o.status='paid' AND o.product_id>0 ORDER BY o.created DESC LIMIT 100").all()).results:[];
+   await recoverySchema(env.DB);
+   const paid=exists?(await env.DB.prepare("SELECT o.id,o.product_id,o.product_name,o.player_id,o.cents,d.state,d.remote_id,d.reference,r.error AS dispatch_error,r.attempted AS last_attempt FROM yape_orders o LEFT JOIN ciru_dispatch d ON d.order_id=o.id LEFT JOIN ciru_recovery r ON r.order_id=o.id WHERE o.status='paid' AND o.product_id>0 ORDER BY o.created DESC LIMIT 100").all()).results:[];
    return json({message:MESSAGE,live:enabled(env),messageConfigured:messageConfigured(),eligible:eligible.map(({id,name,cents,category,unit,min_qty,max_qty,sku})=>({id,name,cents,category,unit,min_qty,max_qty,sku,bundleQty:/^evo-max-[1-6]-7$/.test(sku||'')?min_qty:null})),mappings,paid});
   }
   if(request.method!=='POST'||request.headers.get('Origin')!==ORIGIN)return json({error:'Solicitud no autorizada'},403);
@@ -177,6 +178,7 @@ export async function onRequest({request,env}){
    await env.DB.prepare("INSERT INTO ciru_mapping VALUES(?,?,?,?) ON CONFLICT(product_id) DO UPDATE SET provider_id=excluded.provider_id,quantity=excluded.quantity,max_cost=excluded.max_cost").bind(p.id,b.providerId,b.quantity,b.maxCost).run();
    return json({ok:true});
   }
+  if(b.action==='recover-pending'){await recoverPendingOrders(env);return json({ok:true});}
   if(b.action==='dispatch'){
    if(!enabled(env))return json({error:'Envíos deshabilitados por configuración o mensaje personalizado inválido.'},409);
    if(b.confirmed!==true||typeof b.orderId!=='string'||!/^[a-f0-9-]{36}$/i.test(b.orderId))return json({error:'Confirma el envío del pedido pagado.'},400);
@@ -187,7 +189,39 @@ export async function onRequest({request,env}){
 }
 
 // Internal server-only dispatch; callers must authorize the action before calling.
+async function recoverySchema(db){
+ await db.prepare("CREATE TABLE IF NOT EXISTS ciru_recovery (order_id TEXT PRIMARY KEY, attempted INTEGER NOT NULL, error TEXT NOT NULL)").run();
+}
 export async function dispatchPaidOrder(env,orderId){
+ const response=await dispatchPaidOrderCore(env,orderId);
+ if(env.DB&&typeof orderId==='string'&&/^[a-f0-9-]{36}$/i.test(orderId)){
+  try{await recoverySchema(env.DB);if(response.ok){await env.DB.prepare('DELETE FROM ciru_recovery WHERE order_id=?').bind(orderId).run();}else{
+   const data=await response.clone().json();
+   await env.DB.prepare("INSERT INTO ciru_recovery(order_id,attempted,error) SELECT id,?,? FROM yape_orders WHERE id=? AND status='paid' AND product_id>0 ON CONFLICT(order_id) DO UPDATE SET attempted=excluded.attempted,error=excluded.error").bind(Date.now(),String(data.error||'Envío pendiente').slice(0,300),orderId).run();
+  }}catch(e){console.error('Ciru recovery audit failed',e?.name)}
+ }
+ return response;
+}
+// Only retry orders created with the new recovery audit, never historical/manual orders without evidence.
+export async function recoverPaidOrder(env,orderId){
+ if(!enabled(env)||!env.DB)return false;
+ await recoverySchema(env.DB);
+ const table=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='ciru_dispatch'").first();
+ if(!table)return false;
+ const now=Date.now();
+ const claim=await env.DB.prepare("UPDATE ciru_recovery SET attempted=? WHERE order_id=? AND attempted<=? AND EXISTS(SELECT 1 FROM yape_orders o WHERE o.id=ciru_recovery.order_id AND o.status='paid' AND o.payment_id IS NOT NULL) AND NOT EXISTS(SELECT 1 FROM ciru_dispatch d WHERE d.order_id=ciru_recovery.order_id)").bind(now,orderId,now-60000).run();
+ if(claim.meta.changes!==1)return false;
+ await dispatchPaidOrder(env,orderId);return true;
+}
+export async function recoverPendingOrders(env){
+ if(!enabled(env)||!env.DB)return;
+ await recoverySchema(env.DB);
+ const exists=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='ciru_dispatch'").first();
+ if(!exists)return;
+ const rows=(await env.DB.prepare("SELECT r.order_id FROM ciru_recovery r JOIN yape_orders o ON o.id=r.order_id LEFT JOIN ciru_dispatch d ON d.order_id=o.id WHERE o.status='paid' AND d.order_id IS NULL AND r.attempted<=? ORDER BY r.attempted LIMIT 2").bind(Date.now()-60000).all()).results;
+ for(const row of rows)await recoverPaidOrder(env,row.order_id);
+}
+async function dispatchPaidOrderCore(env,orderId){
  if(!env.DB||!env.CIRU_API_KEY||!enabled(env))return json({error:'Envíos CiruStore deshabilitados o sin configurar.'},409);
  if(typeof orderId!=='string'||!/^[a-f0-9-]{36}$/i.test(orderId))return json({error:'Pedido inválido'},400);
  try{
