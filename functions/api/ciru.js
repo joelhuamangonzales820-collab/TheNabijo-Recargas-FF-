@@ -24,13 +24,39 @@ async function ciru(env,path,body,timeout=25000){
 }
 // Read-only provider limits; never expose supplier prices or credentials in the public catalog.
 let evoLimitsCache=null;
+// Accept only unambiguous fixed direct diamond packages, never gift products or region-specific labels.
+export function diamondAmount(name){
+ const text=String(name||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase().replace(/\s+/g,' ');
+ const m=/^(?:diamantes?\s*[:\-]?\s*([0-9][0-9., ]*(?:\s*\+\s*[0-9][0-9., ]*)?)|([0-9][0-9., ]*(?:\s*\+\s*[0-9][0-9., ]*)?)\s*diamantes?)$/.exec(text);
+ if(!m)return null;
+ const nums=(m[1]||m[2]).split('+').map(v=>v.trim()).map(v=>/^(?:\d+|\d{1,3}(?:[., ]\d{3})+)$/.test(v)?Number(v.replace(/[., ]/g,'')):NaN);
+ const n=nums.reduce((a,b)=>a+b,0);return Number.isSafeInteger(n)&&n>0?n:null;
+}
+export function diamondProduct(local,products){
+ const amount=diamondAmount(local.name);if(local.category!=='diamonds'||local.unit||!amount)return null;
+ const matches=[...products.values()].filter(p=>!GIFT_PRODUCTS.has(p.id)&&p.porUnidad===false&&p.min<=1&&p.max>=1&&diamondAmount(p.nombre)===amount);
+ return matches.length===1?matches[0]:null;
+}
+export async function diamondAvailability(env,items){
+ const result=new Map();
+ if(!enabled(env)||env.YAPE_CHECKOUT_ENABLED!=='true')return result;
+ try{const [products,account]=await Promise.all([evoProviderLimits(env),ciru(env,'/saldo',undefined,5000)]);
+ for(const local of items){const p=diamondProduct(local,products);if(p&&p.precioCent<=local.cents&&Number.isSafeInteger(account.saldoCent)&&account.saldoCent>=p.precioCent&&account.plan?.activo===true)result.set(local.id,p);}
+ }catch{}return result;
+}
+export async function diamondCheckout(env,local,total){
+ const p=(await diamondAvailability(env,[{...local,cents:total}])).get(local.id);
+ return p?{providerId:p.id,amount:diamondAmount(local.name),maxCost:total}:null;
+}
+export function directDiamondPayload(productId,playerId,referencia){return {productId,cantidad:1,playerId,referencia};}
+
 export async function evoProviderLimits(env){
  if(!env.CIRU_API_KEY)throw Error('Proveedor no configurado');
  if(evoLimitsCache&&evoLimitsCache.expires>Date.now())return evoLimitsCache.products;
  const data=await ciru(env,'/productos',undefined,5000);
  if(!Array.isArray(data.productos))throw Error('Catálogo del proveedor inválido');
  const products=new Map();
- for(const p of data.productos){if((['crate','token'].includes(p.id)||Object.hasOwn(MAXEO_COST,p.id))&&Number.isSafeInteger(p.min)&&p.min>0&&Number.isSafeInteger(p.max)&&p.max>=p.min&&typeof p.porUnidad==='boolean'&&Number.isSafeInteger(p.precioCent)&&p.precioCent>0)products.set(p.id,p);}
+ for(const p of data.productos){if(typeof p.id==='string'&&p.id.length>0&&p.id.length<=200&&Number.isSafeInteger(p.min)&&p.min>0&&Number.isSafeInteger(p.max)&&p.max>=p.min&&typeof p.porUnidad==='boolean'&&Number.isSafeInteger(p.precioCent)&&p.precioCent>0)products.set(p.id,p);}
  evoLimitsCache={products,expires:Date.now()+30000};return products;
 }
 export function evoSelection(local,quantity){
@@ -61,7 +87,7 @@ export async function onRequest({request,env}){
    env.DB.prepare("CREATE TABLE IF NOT EXISTS ciru_mapping (product_id INTEGER PRIMARY KEY, provider_id TEXT NOT NULL, quantity INTEGER NOT NULL CHECK(quantity>0), max_cost INTEGER NOT NULL CHECK(max_cost>0))"),
    env.DB.prepare("CREATE TABLE IF NOT EXISTS ciru_dispatch (order_id TEXT PRIMARY KEY, reference TEXT NOT NULL UNIQUE, provider_id TEXT NOT NULL, quantity INTEGER NOT NULL, state TEXT NOT NULL, remote_id TEXT, remote_state TEXT, updated INTEGER NOT NULL)")
   ]);
-  const eligible=(await catalog(env.DB)).filter(p=>p.active===1&&['passes','evo'].includes(p.category));
+  const eligible=(await catalog(env.DB)).filter(p=>p.active===1&&['passes','evo','diamonds'].includes(p.category));
   const q=new URL(request.url).searchParams;
   if(request.method==='GET'){
    const view=q.get('view')||'setup';
@@ -78,6 +104,10 @@ export async function onRequest({request,env}){
       const ready=!!local&&!!p&&p.porUnidad===sel.unit&&Number.isSafeInteger(qty)&&qty>=p.min&&qty<=p.max&&Number.isSafeInteger(costCent)&&costCent>0&&Number.isSafeInteger(saleCent)&&costCent<=saleCent&&(!Object.hasOwn(MAXEO_COST,sel.id)||costCent<=MAXEO_COST[sel.id])&&Number.isSafeInteger(balanceCent)&&balanceCent>=costCent&&planActive&&enabled(env);
       return {sku,producto:local?.name||sku,providerId:sel.id,min,max,costoMinimoCent:costCent,ventaMinimaCent:saleCent,listo:ready};
     });
+    for(const local of eligible.filter(x=>x.category==='diamonds')){
+      const p=diamondProduct(local,products),cost=p?.precioCent??null;
+      checks.push({sku:local.sku||null,producto:local.name,providerId:p?.id??null,min:1,max:1,costoMinimoCent:cost,ventaMinimaCent:local.cents,listo:!!p&&cost<=local.cents&&Number.isSafeInteger(balanceCent)&&balanceCent>=cost&&planActive&&enabled(env),motivo:!p?'Sin coincidencia exacta y única en catálogo':null});
+    }
     return json({sinCompras:true,yapeHabilitado:env.YAPE_CHECKOUT_ENABLED==='true',verificacionAutomaticaConfigurada:autoYape,enviosHabilitados:enabled(env),planActivo:planActive,saldoCent:balanceCent,productos:checks,listo:autoYape&&checks.every(p=>p.listo),nota:'Verificación de configuración y disponibilidad actual. No realiza pagos ni envíos. No confirma recepción de notificaciones reales.'});
    }
    if(view==='products')return json(await ciru(env,'/productos'));
@@ -98,7 +128,7 @@ export async function onRequest({request,env}){
   const b=JSON.parse(raw);
   if(b.action==='map'){
    const p=eligible.find(x=>x.id===b.productId);
-   if(!p||p.unit||/^evo-max-[1-6]-7$/.test(p.sku||'')||typeof b.providerId!=='string'||!GIFT_PRODUCTS.has(b.providerId)||!Number.isSafeInteger(b.quantity)||b.quantity<1||b.quantity>10000||!Number.isSafeInteger(b.maxCost)||b.maxCost<1||b.maxCost>p.cents)return json({error:'Mapeo o límite de costo inválido'},400);
+   if(!p||p.category==='diamonds'||p.unit||/^evo-max-[1-6]-7$/.test(p.sku||'')||typeof b.providerId!=='string'||!GIFT_PRODUCTS.has(b.providerId)||!Number.isSafeInteger(b.quantity)||b.quantity<1||b.quantity>10000||!Number.isSafeInteger(b.maxCost)||b.maxCost<1||b.maxCost>p.cents)return json({error:'Mapeo o límite de costo inválido'},400);
    await env.DB.prepare("INSERT INTO ciru_mapping VALUES(?,?,?,?) ON CONFLICT(product_id) DO UPDATE SET provider_id=excluded.provider_id,quantity=excluded.quantity,max_cost=excluded.max_cost").bind(p.id,b.providerId,b.quantity,b.maxCost).run();
    return json({ok:true});
   }
@@ -120,23 +150,29 @@ export async function dispatchPaidOrder(env,orderId){
    env.DB.prepare("CREATE TABLE IF NOT EXISTS ciru_mapping (product_id INTEGER PRIMARY KEY, provider_id TEXT NOT NULL, quantity INTEGER NOT NULL CHECK(quantity>0), max_cost INTEGER NOT NULL CHECK(max_cost>0))"),
    env.DB.prepare("CREATE TABLE IF NOT EXISTS ciru_dispatch (order_id TEXT PRIMARY KEY, reference TEXT NOT NULL UNIQUE, provider_id TEXT NOT NULL, quantity INTEGER NOT NULL, state TEXT NOT NULL, remote_id TEXT, remote_state TEXT, updated INTEGER NOT NULL)")
   ]);
-  const eligible=(await catalog(env.DB)).filter(p=>p.active===1&&['passes','evo'].includes(p.category));
+  const eligible=(await catalog(env.DB)).filter(p=>p.active===1&&['passes','evo','diamonds'].includes(p.category));
    const o=await env.DB.prepare("SELECT id,product_id,player_id,cents FROM yape_orders WHERE id=? AND status='paid' AND product_id>0 AND payment_id IS NOT NULL").bind(orderId).first();
    if(!o||!/^\d{5,20}$/.test(o.player_id)||!eligible.some(x=>x.id===o.product_id))return json({error:'Pedido pagado no disponible para CiruStore.'},409);
    const local=eligible.find(x=>x.id===o.product_id);
-   let m;
-   if(local.unit){
+   let m;const direct=local.category==='diamonds';
+   if(direct){
+    const table=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='ciru_diamond_orders'").first();
+    const snap=table?await env.DB.prepare('SELECT provider_id,diamond_amount,max_cost FROM ciru_diamond_orders WHERE order_id=?').bind(o.id).first():null;
+    if(!snap)return json({error:'Pedido antiguo o sin vínculo directo confirmado. Revisión del propietario necesaria.'},409);
+    m={provider_id:snap.provider_id,quantity:1,max_cost:snap.max_cost,diamond_amount:snap.diamond_amount};
+   }else if(local.unit){
     const units=await env.DB.prepare("SELECT quantity FROM yape_order_quantities WHERE order_id=?").bind(o.id).first();
     if(!units||!Number.isSafeInteger(units.quantity)||units.quantity<1)return json({error:'Cantidad de unidades no confirmada.'},409);
     m={provider_id:local.sku==='evo-crate'?'crate':'token',quantity:units.quantity,max_cost:o.cents};
    }else if(/^evo-max-[1-6]-7$/.test(local.sku||'')){const selected=evoSelection(local,1);if(!Number.isSafeInteger(local.min_qty)||local.min_qty!==local.max_qty||local.min_qty<50||local.min_qty>1450||!Object.hasOwn(MAXEO_COST,selected.id))return json({error:'Configuración del paquete de maxeo inválida.'},409);m={provider_id:selected.id,quantity:1,max_cost:Math.min(MAXEO_COST[selected.id],o.cents)};}
    else m=await env.DB.prepare('SELECT * FROM ciru_mapping WHERE product_id=?').bind(o.product_id).first();
-   if(!m||!GIFT_PRODUCTS.has(m.provider_id))return json({error:'Vincula primero un producto de regalo compatible de CiruStore.'},409);
+   if(!m||(!direct&&!GIFT_PRODUCTS.has(m.provider_id))||(direct&&GIFT_PRODUCTS.has(m.provider_id)))return json({error:'Vincula primero un producto de regalo compatible de CiruStore.'},409);
    const previous=await env.DB.prepare('SELECT state,reference,remote_id FROM ciru_dispatch WHERE order_id=?').bind(o.id).first();
    if(previous)return json({error:'Este pedido ya tiene un intento de envío. Consulta su estado; no lo repitas.',dispatch:previous},409);
    // Verify product, permitted quantity, and current estimated cost before any paid request.
    const products=await ciru(env,'/productos'),p=products.productos?.find(x=>x.id===m.provider_id);
    if(!p||!Number.isSafeInteger(p.min)||!Number.isSafeInteger(p.max)||!Number.isSafeInteger(p.precioCent)||p.precioCent<=0||typeof p.porUnidad!=='boolean'||m.quantity<p.min||m.quantity>p.max)return json({error:'Producto o cantidad no confirmados en el catálogo del proveedor.'},409);
+   if(direct&&(p.porUnidad!==false||diamondAmount(p.nombre)!==m.diamond_amount))return json({error:'El paquete directo cambió. Revisión necesaria.'},409);
    if(local.unit&&p.porUnidad!==true)return json({error:'CiruStore no confirma el precio unitario del producto.'},409);
    if(/^evo-max-[1-6]-7$/.test(local.sku||'')&&p.porUnidad!==false)return json({error:'CiruStore no confirma el precio fijo del maxeo completo.'},409);
    const cost=p.porUnidad?p.precioCent*m.quantity:p.precioCent;
@@ -148,7 +184,7 @@ export async function dispatchPaidOrder(env,orderId){
    const claim=await env.DB.prepare("INSERT OR IGNORE INTO ciru_dispatch(order_id,reference,provider_id,quantity,state,updated) SELECT id,?,?,?,'sending',? FROM yape_orders WHERE id=? AND status='paid'").bind(reference,m.provider_id,m.quantity,Date.now(),o.id).run();
    if(claim.meta.changes!==1)return json({error:'El pedido cambió o ya fue reclamado para envío.'},409);
    try{
-    const payload=giftPayload(m.provider_id,m.quantity,o.player_id,reference);
+    const payload=direct?directDiamondPayload(m.provider_id,o.player_id,reference):giftPayload(m.provider_id,m.quantity,o.player_id,reference);
     const response=await ciru(env,'/pedidos',payload);
     if(typeof response.id!=='string'||!response.id||response.id.length>200||typeof response.estado!=='string')throw Error('Respuesta de creación incompleta');
     const state=Number.isSafeInteger(response.totalCent)&&response.totalCent===cost?'submitted':'needs_review';
