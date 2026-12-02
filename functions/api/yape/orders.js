@@ -8,10 +8,14 @@ const ORIGIN='https://thenabijo.pages.dev';
 const TTL=15*60*1000;
 // Security decisions and counters are committed atomically in D1.
 const HOUR=3600000;
+const NETWORK_WINDOW=10*60*1000;
+const NETWORK_LIMITS={checkout:30,verify:60};
 const unlockedSQL="NOT EXISTS(SELECT 1 FROM yape_security_lock l WHERE l.user_id=? AND l.blocked_until>?)";
 async function securitySchema(db){
  await db.batch([
   db.prepare("CREATE TABLE IF NOT EXISTS yape_security_lock (user_id TEXT PRIMARY KEY, failures INTEGER NOT NULL, window_start INTEGER NOT NULL, blocked_until INTEGER NOT NULL DEFAULT 0)"),
+  db.prepare("CREATE TABLE IF NOT EXISTS yape_network_limits (network_key TEXT NOT NULL, scope TEXT NOT NULL, window_start INTEGER NOT NULL, hits INTEGER NOT NULL, PRIMARY KEY(network_key,scope))"),
+  db.prepare("CREATE INDEX IF NOT EXISTS yape_network_limits_expiry ON yape_network_limits(window_start)"),
   db.prepare("CREATE TABLE IF NOT EXISTS yape_security_decision (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, outcome TEXT NOT NULL)"),
   db.prepare("CREATE TABLE IF NOT EXISTS yape_order_code_failures (order_id TEXT PRIMARY KEY, failures INTEGER NOT NULL CHECK(failures>0))"),
   db.prepare("CREATE INDEX IF NOT EXISTS yape_orders_code_recent ON yape_orders(code,submitted)"),
@@ -19,6 +23,24 @@ async function securitySchema(db){
  ]);
 }
 async function securityLock(db,uid){return (await db.prepare("SELECT blocked_until FROM yape_security_lock WHERE user_id=? AND blocked_until>?").bind(uid,Date.now()).first())?.blocked_until||0;}
+// Cloudflare supplies the connecting IP. Never trust a customer-supplied forwarded address.
+async function networkLimit(request,env,scope,now){
+ const address=request.headers.get('CF-Connecting-IP');
+ if(!address||address.length>80)return {limited:false,unavailable:true};
+ const enc=new TextEncoder(),key=await crypto.subtle.importKey('raw',enc.encode(env.SESSION_SECRET),{name:'HMAC',hash:'SHA-256'},false,['sign']);
+ // Normalize case; use a keyed digest, not the raw network address in D1.
+ const hash=Array.from(new Uint8Array(await crypto.subtle.sign('HMAC',key,enc.encode('yape-network-v1:'+address.trim().toLowerCase()))),b=>b.toString(16).padStart(2,'0')).join('');
+ const windowStart=Math.floor(now/NETWORK_WINDOW)*NETWORK_WINDOW;
+ const limit=NETWORK_LIMITS[scope];
+ const rows=await env.DB.batch([
+  env.DB.prepare("INSERT INTO yape_network_limits(network_key,scope,window_start,hits) VALUES(?,?,?,1) ON CONFLICT(network_key,scope) DO UPDATE SET hits=CASE WHEN yape_network_limits.window_start<excluded.window_start THEN 1 ELSE MIN(yape_network_limits.hits+1,?) END,window_start=MAX(yape_network_limits.window_start,excluded.window_start)").bind(hash,scope,windowStart,limit+1),
+  env.DB.prepare("SELECT hits,window_start FROM yape_network_limits WHERE network_key=? AND scope=?").bind(hash,scope),
+  env.DB.prepare("DELETE FROM yape_network_limits WHERE rowid IN (SELECT rowid FROM yape_network_limits WHERE window_start<? LIMIT 100)").bind(now-24*HOUR)
+ ]);
+ const row=rows[1].results[0];
+ if(!row)throw Error('Network rate limit unavailable');
+ return {limited:row.hits>limit,retryAfter:Math.max(1,Math.ceil((row.window_start+NETWORK_WINDOW-now)/1000))};
+}
 async function codeAttempt(db,uid,id,code,now){
  const key=crypto.randomUUID(),valid=typeof code==='string'&&/^\d{3}$/.test(code),value=valid?code:'';
  const match=(expr)=>"EXISTS(SELECT 1 FROM yape_inbox p WHERE p.code="+expr+" AND p.cents=o.cents AND p.received BETWEEN o.created AND o.expires AND p.status='review' AND NOT EXISTS(SELECT 1 FROM yape_orders used WHERE used.payment_id=p.id))";
@@ -202,6 +224,12 @@ export async function onRequest({request,env,waitUntil}){
     const now=Date.now();
     const blockedReply=until=>json({error:'Cuenta temporalmente bloqueada por seguridad. Podrás comprar o verificar nuevamente en '+Math.max(1,Math.ceil((until-Date.now())/60000))+' min. Comunícate con el administrador si necesitas ayuda. No realices nuevos pagos.',code:'SECURITY_LOCK',blockedUntil:until},429);
     if(['start','wallet_topup','wallet_buy','submit'].includes(body.action)){const until=await securityLock(env.DB,u.sub);if(until)return blockedReply(until);}
+    // Network-wide limits complement, but never reset, the per-account antifraud counter.
+    // Existing paid orders and read-only tracking remain accessible.
+    if(['start','wallet_topup','submit'].includes(body.action)){
+      const limit=await networkLimit(request,env,body.action==='submit'?'verify':'checkout',now);
+      if(limit.limited)return new Response(JSON.stringify({error:'Demasiadas solicitudes desde esta conexión. Espera unos minutos. Si ya pagaste, no vuelvas a pagar y contacta a soporte.',code:'NETWORK_RATE_LIMIT',retryAfter:limit.retryAfter}),{status:429,headers:{'Content-Type':'application/json','Cache-Control':'no-store','Retry-After':String(limit.retryAfter),'X-Content-Type-Options':'nosniff'}});
+    }
     if(['start','wallet_topup','wallet_buy'].includes(body.action)&&!await getProfile(env.DB,u.sub))return json({error:'Crea tu alias en Perfil antes de comprar o recargar.',code:'ALIAS_REQUIRED'},403);
     if(body.action==='hide_own_order'){
       if(!owner)return json({error:'Acceso restringido'},403);
