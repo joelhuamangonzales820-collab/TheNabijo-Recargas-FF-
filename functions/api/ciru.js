@@ -1,7 +1,7 @@
 import {isOwner} from '../_lib/admin-access.js';
 import {catalog} from './catalog.js';
 const BASE='https://cirustore-api.cirustore-api.workers.dev/v1';
-const MESSAGE='Gracias por tu compra con TheNabijo';
+const MESSAGE='Gracias por tu compra en TheNabijo Store. Disfruta tu regalo y vuelve pronto.';
 const ORIGIN='https://thenabijo.pages.dev';
 // Official CiruStore gift-message contract, confirmed by the provider documentation.
 const GIFT_PRODUCTS=new Set(['crate','token','pase-booyah','mx1','mx2','mx3','mx4','mx5','mx6']);
