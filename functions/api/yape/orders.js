@@ -1,7 +1,7 @@
 import {hasAdminAccess,isOwner} from '../../_lib/admin-access.js';
 import {getProfile,ensureProfiles} from '../../_lib/customer-profile.js';
 import {catalog,productGroup,stockState} from '../catalog.js';
-import {dispatchPaidOrder,syncDelivery,checkEvoCheckout,diamondCheckout,supplierSalesOpen} from '../ciru.js';
+import {dispatchPaidOrder,syncDelivery,checkEvoCheckout,diamondCheckout,supplierSalesOpen,recoverPaidOrder} from '../ciru.js';
 import {autoSchema,autoDiagnostics,tryAutoApprove} from '../../_lib/yape-auto.js';
 
 const ORIGIN='https://thenabijo.pages.dev';
@@ -153,6 +153,7 @@ export async function onRequest({request,env}){
         const id=query.get('orderId')||'';if(!/^[a-f0-9-]{36}$/i.test(id))return json({error:'Pedido inválido'},400);
         const order=await env.DB.prepare("SELECT id,status FROM yape_orders WHERE id=? AND user_id=? AND product_id>0").bind(id,u.sub).first();
         if(!order)return json({error:'Pedido no disponible'},404);
+        if(order.status==='paid'){try{await recoverPaidOrder(env,id)}catch(e){console.error('Ciru safe recovery failed',e?.name)}}
         const table=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='ciru_dispatch'").first();
         if(!table||order.status!=='paid')return json({status:order.status,providerState:null});
         const state=await syncDelivery(env,id);
