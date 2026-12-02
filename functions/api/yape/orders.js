@@ -1,7 +1,7 @@
 import {hasAdminAccess,isOwner} from '../../_lib/admin-access.js';
 import {getProfile,ensureProfiles} from '../../_lib/customer-profile.js';
 import {catalog,productGroup,stockState} from '../catalog.js';
-import {dispatchPaidOrder,syncDelivery,checkEvoCheckout,diamondCheckout} from '../ciru.js';
+import {dispatchPaidOrder,syncDelivery,checkEvoCheckout,diamondCheckout,supplierSalesOpen} from '../ciru.js';
 import {autoSchema,autoDiagnostics,tryAutoApprove} from '../../_lib/yape-auto.js';
 
 const ORIGIN='https://thenabijo.pages.dev';
@@ -302,6 +302,7 @@ export async function onRequest({request,env}){
       return await approvedResult(env,body.orderId,'Pago aprobado. Entrega manual pendiente.');
     }
     if(body.action==='wallet_topup'){
+      if(!await supplierSalesOpen(env))return json({error:'Compras temporalmente suspendidas. No realices pagos todavía. Intenta más tarde.'},503);
       if(!LIVE_PAYMENTS||env.YAPE_CHECKOUT_ENABLED!=='true')return json({error:'Recargas aún no habilitadas. No realices transferencias.'},503);
       const cents=body.cents;
       if(!Number.isSafeInteger(cents)||cents<100||cents>50000)return json({error:'Ingresa un importe entre S/ 1 y S/ 500'},400);
@@ -311,6 +312,7 @@ export async function onRequest({request,env}){
       return json({orderId:id,cents,expires,receiver,status:'awaiting'});
     }
     if(body.action==='wallet_buy'){
+      if(!await supplierSalesOpen(env))return json({error:'Compras temporalmente suspendidas. No realices pagos todavía. Intenta más tarde.'},503);
       if(!LIVE_PAYMENTS||env.YAPE_CHECKOUT_ENABLED!=='true')return json({error:'Compras con saldo aún no habilitadas'},503);
       if(typeof body.orderId!=='string'||!/^[a-f0-9-]{36}$/i.test(body.orderId)||!Number.isSafeInteger(body.expectedCents)||body.expectedCents<=0)return json({error:'Pedido inválido'},400);
       const id=body.orderId,tag='wallet:'+id;
@@ -343,6 +345,7 @@ export async function onRequest({request,env}){
       return json({...result,ok:true,orderId:id,status:'paid',balanceCent:await balance(env.DB,u.sub)});
     }
     if(body.action==='start'){
+      if(!await supplierSalesOpen(env))return json({error:'Compras temporalmente suspendidas. No realices pagos todavía. Intenta más tarde.'},503);
       // Payments stay disabled until the merchant explicitly enables the reviewed checkout.
       const number='927806395',name='Joel Hua*';
       // The supplied QR and the number are one fixed merchant destination.
