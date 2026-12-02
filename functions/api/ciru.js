@@ -4,6 +4,7 @@ const MESSAGE='Gracias por tu compra con TheNabijo';
 const ORIGIN='https://thenabijo.pages.dev';
 // Official CiruStore gift-message contract, confirmed by the provider documentation.
 const GIFT_PRODUCTS=new Set(['crate','token','pase-booyah','mx1','mx2','mx3','mx4','mx5','mx6']);
+const MAXEO_COST={mx1:9000,mx2:9840,mx3:9440,mx4:8720,mx5:7280,mx6:4880};
 function messageConfigured(){return MESSAGE.length>0&&MESSAGE.length<=100&&/^[A-Za-z0-9 .,]+$/.test(MESSAGE)}
 function enabled(env){return env.CIRU_DISPATCH_ENABLED==='true'&&messageConfigured()}
 function giftPayload(productId,cantidad,playerId,referencia){
@@ -28,13 +29,13 @@ export async function evoProviderLimits(env){
  const data=await ciru(env,'/productos',undefined,5000);
  if(!Array.isArray(data.productos))throw Error('Catálogo del proveedor inválido');
  const products=new Map();
- for(const p of data.productos){if(['crate','token','mx1'].includes(p.id)&&Number.isSafeInteger(p.min)&&p.min>0&&Number.isSafeInteger(p.max)&&p.max>=p.min&&typeof p.porUnidad==='boolean'&&Number.isSafeInteger(p.precioCent)&&p.precioCent>0)products.set(p.id,p);}
+ for(const p of data.productos){if((['crate','token'].includes(p.id)||Object.hasOwn(MAXEO_COST,p.id))&&Number.isSafeInteger(p.min)&&p.min>0&&Number.isSafeInteger(p.max)&&p.max>=p.min&&typeof p.porUnidad==='boolean'&&Number.isSafeInteger(p.precioCent)&&p.precioCent>0)products.set(p.id,p);}
  evoLimitsCache={products,expires:Date.now()+30000};return products;
 }
 export function evoSelection(local,quantity){
  if(local.sku==='evo-token'||local.sku==='evo-crate')return {id:local.sku==='evo-crate'?'crate':'token',quantity,unit:true};
- if(local.sku==='evo-max-1-7')return {id:'mx1',quantity:1,unit:false};
- if(/^evo-max-[2-6]-7$/.test(local.sku||''))return {id:'token',quantity:local.min_qty,unit:true};
+ const match=/^evo-max-([1-6])-7$/.exec(local.sku||'');
+ if(match)return {id:'mx'+match[1],quantity:1,unit:false};
  return null;
 }
 export async function checkEvoCheckout(env,local,quantity,total){
@@ -45,7 +46,7 @@ export async function checkEvoCheckout(env,local,quantity,total){
   if(!p||p.porUnidad!==selection.unit)return 'Producto temporalmente no disponible en el proveedor.';
   if(!Number.isSafeInteger(selection.quantity)||selection.quantity<p.min||selection.quantity>p.max)return local.unit?'Selecciona entre '+p.min+' y '+p.max+' unidades.':'Este paquete no está disponible temporalmente.';
   const cost=p.porUnidad?p.precioCent*selection.quantity:p.precioCent;
-  if(!Number.isSafeInteger(cost)||cost>total||(selection.id==='mx1'&&cost>9000))return 'Producto temporalmente no disponible. Contacta a soporte.';
+  if(!Number.isSafeInteger(cost)||cost>total||(Object.hasOwn(MAXEO_COST,selection.id)&&cost>MAXEO_COST[selection.id]))return 'Producto temporalmente no disponible. Contacta a soporte.';
   return null;
  }catch{return 'No se pudo verificar la disponibilidad con el proveedor. No realices pagos todavía.'}
 }
@@ -113,7 +114,7 @@ export async function dispatchPaidOrder(env,orderId){
     const units=await env.DB.prepare("SELECT quantity FROM yape_order_quantities WHERE order_id=?").bind(o.id).first();
     if(!units||!Number.isSafeInteger(units.quantity)||units.quantity<1)return json({error:'Cantidad de unidades no confirmada.'},409);
     m={provider_id:local.sku==='evo-crate'?'crate':'token',quantity:units.quantity,max_cost:o.cents};
-   }else if(local.sku==='evo-max-1-7'){if(local.min_qty!==1450||local.max_qty!==1450)return json({error:'Configuración del maxeo completo inválida.'},409);m={provider_id:'mx1',quantity:1,max_cost:Math.min(9000,o.cents)};}else if(/^evo-max-[2-6]-7$/.test(local.sku||'')){if(!Number.isSafeInteger(local.min_qty)||local.min_qty!==local.max_qty||local.min_qty<50||local.min_qty>1450)return json({error:'Cantidad fija de maxeo inválida.'},409);m={provider_id:'token',quantity:local.min_qty,max_cost:o.cents};}
+   }else if(/^evo-max-[1-6]-7$/.test(local.sku||'')){const selected=evoSelection(local,1);if(!Number.isSafeInteger(local.min_qty)||local.min_qty!==local.max_qty||local.min_qty<50||local.min_qty>1450||!Object.hasOwn(MAXEO_COST,selected.id))return json({error:'Configuración del paquete de maxeo inválida.'},409);m={provider_id:selected.id,quantity:1,max_cost:Math.min(MAXEO_COST[selected.id],o.cents)};}
    else m=await env.DB.prepare('SELECT * FROM ciru_mapping WHERE product_id=?').bind(o.product_id).first();
    if(!m||!GIFT_PRODUCTS.has(m.provider_id))return json({error:'Vincula primero un producto de regalo compatible de CiruStore.'},409);
    const previous=await env.DB.prepare('SELECT state,reference,remote_id FROM ciru_dispatch WHERE order_id=?').bind(o.id).first();
@@ -121,8 +122,8 @@ export async function dispatchPaidOrder(env,orderId){
    // Verify product, permitted quantity, and current estimated cost before any paid request.
    const products=await ciru(env,'/productos'),p=products.productos?.find(x=>x.id===m.provider_id);
    if(!p||!Number.isSafeInteger(p.min)||!Number.isSafeInteger(p.max)||!Number.isSafeInteger(p.precioCent)||p.precioCent<=0||typeof p.porUnidad!=='boolean'||m.quantity<p.min||m.quantity>p.max)return json({error:'Producto o cantidad no confirmados en el catálogo del proveedor.'},409);
-   if((local.unit||/^evo-max-[2-6]-7$/.test(local.sku||''))&&p.porUnidad!==true)return json({error:'CiruStore no confirma el precio unitario del producto.'},409);
-   if(local.sku==='evo-max-1-7'&&p.porUnidad!==false)return json({error:'CiruStore no confirma el precio fijo del maxeo completo.'},409);
+   if(local.unit&&p.porUnidad!==true)return json({error:'CiruStore no confirma el precio unitario del producto.'},409);
+   if(/^evo-max-[1-6]-7$/.test(local.sku||'')&&p.porUnidad!==false)return json({error:'CiruStore no confirma el precio fijo del maxeo completo.'},409);
    const cost=p.porUnidad?p.precioCent*m.quantity:p.precioCent;
    if(!Number.isSafeInteger(cost)||cost<=0||cost>m.max_cost||cost>o.cents)return json({error:'El costo actual supera el límite autorizado.'},409);
    const account=await ciru(env,'/saldo');
