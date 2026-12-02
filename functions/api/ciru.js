@@ -1,4 +1,4 @@
-import {hasAdminAccess} from '../_lib/admin-access.js';
+import {isOwner} from '../_lib/admin-access.js';
 import {catalog} from './catalog.js';
 const BASE='https://cirustore-api.cirustore-api.workers.dev/v1';
 const MESSAGE='Gracias por tu compra con TheNabijo';
@@ -15,8 +15,8 @@ function giftPayload(productId,cantidad,playerId,referencia){
 
 const json=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
 const un64=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/').padEnd(Math.ceil(s.length/4)*4,'=')),c=>c.charCodeAt(0));
-async function admin(request,env){
- try{if(!env.SESSION_SECRET||env.SESSION_SECRET.length<32||!env.ADMIN_EMAIL)return false;const token=request.headers.get('Cookie')?.split(';').map(x=>x.trim()).find(x=>x.startsWith('session='))?.slice(8);const [p,h,...rest]=token.split('.'),enc=new TextEncoder(),key=await crypto.subtle.importKey('raw',enc.encode(env.SESSION_SECRET),{name:'HMAC',hash:'SHA-256'},false,['verify']);if(rest.length||!await crypto.subtle.verify('HMAC',key,un64(h),enc.encode(p)))return false;const u=JSON.parse(new TextDecoder().decode(un64(p)));return u.exp>Date.now()&&await hasAdminAccess(env,u)}catch{return false}
+export async function ownerSession(request,env){
+ try{if(!env.SESSION_SECRET||env.SESSION_SECRET.length<32||!env.ADMIN_EMAIL)return false;const token=request.headers.get('Cookie')?.split(';').map(x=>x.trim()).find(x=>x.startsWith('session='))?.slice(8);const [p,h,...rest]=token.split('.'),enc=new TextEncoder(),key=await crypto.subtle.importKey('raw',enc.encode(env.SESSION_SECRET),{name:'HMAC',hash:'SHA-256'},false,['verify']);if(rest.length||!await crypto.subtle.verify('HMAC',key,un64(h),enc.encode(p)))return false;const u=JSON.parse(new TextDecoder().decode(un64(p)));return u.exp>Date.now()&&isOwner(env,u)}catch{return false}
 }
 async function ciru(env,path,body,timeout=25000){
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeout);
@@ -52,7 +52,7 @@ export async function checkEvoCheckout(env,local,quantity,total){
  }catch{return 'No se pudo verificar la disponibilidad con el proveedor. No realices pagos todavía.'}
 }
 export async function onRequest({request,env}){
- if(new URL(request.url).origin!==ORIGIN||!await admin(request,env))return json({error:'Acceso restringido'},403);
+ if(new URL(request.url).origin!==ORIGIN||!await ownerSession(request,env))return json({error:'Acceso restringido'},403);
  if(!env.DB||!env.CIRU_API_KEY)return json({error:'Falta DB o CIRU_API_KEY'},503);
  try{
   await env.DB.batch([

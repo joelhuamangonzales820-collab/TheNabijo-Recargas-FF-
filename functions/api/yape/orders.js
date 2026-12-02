@@ -37,9 +37,9 @@ async function approvedResult(env,orderId,message){
  if(order?.product_id===0)return json({ok:true,status:'paid',message:'Recarga de billetera acreditada.'});
  try{const p=(await catalog(env.DB)).find(x=>x.id===order?.product_id);if(p&&['passes','evo'].includes(p.category)){
  const response=await dispatchPaidOrder(env,orderId),result=await response.json();
- if(response.ok&&result.ok)return json({ok:true,status:'paid',dispatch:result.state,message:'Pago aprobado. Pedido enviado a CiruStore; entrega aún por confirmar.'});
- return json({ok:true,status:'paid',dispatch:'needs_attention',message:'Pago aprobado. Envío CiruStore pendiente de revisión: '+(result.error||'Consulta el proveedor.')});
- }}catch{return json({ok:true,status:'paid',dispatch:'needs_attention',message:'Pago aprobado. No se pudo comprobar el envío; consulta CiruStore antes de repetir.'})}
+ if(response.ok&&result.ok)return json({ok:true,status:'paid',dispatch:result.state,message:'Pago aprobado. Pedido enviado automáticamente; entrega aún por confirmar.'});
+ return json({ok:true,status:'paid',dispatch:'needs_attention',message:'Pago aprobado. Entrega automática pendiente de revisión por el propietario.'});
+ }}catch{return json({ok:true,status:'paid',dispatch:'needs_attention',message:'Pago aprobado. No se pudo comprobar el envío; consulta al propietario antes de repetir.'})}
  return json({ok:true,status:'paid',message:message||'Pago aprobado. Entrega manual pendiente.'});
 }
 async function schema(db){
