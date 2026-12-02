@@ -33,4 +33,15 @@ await db.batch([
  db.prepare("UPDATE catalog SET cents=20500,old=21300 WHERE id=(SELECT product_id FROM catalog_units WHERE sku='evo-max-2-7') AND NOT EXISTS(SELECT 1 FROM catalog_migrations WHERE name='evo-max-2-7-price-205')"),
  db.prepare("INSERT OR IGNORE INTO catalog_migrations(name) SELECT 'evo-max-2-7-price-205' WHERE EXISTS(SELECT 1 FROM catalog_units WHERE sku='evo-max-2-7')")
 ]);return (await db.prepare('SELECT c.*,g.category AS saved_category,u.sku,u.min_qty,u.max_qty FROM catalog c LEFT JOIN catalog_categories g ON g.product_id=c.id LEFT JOIN catalog_units u ON u.product_id=c.id ORDER BY c.id').all()).results.map(p=>({...p,category:(['evo-token','evo-crate'].includes(p.sku)||/^evo-max-[1-6]-7$/.test(p.sku||''))?'evo':p.saved_category||categoryFor(p.name),unit:['evo-token','evo-crate'].includes(p.sku)}))}
-export async function onRequestGet({env}){try{return Response.json({products:(await catalog(env.DB)).filter(p=>p.active===1).map(({id,name,cents,old,image,category,unit,min_qty,max_qty,sku})=>({id,name,cents,old,image,category,unit,min_qty,max_qty,sku,bundleQty:/^evo-max-[1-6]-7$/.test(sku||'')?min_qty:null}))},{headers:{'Cache-Control':'no-store'}})}catch{return Response.json({error:'Catálogo no disponible'},{status:503})}}
+export async function onRequestGet({env}){
+ try{
+  const items=(await catalog(env.DB)).filter(p=>p.active===1);
+  let limits;try{const {evoProviderLimits}=await import('./ciru.js');limits=await evoProviderLimits(env)}catch{}
+  const products=items.map(({id,name,cents,old,image,category,unit,min_qty,max_qty,sku})=>{
+   const remote=unit?limits?.get(sku==='evo-crate'?'crate':'token'):null;
+   if(remote?.porUnidad===true){min_qty=remote.min;max_qty=remote.max;}
+   return {id,name,cents,old,image,category,unit,min_qty,max_qty,sku,bundleQty:/^evo-max-[1-6]-7$/.test(sku||'')?min_qty:null};
+  });
+  return Response.json({products},{headers:{'Cache-Control':'no-store'}});
+ }catch{return Response.json({error:'Catálogo no disponible'},{status:503})}
+}
