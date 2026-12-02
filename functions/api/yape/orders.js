@@ -268,6 +268,21 @@ export async function onRequest({request,env,waitUntil}){
       if(saved[0].meta.changes!==1)return json({error:'Solo se pueden marcar como entregados los pedidos pagados pendientes de entrega'},409);
       return json({ok:true,status:'delivered',message:'Entrega registrada. El cliente ya puede calificar la atención.'});
     }
+    if(body.action==='cancel_own'){
+      if(body.confirmed!==true||typeof body.orderId!=='string'||!/^[a-f0-9-]{36}$/i.test(body.orderId))return json({error:'Confirma la cancelación del pedido.'},400);
+      const reason='Cancelado por el cliente antes de pagar.';
+      // Do not release the payment window if a possible deposit already exists.
+      const saved=await env.DB.batch([
+        env.DB.prepare("UPDATE yape_orders AS o SET status='cancelled' WHERE o.id=? AND o.user_id=? AND o.status='awaiting' AND o.payment_id IS NULL AND o.bank_ref IS NULL AND o.submitted IS NULL AND o.code IS NULL AND NOT EXISTS(SELECT 1 FROM bank_payment_claims b WHERE b.order_id=o.id) AND NOT EXISTS(SELECT 1 FROM payment_receipts r WHERE r.order_id=o.id) AND NOT EXISTS(SELECT 1 FROM ciru_dispatch d WHERE d.order_id=o.id) AND NOT EXISTS(SELECT 1 FROM yape_inbox p WHERE p.cents=o.cents AND p.received BETWEEN o.created AND o.expires AND p.status='review' AND NOT EXISTS(SELECT 1 FROM yape_orders used WHERE used.payment_id=p.id))").bind(body.orderId,u.sub),
+        env.DB.prepare("INSERT INTO yape_cancel_audit(order_id,admin_id,reason,cancelled_at) SELECT id,?,?,? FROM yape_orders WHERE id=? AND user_id=? AND status='cancelled' AND changes()=1").bind(u.sub,reason,now,body.orderId,u.sub)
+      ]);
+      if(saved[0].meta.changes!==1){
+        const existing=await env.DB.prepare("SELECT status FROM yape_orders WHERE id=? AND user_id=?").bind(body.orderId,u.sub).first();
+        if(existing?.status==='cancelled')return json({ok:true,status:'cancelled',message:'El pedido ya está cancelado.'});
+        return json({error:'No se puede cancelar: el pedido no está disponible o podría existir un pago. Si ya pagaste, contacta a soporte y no vuelvas a pagar.'},409);
+      }
+      return json({ok:true,status:'cancelled',message:'Pedido cancelado. Puedes iniciar una nueva compra.'});
+    }
     if(body.action==='cancel'){
       if(!admin)return json({error:'Acceso restringido'},403);
       const reason=typeof body.reason==='string'?body.reason.trim():'';
