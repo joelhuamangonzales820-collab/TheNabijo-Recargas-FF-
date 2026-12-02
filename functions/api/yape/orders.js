@@ -27,6 +27,7 @@ async function schema(db){
     db.prepare("CREATE TABLE IF NOT EXISTS yape_inbox (id TEXT PRIMARY KEY, cents INTEGER NOT NULL, code TEXT NOT NULL, received INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'review')"),
     db.prepare("CREATE TABLE IF NOT EXISTS yape_orders (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, product_id INTEGER NOT NULL, product_name TEXT NOT NULL, player_id TEXT NOT NULL, nickname TEXT NOT NULL, cents INTEGER NOT NULL, created INTEGER NOT NULL, expires INTEGER NOT NULL, code TEXT, submitted INTEGER, status TEXT NOT NULL DEFAULT 'awaiting', payment_id TEXT UNIQUE, bank_ref TEXT UNIQUE)"),
     db.prepare("CREATE TABLE IF NOT EXISTS yape_approval_audit (order_id TEXT PRIMARY KEY, payment_id TEXT NOT NULL UNIQUE, bank_ref TEXT NOT NULL UNIQUE, admin_id TEXT NOT NULL, approved_at INTEGER NOT NULL)"),
+    db.prepare("CREATE TABLE IF NOT EXISTS bank_payment_claims (order_id TEXT PRIMARY KEY REFERENCES yape_orders(id), method TEXT NOT NULL CHECK(method IN ('plin','bank')), sender TEXT NOT NULL, reference TEXT NOT NULL, bank_name TEXT NOT NULL)"),
     db.prepare("CREATE TABLE IF NOT EXISTS yape_delivery_audit (order_id TEXT PRIMARY KEY REFERENCES yape_orders(id), admin_id TEXT NOT NULL, delivered_at INTEGER NOT NULL)"),
     db.prepare("CREATE TABLE IF NOT EXISTS order_ratings (order_id TEXT PRIMARY KEY REFERENCES yape_orders(id), stars INTEGER NOT NULL CHECK(stars BETWEEN 1 AND 5), comment TEXT NOT NULL DEFAULT '' CHECK(length(comment)<=500), rated_at INTEGER NOT NULL)"),
     db.prepare("CREATE TABLE IF NOT EXISTS review_publication (order_id TEXT PRIMARY KEY REFERENCES order_ratings(order_id), visible INTEGER NOT NULL DEFAULT 1 CHECK(visible IN (0,1)))"),
@@ -74,7 +75,7 @@ export async function onRequest({request,env}){
         return json({orders:items,next:rows.results.length>30?{before:last.created,beforeId:last.id}:null});
       }
       if(!admin)return json({error:'Acceso restringido'},403);
-      const rows=await env.DB.prepare("SELECT o.id,o.product_id,o.product_name,o.player_id,o.nickname,o.cents,o.created,o.expires,o.submitted,o.status,o.code,(SELECT stars FROM order_ratings WHERE order_id=o.id) AS rating,(SELECT comment FROM order_ratings WHERE order_id=o.id) AS rating_comment,(SELECT visible FROM review_publication WHERE order_id=o.id) AS review_visible,(SELECT a.approved_at FROM yape_approval_audit a WHERE a.order_id=o.id) AS approved_at,(SELECT COUNT(*) FROM yape_inbox p WHERE p.cents=o.cents AND p.code=o.code AND p.received BETWEEN o.created AND o.expires AND p.status='review' AND NOT EXISTS(SELECT 1 FROM yape_orders used WHERE used.payment_id=p.id)) AS candidates,(SELECT COUNT(*) FROM yape_orders other WHERE other.id<>o.id AND other.status='review' AND other.cents=o.cents AND other.code=o.code AND other.created<=o.expires AND other.expires>=o.created) AS competing_claims FROM yape_orders o ORDER BY o.created DESC LIMIT 100").all();
+      const rows=await env.DB.prepare("SELECT o.id,o.product_id,o.product_name,o.player_id,o.nickname,o.cents,o.created,o.expires,o.submitted,o.status,o.code,(SELECT method FROM bank_payment_claims WHERE order_id=o.id) AS bank_method,(SELECT sender FROM bank_payment_claims WHERE order_id=o.id) AS bank_sender,(SELECT reference FROM bank_payment_claims WHERE order_id=o.id) AS bank_reference,(SELECT bank_name FROM bank_payment_claims WHERE order_id=o.id) AS bank_name,(SELECT stars FROM order_ratings WHERE order_id=o.id) AS rating,(SELECT comment FROM order_ratings WHERE order_id=o.id) AS rating_comment,(SELECT visible FROM review_publication WHERE order_id=o.id) AS review_visible,(SELECT a.approved_at FROM yape_approval_audit a WHERE a.order_id=o.id) AS approved_at,(SELECT COUNT(*) FROM yape_inbox p WHERE p.cents=o.cents AND p.code=o.code AND p.received BETWEEN o.created AND o.expires AND p.status='review' AND NOT EXISTS(SELECT 1 FROM yape_orders used WHERE used.payment_id=p.id)) AS candidates,(SELECT COUNT(*) FROM yape_orders other WHERE other.id<>o.id AND other.status='review' AND other.cents=o.cents AND other.code=o.code AND other.created<=o.expires AND other.expires>=o.created) AS competing_claims FROM yape_orders o ORDER BY o.created DESC LIMIT 100").all();
       const ratings=await env.DB.prepare('SELECT COUNT(*) AS total, AVG(stars) AS average FROM order_ratings').first();
       return json({orders:rows.results,ratings});
     }
@@ -136,6 +137,17 @@ export async function onRequest({request,env}){
       if(body.confirmed!==true||typeof body.orderId!=='string'||!/^[a-f0-9-]{36}$/i.test(body.orderId)||typeof body.bankRef!=='string')return json({error:'Confirma la operación real en Yape e ingresa su número de operación'},400);
       const ref=body.bankRef.trim().toUpperCase().replace(/[\s-]/g,'');
       if(!/^[A-Z0-9]{6,64}$/.test(ref)||/^\d{3}$/.test(ref))return json({error:'Ingresa el identificador completo de la operación, no el código de seguridad'},400);
+      const bankClaim=await env.DB.prepare("SELECT method FROM bank_payment_claims WHERE order_id=?").bind(body.orderId).first();
+      if(bankClaim){
+        // Administrator must verify the incoming transfer in the recipient account, never the customer's assertion alone.
+        const saved=await env.DB.batch([
+          env.DB.prepare("UPDATE OR IGNORE yape_orders SET status='paid',bank_ref=?,payment_id=? WHERE id=? AND status='review' AND payment_id IS NULL AND EXISTS(SELECT 1 FROM bank_payment_claims WHERE order_id=yape_orders.id)").bind(ref,'bank:'+ref,body.orderId),
+          env.DB.prepare("INSERT OR IGNORE INTO yape_approval_audit(order_id,payment_id,bank_ref,admin_id,approved_at) SELECT id,payment_id,bank_ref,?,? FROM yape_orders WHERE id=? AND status='paid' AND bank_ref=? AND changes()=1").bind(u.sub,now,body.orderId,ref)
+        ]);
+        if(saved[0].meta.changes!==1)return json({error:'Operación ya utilizada o pedido no disponible. Revisa el movimiento real.'},409);
+        const order=await env.DB.prepare('SELECT product_id FROM yape_orders WHERE id=?').bind(body.orderId).first();
+        return json({ok:true,status:'paid',message:order?.product_id===0?'Recarga de billetera acreditada.':'Pago interbancario aprobado. Entrega pendiente.'});
+      }
       // Re-evaluate matches and competing claims atomically at approval time.
       // Unique payment_id and bank_ref prevent double allocation, including concurrent approvals.
       const available="p.cents=yape_orders.cents AND p.code=yape_orders.code AND p.received BETWEEN yape_orders.created AND yape_orders.expires AND p.status='review' AND NOT EXISTS(SELECT 1 FROM yape_orders used WHERE used.payment_id=p.id)";
@@ -194,6 +206,17 @@ export async function onRequest({request,env}){
       const created=await env.DB.prepare("INSERT INTO yape_orders(id,user_id,product_id,product_name,player_id,nickname,cents,created,expires) SELECT ?,?,?,?,?,?,?,?,? WHERE (SELECT COUNT(*) FROM yape_orders WHERE user_id=? AND created>?)<5").bind(id,u.sub,p.id,p.name,body.playerId,String(player.nickname||'').slice(0,120),p.cents,now,expires,u.sub,now-TTL).run();
       if(created.meta.changes!==1)return json({error:'Demasiados pedidos recientes. Espera 15 minutos o contacta a soporte.'},429);
       return json({orderId:id,cents:p.cents,product:p.name,expires,receiver:{number,name,qr:'/assets/yape-qr.png'},status:'awaiting'});
+    }
+    if(body.action==='submit_bank'){
+      if(!LIVE_PAYMENTS||env.YAPE_CHECKOUT_ENABLED!=='true')return json({error:'Pagos no habilitados'},503);
+      const method=body.method,sender=typeof body.sender==='string'?body.sender.trim():'',reference=typeof body.reference==='string'?body.reference.trim():'',bank=typeof body.bank==='string'?body.bank.trim():'';
+      if(typeof body.orderId!=='string'||!/^[a-f0-9-]{36}$/i.test(body.orderId)||!['plin','bank'].includes(method)||sender.length<2||sender.length>120||reference.length<4||reference.length>80||bank.length<2||bank.length>80)return json({error:'Completa el banco de origen, nombre del pagador y número de operación del comprobante.'},400);
+      const saved=await env.DB.batch([
+        env.DB.prepare("INSERT OR IGNORE INTO bank_payment_claims(order_id,method,sender,reference,bank_name) SELECT id,?,?,?,? FROM yape_orders WHERE id=? AND user_id=? AND status='awaiting' AND expires>=?").bind(method,sender,reference,bank,body.orderId,u.sub,now),
+        env.DB.prepare("UPDATE yape_orders SET submitted=?,status='review' WHERE id=? AND user_id=? AND status='awaiting' AND expires>=? AND changes()=1").bind(now,body.orderId,u.sub,now)
+      ]);
+      if(saved[1].meta.changes!==1)return json({error:'Pedido vencido o ya enviado. Si pagaste, contacta a soporte.'},409);
+      return json({ok:true,orderId:body.orderId,status:'review',message:'Pago desde Plin u otro banco enviado a revisión. El administrador comprobará el abono recibido. No vuelvas a pagar.'});
     }
     if(body.action==='submit'){
       if(typeof body.orderId!=='string'||!/^[a-f0-9-]{36}$/i.test(body.orderId)||typeof body.code!=='string'||!/^\d{3}$/.test(body.code))return json({error:'Ingresa los tres dígitos del código de seguridad'},400);
