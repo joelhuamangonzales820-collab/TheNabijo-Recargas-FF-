@@ -6,6 +6,14 @@ export function categoryFor(name){
  if(/diamante/.test(n))return 'diamonds';
  return 'other';
 }
+// An explicit direct diamond package name overrides an erroneous saved category, not membership labels.
+export function effectiveCategory(p){
+ if(['evo-token','evo-crate'].includes(p.sku)||/^evo-max-[1-6]-7$/.test(p.sku||''))return 'evo';
+ const n=String(p.name||'').trim().toLowerCase();
+ if(/^(?:diamantes?\s*[:\-]?\s*[0-9][0-9., +]*|[0-9][0-9., +]*\s*diamantes?)$/.test(n))return 'diamonds';
+ if(categoryFor(n)==='cards')return 'cards';
+ return p.saved_category||categoryFor(p.name);
+}
 export const names=['110 diamantes','341 diamantes','572 diamantes','1167 diamantes','2398 diamantes','6160 diamantes','Pase Booyah','Tarjeta semanal','Tarjeta mensual'];
 const defaults=[320,1100,1500,2750,5300,12500,500,700,3000];
 export async function catalog(db){await db.prepare('CREATE TABLE IF NOT EXISTS prices (id INTEGER PRIMARY KEY,cents INTEGER NOT NULL CHECK(cents>0))').run();await db.prepare('CREATE TABLE IF NOT EXISTS catalog (id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT NOT NULL,cents INTEGER NOT NULL,cost INTEGER NOT NULL DEFAULT 0,old INTEGER NOT NULL DEFAULT 0,image TEXT NOT NULL DEFAULT \'\',active INTEGER NOT NULL DEFAULT 1)').run();await db.batch(names.map((n,i)=>db.prepare('INSERT OR IGNORE INTO catalog(id,name,cents) VALUES(?,?,COALESCE((SELECT cents FROM prices WHERE id=?),?))').bind(i+1,n,i,defaults[i])));await db.prepare("CREATE TABLE IF NOT EXISTS catalog_categories (product_id INTEGER PRIMARY KEY REFERENCES catalog(id), category TEXT NOT NULL CHECK(category IN ('diamonds','passes','cards','evo','other')))").run();await db.prepare("CREATE TABLE IF NOT EXISTS catalog_units (product_id INTEGER PRIMARY KEY REFERENCES catalog(id), sku TEXT NOT NULL UNIQUE, min_qty INTEGER NOT NULL, max_qty INTEGER NOT NULL)").run();await db.batch([
@@ -37,7 +45,7 @@ const evoSalePrices=[[1,14500,9000,21750],[2,14000,9840,21300],[3,13500,9440,204
 await db.batch([
  ...evoSalePrices.map(([level,price,cost,reference])=>db.prepare("UPDATE catalog SET cents=?,cost=?,old=?,active=1 WHERE id=(SELECT product_id FROM catalog_units WHERE sku=?) AND NOT EXISTS(SELECT 1 FROM catalog_migrations WHERE name='evo-max-sale-prices-v1')").bind(price,cost,reference,'evo-max-'+level+'-7')),
  db.prepare("INSERT OR IGNORE INTO catalog_migrations(name) SELECT 'evo-max-sale-prices-v1' WHERE (SELECT COUNT(*) FROM catalog_units WHERE sku IN ('evo-max-1-7','evo-max-2-7','evo-max-3-7','evo-max-4-7','evo-max-5-7','evo-max-6-7'))=6")
-]);return (await db.prepare('SELECT c.*,g.category AS saved_category,u.sku,u.min_qty,u.max_qty FROM catalog c LEFT JOIN catalog_categories g ON g.product_id=c.id LEFT JOIN catalog_units u ON u.product_id=c.id ORDER BY c.id').all()).results.map(p=>({...p,category:(['evo-token','evo-crate'].includes(p.sku)||/^evo-max-[1-6]-7$/.test(p.sku||''))?'evo':p.saved_category||categoryFor(p.name),unit:['evo-token','evo-crate'].includes(p.sku)}))}
+]);return (await db.prepare('SELECT c.*,g.category AS saved_category,u.sku,u.min_qty,u.max_qty FROM catalog c LEFT JOIN catalog_categories g ON g.product_id=c.id LEFT JOIN catalog_units u ON u.product_id=c.id ORDER BY c.id').all()).results.map(p=>({...p,category:effectiveCategory(p),unit:['evo-token','evo-crate'].includes(p.sku)}))}
 export async function onRequestGet({env}){
  try{
   const items=(await catalog(env.DB)).filter(p=>p.active===1);
