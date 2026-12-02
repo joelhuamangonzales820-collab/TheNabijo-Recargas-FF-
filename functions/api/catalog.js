@@ -32,6 +32,11 @@ await db.batch(maxBundles.flatMap(([level,qty])=>{
 await db.batch([
  db.prepare("UPDATE catalog SET cents=20500,old=21300 WHERE id=(SELECT product_id FROM catalog_units WHERE sku='evo-max-2-7') AND NOT EXISTS(SELECT 1 FROM catalog_migrations WHERE name='evo-max-2-7-price-205')"),
  db.prepare("INSERT OR IGNORE INTO catalog_migrations(name) SELECT 'evo-max-2-7-price-205' WHERE EXISTS(SELECT 1 FROM catalog_units WHERE sku='evo-max-2-7')")
+]);
+const evoSalePrices=[[1,14500,9000,21750],[2,14000,9840,21300],[3,13500,9440,20400],[4,12000,8720,18600],[5,10000,7280,15000],[6,6500,4880,9000]];
+await db.batch([
+ ...evoSalePrices.map(([level,price,cost,reference])=>db.prepare("UPDATE catalog SET cents=?,cost=?,old=?,active=1 WHERE id=(SELECT product_id FROM catalog_units WHERE sku=?) AND NOT EXISTS(SELECT 1 FROM catalog_migrations WHERE name='evo-max-sale-prices-v1')").bind(price,cost,reference,'evo-max-'+level+'-7')),
+ db.prepare("INSERT OR IGNORE INTO catalog_migrations(name) SELECT 'evo-max-sale-prices-v1' WHERE (SELECT COUNT(*) FROM catalog_units WHERE sku IN ('evo-max-1-7','evo-max-2-7','evo-max-3-7','evo-max-4-7','evo-max-5-7','evo-max-6-7'))=6")
 ]);return (await db.prepare('SELECT c.*,g.category AS saved_category,u.sku,u.min_qty,u.max_qty FROM catalog c LEFT JOIN catalog_categories g ON g.product_id=c.id LEFT JOIN catalog_units u ON u.product_id=c.id ORDER BY c.id').all()).results.map(p=>({...p,category:(['evo-token','evo-crate'].includes(p.sku)||/^evo-max-[1-6]-7$/.test(p.sku||''))?'evo':p.saved_category||categoryFor(p.name),unit:['evo-token','evo-crate'].includes(p.sku)}))}
 export async function onRequestGet({env}){
  try{
