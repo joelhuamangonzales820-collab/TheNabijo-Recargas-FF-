@@ -46,6 +46,26 @@ export async function rejectAmountMismatch(db,orderId,code){
  ]);
  return out[0].meta.changes===1;
 }
+// Old three-digit codes can recur on real new payments. Allow a brief notification
+// grace period, and never cancel if a fresh notification matches the amount OR code.
+// Unmatched expired orders are also closed, without allocating any payment.
+const staleReviewCondition="o.status='review' AND o.payment_id IS NULL AND o.bank_ref IS NULL AND o.submitted IS NOT NULL AND length(o.code)=3 AND NOT EXISTS(SELECT 1 FROM bank_payment_claims b WHERE b.order_id=o.id) AND NOT EXISTS(SELECT 1 FROM yape_inbox fresh WHERE fresh.received>=o.created AND (fresh.code=o.code OR fresh.cents=o.cents)) AND (o.expires<=? OR (o.submitted<=? AND EXISTS(SELECT 1 FROM yape_orders prior WHERE prior.id<>o.id AND prior.code=o.code AND prior.submitted<o.created AND prior.submitted>=o.created-86400000 AND (prior.payment_id IS NOT NULL OR EXISTS(SELECT 1 FROM yape_cancel_audit ca WHERE ca.order_id=prior.id AND ca.admin_id='system:amount-mismatch')))))";
+export async function cancelUnmatchedReview(db,orderId){
+ const now=Date.now(),reason='No se encontró un pago nuevo válido para este pedido. Pedido cancelado automáticamente. Si ya pagaste, contacta a soporte y no vuelvas a pagar.';
+ const result=await db.batch([
+  db.prepare("UPDATE yape_orders AS o SET status='cancelled' WHERE o.id=? AND "+staleReviewCondition).bind(orderId,now,now-90000),
+  db.prepare("INSERT INTO yape_cancel_audit(order_id,admin_id,reason,cancelled_at) SELECT id,'system:unmatched-payment',?,? FROM yape_orders WHERE id=? AND status='cancelled' AND changes()=1").bind(reason,now,orderId)
+ ]);
+ return result[0].meta.changes===1;
+}
+export async function sweepUnmatchedReviews(env){
+ if(!autoEnabled(env)||!env.DB)return;
+ const db=env.DB;
+ const tables=await db.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE type='table' AND name IN ('yape_orders','yape_inbox','yape_cancel_audit','bank_payment_claims')").first();
+ if(tables?.n!==4)return;
+ const now=Date.now(),rows=(await db.prepare("SELECT o.id FROM yape_orders o WHERE "+staleReviewCondition+" ORDER BY o.submitted LIMIT 20").bind(now,now-90000).all()).results;
+ for(const row of rows)await cancelUnmatchedReview(db,row.id);
+}
 export async function tryAutoApprove(env,orderId,paymentId=null,waitUntil=null){
  if(!autoEnabled(env))return false;
  const db=env.DB;
@@ -68,7 +88,7 @@ export async function tryAutoApprove(env,orderId,paymentId=null,waitUntil=null){
   db.prepare("INSERT INTO yape_auto_audit(order_id,payment_id,approved_at) SELECT id,payment_id,? FROM yape_orders WHERE id=? AND status='paid' AND changes()=1").bind(Date.now(),orderId),
   db.prepare("INSERT OR IGNORE INTO ciru_recovery(order_id,attempted,error) SELECT id,?,? FROM yape_orders WHERE id=? AND status='paid' AND product_id>0 AND changes()=1").bind(Date.now(),'Pago confirmado; envío automático en cola.',orderId)
  ]);
- if(out[0].meta.changes!==1)return false;
+ if(out[0].meta.changes!==1){await cancelUnmatchedReview(db,orderId);return false;}
  const order=await db.prepare("SELECT product_id FROM yape_orders WHERE id=?").bind(orderId).first();
  if(order?.product_id>0){
   const work=dispatchPaidOrder(env,orderId).catch(e=>console.error('Ciru automatic dispatch failed',e?.name));
