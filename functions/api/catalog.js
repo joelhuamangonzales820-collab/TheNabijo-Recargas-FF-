@@ -14,7 +14,7 @@ export function effectiveCategory(p){
  if(categoryFor(n)==='cards')return 'cards';
  return p.saved_category||categoryFor(p.name);
 }
-export const STOCK_GROUPS={diamonds:'Diamantes',fragments:'Fragmentos evolutivos',crates:'Cajas evolutivas',maxeo:'Maxeos de armas'};
+export const STOCK_GROUPS={diamonds:'Diamantes',fragments:'Fragmentos evolutivos',crates:'Cajas evolutivas',maxeo:'Maxeos de armas',passes:'Pases Booyah'};
 export function productGroup(p){
  if(p.sku==='evo-token')return 'fragments';
  if(p.sku==='evo-crate')return 'crates';
@@ -26,7 +26,17 @@ export function productGroup(p){
  return 'fragments';
 }
 export async function stockState(db){
- await db.prepare("CREATE TABLE IF NOT EXISTS store_stock (stock_group TEXT PRIMARY KEY CHECK(stock_group IN ('diamonds','fragments','crates','maxeo')), paused INTEGER NOT NULL CHECK(paused IN (0,1)))").run();
+ await db.prepare("CREATE TABLE IF NOT EXISTS store_stock (stock_group TEXT PRIMARY KEY CHECK(stock_group IN ('diamonds','fragments','crates','maxeo','passes')), paused INTEGER NOT NULL CHECK(paused IN (0,1)))").run();
+ const schema=await db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='store_stock'").first();
+ if(!schema?.sql?.includes("'passes'")){
+  // D1 batch is transactional; preserve all existing paused states.
+  await db.batch([
+   db.prepare("CREATE TABLE IF NOT EXISTS store_stock_v2 (stock_group TEXT PRIMARY KEY CHECK(stock_group IN ('diamonds','fragments','crates','maxeo','passes')), paused INTEGER NOT NULL CHECK(paused IN (0,1)))"),
+   db.prepare("INSERT OR REPLACE INTO store_stock_v2(stock_group,paused) SELECT stock_group,paused FROM store_stock"),
+   db.prepare("DROP TABLE store_stock"),
+   db.prepare("ALTER TABLE store_stock_v2 RENAME TO store_stock")
+  ]);
+ }
  const rows=(await db.prepare('SELECT stock_group,paused FROM store_stock').all()).results;
  return new Set(rows.filter(r=>r.paused===1).map(r=>r.stock_group));
 }
