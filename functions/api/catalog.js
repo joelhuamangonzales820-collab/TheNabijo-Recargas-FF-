@@ -14,7 +14,7 @@ export function effectiveCategory(p){
  if(categoryFor(n)==='cards')return 'cards';
  return p.saved_category||categoryFor(p.name);
 }
-export const names=['110 diamantes','341 diamantes','572 diamantes','1167 diamantes','2398 diamantes','6160 diamantes','Pase Booyah','Tarjeta semanal','Tarjeta mensual'];
+export const names=['110 diamantes','341 diamantes','572 diamantes','1166 diamantes','2398 diamantes','6160 diamantes','Pase Booyah','Tarjeta semanal','Tarjeta mensual'];
 const defaults=[320,1100,1500,2750,5300,12500,500,700,3000];
 export async function catalog(db){await db.prepare('CREATE TABLE IF NOT EXISTS prices (id INTEGER PRIMARY KEY,cents INTEGER NOT NULL CHECK(cents>0))').run();await db.prepare('CREATE TABLE IF NOT EXISTS catalog (id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT NOT NULL,cents INTEGER NOT NULL,cost INTEGER NOT NULL DEFAULT 0,old INTEGER NOT NULL DEFAULT 0,image TEXT NOT NULL DEFAULT \'\',active INTEGER NOT NULL DEFAULT 1)').run();await db.batch(names.map((n,i)=>db.prepare('INSERT OR IGNORE INTO catalog(id,name,cents) VALUES(?,?,COALESCE((SELECT cents FROM prices WHERE id=?),?))').bind(i+1,n,i,defaults[i])));await db.prepare("CREATE TABLE IF NOT EXISTS catalog_categories (product_id INTEGER PRIMARY KEY REFERENCES catalog(id), category TEXT NOT NULL CHECK(category IN ('diamonds','passes','cards','evo','other')))").run();await db.prepare("CREATE TABLE IF NOT EXISTS catalog_units (product_id INTEGER PRIMARY KEY REFERENCES catalog(id), sku TEXT NOT NULL UNIQUE, min_qty INTEGER NOT NULL, max_qty INTEGER NOT NULL)").run();await db.batch([
  db.prepare("INSERT INTO catalog(name,cents,cost) SELECT 'Fragmentos evolutivos',15,0 WHERE NOT EXISTS(SELECT 1 FROM catalog_units WHERE sku='evo-token') AND NOT EXISTS(SELECT 1 FROM catalog WHERE lower(trim(name))='fragmentos evolutivos')"),
@@ -26,7 +26,12 @@ export async function catalog(db){await db.prepare('CREATE TABLE IF NOT EXISTS p
  db.prepare("INSERT INTO catalog(name,cents,cost,old) SELECT 'Cajas evolutivas',55,0,60 WHERE NOT EXISTS(SELECT 1 FROM catalog_units WHERE sku='evo-crate') AND NOT EXISTS(SELECT 1 FROM catalog WHERE lower(trim(name))='cajas evolutivas')"),
  db.prepare("INSERT OR IGNORE INTO catalog_units(product_id,sku,min_qty,max_qty) SELECT id,'evo-crate',10,500 FROM catalog WHERE lower(trim(name))='cajas evolutivas' AND NOT EXISTS(SELECT 1 FROM catalog_units WHERE sku='evo-crate') ORDER BY id LIMIT 1"),
  db.prepare("UPDATE catalog SET cents=55,old=60 WHERE id=(SELECT product_id FROM catalog_units WHERE sku='evo-crate') AND changes()=1")
-]);await db.prepare("CREATE TABLE IF NOT EXISTS catalog_migrations (name TEXT PRIMARY KEY)").run();await db.batch([
+]);await db.prepare("CREATE TABLE IF NOT EXISTS catalog_migrations (name TEXT PRIMARY KEY)").run();
+// Correct the package label in existing D1 catalogs, preserving product IDs, prices, assets and past orders.
+await db.batch([
+ db.prepare("UPDATE catalog SET name='1166 diamantes' WHERE id=4 AND lower(trim(name)) IN ('1167 diamantes','1,167 diamantes','1.167 diamantes','1 167 diamantes','diamantes 1167','diamantes 1,167','diamantes 1.167') AND NOT EXISTS(SELECT 1 FROM catalog_migrations WHERE name='diamond-1166-label-v1')"),
+ db.prepare("INSERT OR IGNORE INTO catalog_migrations(name) VALUES('diamond-1166-label-v1')")
+]);await db.batch([
  db.prepare("UPDATE catalog SET old=20 WHERE id=(SELECT product_id FROM catalog_units WHERE sku='evo-token') AND cents=15 AND old=0 AND NOT EXISTS(SELECT 1 FROM catalog_migrations WHERE name='evo-token-reference-20')"),
  db.prepare("INSERT OR IGNORE INTO catalog_migrations(name) VALUES('evo-token-reference-20')")
 ]);const maxBundles=[[2,1420],[3,1360],[4,1240],[5,1000],[6,600]];
