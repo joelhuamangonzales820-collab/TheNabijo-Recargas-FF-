@@ -13,16 +13,25 @@ const reconcile=async()=>{
  await sweepUnmatchedReviews(env);
  return results;
 };
-let message=raw;if(request.headers.get('Content-Type')?.includes('application/json')){
- const payload=JSON.parse(raw);
- // Existing webhook secret is required before a heartbeat can process already verified payments.
- if(payload?.action==='heartbeat'){
- await env.DB.prepare("CREATE TABLE IF NOT EXISTS yape_heartbeat (id INTEGER PRIMARY KEY CHECK(id=1), received INTEGER NOT NULL)").run();
- await env.DB.prepare("INSERT INTO yape_heartbeat(id,received) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET received=excluded.received").bind(Date.now()).run();
+let message=raw;
+const contentType=(request.headers.get('Content-Type')||'').toLowerCase();
+let heartbeat=raw.trim()==='heartbeat';
+if(!heartbeat&&contentType.includes('application/json')){
+ let payload;
+ try{payload=JSON.parse(raw)}catch{return reply({error:'JSON inválido',code:'INVALID_JSON'},400)}
+ heartbeat=payload?.action==='heartbeat';
+ message=payload?.message;
+}
+if(heartbeat){
+ // Accept the plain-text heartbeat as well as JSON, only after secret verification.
+ try{
+  await env.DB.batch([
+   env.DB.prepare("CREATE TABLE IF NOT EXISTS yape_heartbeat (id INTEGER PRIMARY KEY CHECK(id=1), received INTEGER NOT NULL)"),
+   env.DB.prepare("INSERT INTO yape_heartbeat(id,received) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET received=excluded.received").bind(Date.now())
+  ]);
+ }catch(e){console.error('Yape heartbeat persistence failed',e?.name);return reply({error:'No se pudo guardar la señal',code:'HEARTBEAT_DB'},503)}
  work(reconcile());
  return reply({ok:true,mode:'heartbeat',scheduled:true});
-}
- message=payload?.message;
 }
 if(typeof message!=='string')return reply({error:'Mensaje inválido'},400);
 const m=message.normalize('NFC').match(/te envi[oó] un pago por S\/\s*(\d{1,7}(?:[.,]\d{1,2})?)\s*\.\s*El c[oó]d\. de seguridad es:\s*(\d{3})(?!\d)/i);
