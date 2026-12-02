@@ -106,21 +106,22 @@ function render(o){
   submit.type='submit';status.setAttribute('role','status');
   const methods=node('div',undefined,'yp-method'),yapeFields=node('div'),bankFields=node('div',undefined,'yp-bank');
   let method='yape';const choices=[['yape','Yape a Yape'],['plin','Plin a Yape'],['bank','Otro banco']];
-  const bank=node('input'),sender=node('input'),reference=node('input');
+  const bank=node('input'),sender=node('input'),reference=node('input'),receipt=node('input');receipt.type='file';receipt.accept='image/jpeg,image/png,image/webp';
   bank.maxLength=80;bank.minLength=2;bank.placeholder='Banco de origen';bank.autocomplete='off';
   sender.maxLength=120;sender.minLength=2;sender.placeholder='Nombre del titular que pagó';sender.autocomplete='off';
   reference.maxLength=80;reference.minLength=4;reference.placeholder='Número de operación del comprobante';reference.autocomplete='off';
   for(const [field,caption] of [[bank,'Banco de origen'],[sender,'Nombre del pagador'],[reference,'Número de operación']]){const l=node('label',caption,'yp-label');l.append(field);bankFields.append(l)}
+  const receiptLabel=node('label','Adjuntar comprobante de pago (obligatorio)','yp-label');receiptLabel.append(receipt);bankFields.append(receiptLabel,node('p','Sube una captura legible del comprobante, sin mostrar claves ni datos innecesarios.'));
   bankFields.prepend(node('p','Transfiere al Yape indicado si tu banco admite esta operación. No necesitas código de seguridad. Revisaremos el abono recibido.'));
   yapeFields.append(label,node('p','Ingresa el código que aparece en el comprobante después de pagar. No es tu clave de acceso a Yape.'),input);
   const buttons=choices.map(([value,name])=>{const b=node('button',name);b.type='button';b.onclick=()=>choose(value);methods.append(b);return b});
-  function choose(value){method=value;const direct=value==='yape';yapeFields.hidden=!direct;bankFields.hidden=direct;input.disabled=!direct;for(const field of [bank,sender,reference]){field.disabled=direct;field.required=!direct}buttons.forEach((b,i)=>b.setAttribute('aria-pressed',String(choices[i][0]===value)))}
+  function choose(value){method=value;const direct=value==='yape';yapeFields.hidden=!direct;bankFields.hidden=direct;input.disabled=!direct;for(const field of [bank,sender,reference,receipt]){field.disabled=direct;field.required=!direct}buttons.forEach((b,i)=>b.setAttribute('aria-pressed',String(choices[i][0]===value)))}
   form.append(node('label','¿Desde dónde pagaste?','yp-label'),methods,yapeFields,bankFields,submit,status);choose('yape');section.append(form);
   section.append(node('p','La confirmación requiere revisión del administrador.'),node('p','Vence: '+new Date(o.expires).toLocaleString('es-PE'),'yp-meta'),node('p','Pedido: '+o.orderId,'yp-meta'));
   walletOption(o);
   form.onsubmit=async e=>{
     e.preventDefault();if(busy||submit.disabled)return;if(Date.now()>=o.expires){expire(o);return}submit.disabled=true;setBusy(true);const my=epoch;
-    try{const result=await call(method==='yape'?{action:'submit',orderId:o.orderId,code:input.value.trim()}:{action:'submit_bank',orderId:o.orderId,method,bank:bank.value.trim(),sender:sender.value.trim(),reference:reference.value.trim()});forget();if(my!==epoch)return;finish(result.message,o)}
+    try{const image=method==='yape'?null:await (await import('/assets/payment-receipt.js')).prepareReceipt(receipt.files[0]);const result=await call(method==='yape'?{action:'submit',orderId:o.orderId,code:input.value.trim()}:{action:'submit_bank',orderId:o.orderId,method,bank:bank.value.trim(),sender:sender.value.trim(),reference:reference.value.trim(),receipt:image});forget();if(my!==epoch)return;finish(result.message,o)}
     catch(e){if(my===epoch){status.textContent=e.message;submit.disabled=false}}
     finally{if(my===epoch)setBusy(false)}
   };
