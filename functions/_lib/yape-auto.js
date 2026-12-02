@@ -1,6 +1,7 @@
-import {dispatchPaidOrder} from '../api/ciru.js';
+import {dispatchPaidOrder,recoverySchema} from '../api/ciru.js';
 
 export async function autoSchema(db){
+ await recoverySchema(db);
  await db.batch([
   db.prepare("CREATE TABLE IF NOT EXISTS yape_auto_audit (order_id TEXT PRIMARY KEY, payment_id TEXT NOT NULL UNIQUE, approved_at INTEGER NOT NULL)")
  ]);
@@ -31,7 +32,7 @@ export async function autoDiagnostics(env,orderId){
  const blockers=[];if(!enabled)blockers.push('Modo automático deshabilitado');if(o.status!=='review')blockers.push('Pedido no está en revisión');if(!o.code||!submittedInTime)blockers.push('Código ausente o fuera del plazo');if(bank||o.bank_ref||o.payment_id)blockers.push('Pago previamente vinculado o interbancario');if(stats.candidates!==1)blockers.push('No hay una única notificación válida');if(stats.amount_count!==1)blockers.push('El importe no identifica un único abono dentro del plazo');if(stats.ambiguous!==0)blockers.push('Otros pedidos del mismo importe coincidieron en el tiempo');
  return {enabled,status:o.status,codeSubmitted:!!o.code,submittedInTime,bank:!!bank,amountCount:stats.amount_count,candidates:stats.candidates,ambiguous:stats.ambiguous,blockers};
 }
-export async function tryAutoApprove(env,orderId,paymentId=null){
+export async function tryAutoApprove(env,orderId,paymentId=null,waitUntil=null){
  if(!autoEnabled(env))return false;
  const db=env.DB;
  const exists=await db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='yape_orders'").first();
@@ -44,10 +45,14 @@ export async function tryAutoApprove(env,orderId,paymentId=null){
  const sql="UPDATE OR IGNORE yape_orders SET status='paid',payment_id=(SELECT p.id FROM yape_inbox p WHERE "+match+") WHERE id=? AND status='review' AND payment_id IS NULL AND bank_ref IS NULL AND submitted BETWEEN created AND expires AND NOT EXISTS(SELECT 1 FROM bank_payment_claims b WHERE b.order_id=yape_orders.id) AND (SELECT COUNT(*) FROM yape_inbox p WHERE "+match+")=1 AND (SELECT COUNT(*) FROM yape_inbox p WHERE p.cents=yape_orders.cents AND p.received BETWEEN yape_orders.created AND yape_orders.expires)=1 AND NOT EXISTS(SELECT 1 FROM yape_inbox p WHERE "+match+" AND EXISTS(SELECT 1 FROM yape_orders other WHERE "+overlap+"))";
  const out=await db.batch([
   db.prepare(sql).bind(orderId),
-  db.prepare("INSERT INTO yape_auto_audit(order_id,payment_id,approved_at) SELECT id,payment_id,? FROM yape_orders WHERE id=? AND status='paid' AND changes()=1").bind(Date.now(),orderId)
+  db.prepare("INSERT INTO yape_auto_audit(order_id,payment_id,approved_at) SELECT id,payment_id,? FROM yape_orders WHERE id=? AND status='paid' AND changes()=1").bind(Date.now(),orderId),
+  db.prepare("INSERT OR IGNORE INTO ciru_recovery(order_id,attempted,error) SELECT id,?,? FROM yape_orders WHERE id=? AND status='paid' AND product_id>0 AND changes()=1").bind(Date.now(),'Pago confirmado; envío automático en cola.',orderId)
  ]);
  if(out[0].meta.changes!==1)return false;
  const order=await db.prepare("SELECT product_id FROM yape_orders WHERE id=?").bind(orderId).first();
- if(order?.product_id>0){try{await dispatchPaidOrder(env,orderId)}catch{}}
+ if(order?.product_id>0){
+  const work=dispatchPaidOrder(env,orderId).catch(e=>console.error('Ciru automatic dispatch failed',e?.name));
+  if(waitUntil){waitUntil(work);}else{await work;}
+ }
  return true;
 }
