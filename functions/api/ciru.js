@@ -46,14 +46,14 @@ export async function onRequest({request,env}){
    const mappings=(await env.DB.prepare('SELECT * FROM ciru_mapping').all()).results;
    const exists=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='yape_orders'").first();
    const paid=exists?(await env.DB.prepare("SELECT o.id,o.product_id,o.product_name,o.player_id,o.cents,d.state,d.remote_id,d.reference FROM yape_orders o LEFT JOIN ciru_dispatch d ON d.order_id=o.id WHERE o.status='paid' AND o.product_id>0 ORDER BY o.created DESC LIMIT 100").all()).results:[];
-   return json({message:MESSAGE,live:enabled(env),messageConfigured:messageConfigured(),eligible:eligible.map(({id,name,cents,category})=>({id,name,cents,category})),mappings,paid});
+   return json({message:MESSAGE,live:enabled(env),messageConfigured:messageConfigured(),eligible:eligible.map(({id,name,cents,category,unit,min_qty,max_qty})=>({id,name,cents,category,unit,min_qty,max_qty})),mappings,paid});
   }
   if(request.method!=='POST'||request.headers.get('Origin')!==ORIGIN)return json({error:'Solicitud no autorizada'},403);
   const raw=await request.text();if(raw.length>4000)return json({error:'Solicitud demasiado larga'},400);
   const b=JSON.parse(raw);
   if(b.action==='map'){
    const p=eligible.find(x=>x.id===b.productId);
-   if(!p||typeof b.providerId!=='string'||!GIFT_PRODUCTS.has(b.providerId)||!Number.isSafeInteger(b.quantity)||b.quantity<1||b.quantity>10000||!Number.isSafeInteger(b.maxCost)||b.maxCost<1||b.maxCost>p.cents)return json({error:'Mapeo o límite de costo inválido'},400);
+   if(!p||p.unit||typeof b.providerId!=='string'||!GIFT_PRODUCTS.has(b.providerId)||!Number.isSafeInteger(b.quantity)||b.quantity<1||b.quantity>10000||!Number.isSafeInteger(b.maxCost)||b.maxCost<1||b.maxCost>p.cents)return json({error:'Mapeo o límite de costo inválido'},400);
    await env.DB.prepare("INSERT INTO ciru_mapping VALUES(?,?,?,?) ON CONFLICT(product_id) DO UPDATE SET provider_id=excluded.provider_id,quantity=excluded.quantity,max_cost=excluded.max_cost").bind(p.id,b.providerId,b.quantity,b.maxCost).run();
    return json({ok:true});
   }
@@ -78,13 +78,20 @@ export async function dispatchPaidOrder(env,orderId){
   const eligible=(await catalog(env.DB)).filter(p=>p.active===1&&['passes','evo'].includes(p.category));
    const o=await env.DB.prepare("SELECT id,product_id,player_id,cents FROM yape_orders WHERE id=? AND status='paid' AND product_id>0 AND payment_id IS NOT NULL").bind(orderId).first();
    if(!o||!/^\d{5,20}$/.test(o.player_id)||!eligible.some(x=>x.id===o.product_id))return json({error:'Pedido pagado no disponible para CiruStore.'},409);
-   const m=await env.DB.prepare('SELECT * FROM ciru_mapping WHERE product_id=?').bind(o.product_id).first();
+   const local=eligible.find(x=>x.id===o.product_id);
+   let m;
+   if(local.unit){
+    const units=await env.DB.prepare("SELECT quantity FROM yape_order_quantities WHERE order_id=?").bind(o.id).first();
+    if(!units||!Number.isSafeInteger(units.quantity)||units.quantity<local.min_qty||units.quantity>local.max_qty)return json({error:'Cantidad de fragmentos no confirmada.'},409);
+    m={provider_id:'token',quantity:units.quantity,max_cost:o.cents};
+   }else m=await env.DB.prepare('SELECT * FROM ciru_mapping WHERE product_id=?').bind(o.product_id).first();
    if(!m||!GIFT_PRODUCTS.has(m.provider_id))return json({error:'Vincula primero un producto de regalo compatible de CiruStore.'},409);
    const previous=await env.DB.prepare('SELECT state,reference,remote_id FROM ciru_dispatch WHERE order_id=?').bind(o.id).first();
    if(previous)return json({error:'Este pedido ya tiene un intento de envío. Consulta su estado; no lo repitas.',dispatch:previous},409);
    // Verify product, permitted quantity, and current estimated cost before any paid request.
    const products=await ciru(env,'/productos'),p=products.productos?.find(x=>x.id===m.provider_id);
    if(!p||!Number.isSafeInteger(p.min)||!Number.isSafeInteger(p.max)||!Number.isSafeInteger(p.precioCent)||p.precioCent<=0||typeof p.porUnidad!=='boolean'||m.quantity<p.min||m.quantity>p.max)return json({error:'Producto o cantidad no confirmados en el catálogo del proveedor.'},409);
+   if(local.unit&&p.porUnidad!==true)return json({error:'CiruStore no confirma el precio unitario de los fragmentos.'},409);
    const cost=p.porUnidad?p.precioCent*m.quantity:p.precioCent;
    if(!Number.isSafeInteger(cost)||cost<=0||cost>m.max_cost||cost>o.cents)return json({error:'El costo actual supera el límite autorizado.'},409);
    const account=await ciru(env,'/saldo');
