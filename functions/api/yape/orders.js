@@ -48,6 +48,7 @@ async function schema(db){
     db.prepare("CREATE TABLE IF NOT EXISTS yape_approval_audit (order_id TEXT PRIMARY KEY, payment_id TEXT NOT NULL UNIQUE, bank_ref TEXT NOT NULL UNIQUE, admin_id TEXT NOT NULL, approved_at INTEGER NOT NULL)"),
     db.prepare("CREATE TABLE IF NOT EXISTS bank_payment_claims (order_id TEXT PRIMARY KEY REFERENCES yape_orders(id), method TEXT NOT NULL CHECK(method IN ('plin','bank')), sender TEXT NOT NULL, reference TEXT NOT NULL, bank_name TEXT NOT NULL)"),
     db.prepare("CREATE TABLE IF NOT EXISTS payment_receipts (order_id TEXT PRIMARY KEY REFERENCES yape_orders(id), mime TEXT NOT NULL, image_base64 TEXT NOT NULL, digest TEXT NOT NULL UNIQUE, created INTEGER NOT NULL)"),
+    db.prepare("CREATE TABLE IF NOT EXISTS yape_order_quantities (order_id TEXT PRIMARY KEY REFERENCES yape_orders(id), quantity INTEGER NOT NULL CHECK(quantity>0))"),
     db.prepare("CREATE TABLE IF NOT EXISTS yape_cancel_audit (order_id TEXT PRIMARY KEY REFERENCES yape_orders(id), admin_id TEXT NOT NULL, reason TEXT NOT NULL, cancelled_at INTEGER NOT NULL)"),
     db.prepare("CREATE TABLE IF NOT EXISTS yape_delivery_audit (order_id TEXT PRIMARY KEY REFERENCES yape_orders(id), admin_id TEXT NOT NULL, delivered_at INTEGER NOT NULL)"),
     db.prepare("CREATE TABLE IF NOT EXISTS order_ratings (order_id TEXT PRIMARY KEY REFERENCES yape_orders(id), stars INTEGER NOT NULL CHECK(stars BETWEEN 1 AND 5), comment TEXT NOT NULL DEFAULT '' CHECK(length(comment)<=500), rated_at INTEGER NOT NULL)"),
@@ -241,7 +242,9 @@ export async function onRequest({request,env}){
       if(!o||o.cents!==body.expectedCents)return json({error:'Pedido o precio inválido'},409);
       if(o.payment_id===tag&&['paid','delivered'].includes(o.status))return json({ok:true,orderId:id,status:o.status,balanceCent:await balance(env.DB,u.sub)});
       const p=(await catalog(env.DB)).find(x=>x.id===o.product_id&&x.active===1);
-      if(!p||p.cents!==o.cents)return json({error:'El producto o precio cambió. Actualiza la tienda.'},409);
+      const units=await env.DB.prepare("SELECT quantity FROM yape_order_quantities WHERE order_id=?").bind(id).first();
+      const qty=units?.quantity||1;
+      if(!p||(p.unit&&(!units||qty<p.min_qty||qty>p.max_qty))||(!p.unit&&units)||p.cents*qty!==o.cents)return json({error:'El producto o precio cambió. Actualiza la tienda.'},409);
       // Transition the existing unpaid order and debit its owner's balance in one atomic statement.
       const debit=await env.DB.prepare("UPDATE OR IGNORE yape_orders SET status='paid',payment_id=? WHERE id=? AND user_id=? AND product_id>0 AND cents=? AND status='awaiting' AND expires>=? AND payment_id IS NULL AND ("+accountBalanceSQL+")>=?").bind(tag,id,u.sub,o.cents,now,u.sub,u.sub,o.cents).run();
       if(debit.meta.changes!==1){
@@ -267,11 +270,17 @@ export async function onRequest({request,env}){
       const verified=await env.DB.prepare('SELECT data FROM player_cache WHERE id=? AND expires>?').bind(body.playerId,now).first();
       let player;try{player=JSON.parse(verified?.data||'null')}catch{}
       if(player?.valido!==true)return json({error:'Verifica nuevamente tu ID de Free Fire'},409);
+      const qty=body.quantity===undefined?1:body.quantity;
+      if(!Number.isSafeInteger(qty)||(p.unit?(qty<p.min_qty||qty>p.max_qty):qty!==1))return json({error:p.unit?'Selecciona entre '+p.min_qty+' y '+p.max_qty+' unidades.':'Cantidad inválida'},400);
+      const total=p.cents*qty,productName=p.unit?p.name+' × '+qty:p.name;
+      if(!Number.isSafeInteger(total)||total<=0)return json({error:'Importe inválido'},400);
       const id=crypto.randomUUID(),expires=now+TTL;
       // One atomic statement bounds new orders even for simultaneous requests.
-      const created=await env.DB.prepare("INSERT INTO yape_orders(id,user_id,product_id,product_name,player_id,nickname,cents,created,expires) SELECT ?,?,?,?,?,?,?,?,? WHERE (SELECT COUNT(*) FROM yape_orders WHERE user_id=? AND created>?)<5").bind(id,u.sub,p.id,p.name,body.playerId,String(player.nickname||'').slice(0,120),p.cents,now,expires,u.sub,now-TTL).run();
+      const statements=[env.DB.prepare("INSERT INTO yape_orders(id,user_id,product_id,product_name,player_id,nickname,cents,created,expires) SELECT ?,?,?,?,?,?,?,?,? WHERE (SELECT COUNT(*) FROM yape_orders WHERE user_id=? AND created>?)<5").bind(id,u.sub,p.id,productName,body.playerId,String(player.nickname||'').slice(0,120),total,now,expires,u.sub,now-TTL)];
+      if(p.unit)statements.push(env.DB.prepare("INSERT INTO yape_order_quantities(order_id,quantity) SELECT id,? FROM yape_orders WHERE id=? AND changes()=1").bind(qty,id));
+      const [created]=await env.DB.batch(statements);
       if(created.meta.changes!==1)return json({error:'Demasiados pedidos recientes. Espera 15 minutos o contacta a soporte.'},429);
-      return json({orderId:id,cents:p.cents,product:p.name,expires,receiver:{number,name,qr:'/assets/yape-qr.png'},status:'awaiting'});
+      return json({orderId:id,cents:total,product:productName,quantity:qty,expires,receiver:{number,name,qr:'/assets/yape-qr.png'},status:'awaiting'});
     }
     if(body.action==='submit_bank'){
       if(!LIVE_PAYMENTS||env.YAPE_CHECKOUT_ENABLED!=='true')return json({error:'Pagos no habilitados'},503);
