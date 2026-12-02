@@ -12,10 +12,21 @@ export async function onRequest({request,env}){
  const fail=(message,status=400)=>new Response('<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><p>'+esc(message)+'</p><a href="/promociones">Volver a promociones</a></html>',{status,headers});
  try{
  const {products,rows}=await promotionRows(env.DB);
+ const reply=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
+ const orderView=()=>({promotions:rows.map(({id,title,active,position,image,product_id})=>({id,title,active,position,image,available:!product_id||products.some(p=>p.id===product_id&&p.active===1)}))});
+ if(request.method==='GET'&&new URL(request.url).searchParams.get('view')==='order')return reply(orderView());
  if(request.method==='POST'){
  if(request.headers.get('Origin')!==origin)return fail('Acceso restringido',403);
  const length=Number(request.headers.get('Content-Length')||0);if(length>5500000)return fail('Archivo demasiado grande',413);
  const f=await request.formData(),id=Number(f.get('id')),old=rows.find(p=>p.id===id),action=String(f.get('action')||'save');
+ if(action==='reorder'){
+ let order,previous;try{order=JSON.parse(String(f.get('order')||''));previous=JSON.parse(String(f.get('previous')||''))}catch{return reply({error:'Orden inválido'},400)}
+ const current=rows.map(p=>p.id);
+ if(!Array.isArray(order)||!Array.isArray(previous)||order.length!==current.length||new Set(order).size!==current.length||order.some(x=>!Number.isSafeInteger(x)||!current.includes(x)))return reply({error:'La lista de promociones cambió. Actualiza el perfil.'},409);
+ if(JSON.stringify(previous)!==JSON.stringify(current))return reply({error:'El orden cambió en otra sesión. Actualiza el perfil.'},409);
+ if(order.length)await env.DB.batch(order.map((id,i)=>env.DB.prepare('UPDATE storefront_promotions SET position=? WHERE id=?').bind(i*10,id)));
+ return reply({ok:true,order});
+ }
  if(!Number.isSafeInteger(id)||id<0||(id!==0&&!old))return fail('Promoción no encontrada',404);
  if(action==='delete'&&old){await env.DB.prepare('DELETE FROM storefront_promotions WHERE id=?').bind(id).run();return Response.redirect(origin+'/promociones?saved=1',303)}
  if(action!=='save')return fail('Acción inválida');
