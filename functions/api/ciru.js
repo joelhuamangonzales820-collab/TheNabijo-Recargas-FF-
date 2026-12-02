@@ -37,11 +37,11 @@ export async function onRequest({request,env}){
    }
    if(view==='products')return json(await ciru(env,'/productos'));
    if(view==='balance')return json(await ciru(env,'/saldo'));
+   if(view==='movements')return json(await ciru(env,'/movimientos'));
    if(view==='status'){
     const id=q.get('orderId')||'',row=await env.DB.prepare('SELECT * FROM ciru_dispatch WHERE order_id=?').bind(id).first();
     if(!row?.remote_id)return json({error:'No existe identificador confirmado en el proveedor. Reconciliar por referencia antes de repetir.'},409);
-    const result=await ciru(env,'/pedidos/'+encodeURIComponent(row.remote_id));
-    return json({dispatch:row,provider:result});
+    return json(await syncDelivery(env,id));
    }
    const mappings=(await env.DB.prepare('SELECT * FROM ciru_mapping').all()).results;
    const exists=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='yape_orders'").first();
@@ -105,4 +105,30 @@ export async function dispatchPaidOrder(env,orderId){
     return json({error:'Resultado incierto. Revisa CiruStore con esta referencia antes de cualquier otro envío.',reference},502);
    }
  }catch(e){return json({error:'No se pudo completar la operación de CiruStore. Consulta el estado antes de repetir.'},502)}
+}
+
+// Read-only provider lookup; no new purchase or refund is initiated here.
+// A short database lease limits simultaneous polling across customer/admin tabs.
+export async function syncDelivery(env,orderId){
+ const row=await env.DB.prepare('SELECT * FROM ciru_dispatch WHERE order_id=?').bind(orderId).first();
+ if(!row?.remote_id)return {state:row?.state||null,remoteState:row?.remote_state||null,checked:false};
+ const result=()=>({state:row.state,remoteState:row.remote_state,checked:false});
+ if(['delivered','failed','cancelled'].includes(row.state)||!env.CIRU_API_KEY)return result();
+ const now=Date.now();
+ const lease=await env.DB.prepare('UPDATE ciru_dispatch SET updated=? WHERE order_id=? AND updated<=? AND state=? AND remote_id=?').bind(now,orderId,now-20000,row.state,row.remote_id).run();
+ if(lease.meta.changes!==1)return result();
+ const data=await ciru(env,'/pedidos/'+encodeURIComponent(row.remote_id));
+ const p=data.pedido&&typeof data.pedido==='object'?data.pedido:data;
+ if(p.id!=null&&String(p.id)!==row.remote_id)throw Error('Identificador de pedido no coincide');
+ const remote=p.estado;
+ if(!['procesando','enviado','fallido','cancelado'].includes(remote))return result();
+ const refunded=p.reembolsado===true||data.reembolsado===true;
+ // Failed deliveries never credit a customer's wallet automatically.
+ // Only an exact provider confirmation can transition a submitted order to delivered.
+ const next=row.state==='needs_review'?'needs_review':remote==='enviado'?'delivered':remote==='fallido'?(refunded?'failed':'submitted'):remote==='cancelado'?(refunded?'cancelled':'submitted'):'submitted';
+ await env.DB.batch([
+  env.DB.prepare('UPDATE ciru_dispatch SET state=?,remote_state=?,updated=? WHERE order_id=? AND remote_id=? AND updated=?').bind(next,remote,Date.now(),orderId,row.remote_id,now),
+  env.DB.prepare("UPDATE yape_orders SET status='delivered' WHERE id=? AND status='paid' AND payment_id IS NOT NULL AND EXISTS(SELECT 1 FROM ciru_dispatch WHERE order_id=? AND state='delivered' AND remote_id=?)").bind(orderId,orderId,row.remote_id)
+ ]);
+ return {state:next,remoteState:remote,refunded,checked:true};
 }
