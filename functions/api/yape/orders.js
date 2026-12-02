@@ -2,7 +2,7 @@ import {hasAdminAccess,isOwner} from '../../_lib/admin-access.js';
 import {getProfile,ensureProfiles} from '../../_lib/customer-profile.js';
 import {catalog,productGroup,stockState} from '../catalog.js';
 import {dispatchPaidOrder,syncDelivery,checkEvoCheckout,diamondCheckout,supplierSalesOpen,recoverPaidOrder} from '../ciru.js';
-import {autoSchema,autoDiagnostics,tryAutoApprove,rejectAmountMismatch} from '../../_lib/yape-auto.js';
+import {autoSchema,autoDiagnostics,tryAutoApprove,rejectAmountMismatch,sweepUnmatchedReviews} from '../../_lib/yape-auto.js';
 
 const ORIGIN='https://thenabijo.pages.dev';
 const TTL=15*60*1000;
@@ -161,6 +161,7 @@ export async function onRequest({request,env,waitUntil}){
         return json({status:current.status,providerState:state.state,remoteState:state.remoteState});
       }
       if(query.get('view')==='mine'){
+        await sweepUnmatchedReviews(env);
         // Never accept a user ID from the browser. Scope all rows to the verified session.
         const cursor=query.get('before'),cursorId=query.get('beforeId');
         if((cursor===null)!==(cursorId===null))return json({error:'Paginación inválida'},400);
@@ -172,6 +173,7 @@ export async function onRequest({request,env,waitUntil}){
         return json({orders:items,canHideOwnOrders:owner,next:rows.results.length>30?{before:last.created,beforeId:last.id}:null});
       }
       if(!admin)return json({error:'Acceso restringido'},403);
+      await sweepUnmatchedReviews(env);
       const rows=await env.DB.prepare("SELECT o.id,o.product_id,o.product_name,o.player_id,o.nickname,o.cents,o.created,o.expires,o.submitted,o.status,o.code,(SELECT reason FROM yape_cancel_audit WHERE order_id=o.id) AS cancel_reason,EXISTS(SELECT 1 FROM payment_receipts WHERE order_id=o.id) AS has_receipt,(SELECT method FROM bank_payment_claims WHERE order_id=o.id) AS bank_method,(SELECT sender FROM bank_payment_claims WHERE order_id=o.id) AS bank_sender,(SELECT reference FROM bank_payment_claims WHERE order_id=o.id) AS bank_reference,(SELECT bank_name FROM bank_payment_claims WHERE order_id=o.id) AS bank_name,(SELECT stars FROM order_ratings WHERE order_id=o.id) AS rating,(SELECT comment FROM order_ratings WHERE order_id=o.id) AS rating_comment,(SELECT visible FROM review_publication WHERE order_id=o.id) AS review_visible,COALESCE((SELECT a.approved_at FROM yape_approval_audit a WHERE a.order_id=o.id),(SELECT a.approved_at FROM yape_auto_audit a WHERE a.order_id=o.id)) AS approved_at,EXISTS(SELECT 1 FROM yape_auto_audit a WHERE a.order_id=o.id) AS auto_approved,(SELECT COUNT(*) FROM yape_inbox p WHERE p.cents=o.cents AND p.code=o.code AND p.received BETWEEN o.created AND o.expires AND p.status='review' AND NOT EXISTS(SELECT 1 FROM yape_orders used WHERE used.payment_id=p.id)) AS candidates,(SELECT COUNT(*) FROM yape_orders other WHERE other.id<>o.id AND other.status='review' AND other.cents=o.cents AND other.code=o.code AND other.created<=o.expires AND other.expires>=o.created) AS competing_claims FROM yape_orders o WHERE (?=0 OR o.status='review') ORDER BY o.created DESC LIMIT 100").bind(query.get('view')==='pending'?1:0).all();
       const ratings=await env.DB.prepare('SELECT COUNT(*) AS total, AVG(stars) AS average FROM order_ratings').first();
       return json({orders:rows.results,ratings});
