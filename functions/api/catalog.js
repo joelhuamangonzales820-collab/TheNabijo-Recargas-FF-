@@ -97,11 +97,11 @@ await db.batch([
 export async function onRequestGet({env}){
  try{
   const items=(await catalog(env.DB)).filter(p=>p.active===1),paused=await stockState(env.DB);
-  let limits,diamondReady=new Map();try{const {evoProviderLimits,diamondAvailability}=await import('./ciru.js');limits=await evoProviderLimits(env);diamondReady=await diamondAvailability(env,items.filter(p=>p.category==='diamonds'))}catch{}
+  let limits,diamondReady=new Map(),salesOpen=false;try{const {evoProviderLimits,diamondAvailability,supplierSalesOpen}=await import('./ciru.js');salesOpen=await supplierSalesOpen(env);if(salesOpen){limits=await evoProviderLimits(env);diamondReady=await diamondAvailability(env,items.filter(p=>p.category==='diamonds'))}}catch{}
   const products=items.map(({id,name,cents,old,image,category,unit,min_qty,max_qty,sku})=>{
    const remote=unit?limits?.get(sku==='evo-crate'?'crate':'token'):null;
    if(remote?.porUnidad===true){min_qty=remote.min;max_qty=remote.max;}
-   return {id,name,cents,old,image,category,unit,min_qty,max_qty,sku,stockPaused:paused.has(productGroup({name,category,sku})),available:category==='diamonds'?diamondReady.has(id):undefined,bundleQty:/^evo-max-[1-6]-7$/.test(sku||'')?min_qty:null};
+   return {id,name,cents,old,image,category,unit,min_qty,max_qty,sku,stockPaused:!salesOpen||paused.has(productGroup({name,category,sku})),available:category==='diamonds'?diamondReady.has(id):undefined,bundleQty:/^evo-max-[1-6]-7$/.test(sku||'')?min_qty:null};
   });
   return Response.json({products},{headers:{'Cache-Control':'no-store'}});
  }catch{return Response.json({error:'Catálogo no disponible'},{status:503})}
