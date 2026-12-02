@@ -1,6 +1,6 @@
 import {hasAdminAccess,isOwner} from '../../_lib/admin-access.js';
 import {getProfile,ensureProfiles} from '../../_lib/customer-profile.js';
-import {catalog} from '../catalog.js';
+import {catalog,productGroup,stockState} from '../catalog.js';
 import {dispatchPaidOrder,syncDelivery,checkEvoCheckout,diamondCheckout} from '../ciru.js';
 import {autoSchema,autoDiagnostics,tryAutoApprove} from '../../_lib/yape-auto.js';
 
@@ -257,6 +257,7 @@ export async function onRequest({request,env}){
       const qty=units?.quantity||1;
       if(!p||(p.unit&&(!units||!Number.isSafeInteger(qty)||qty<1))||(!p.unit&&units)||p.cents*qty!==o.cents)return json({error:'El producto o precio cambió. Actualiza la tienda.'},409);
       if(p.category==='cards')return json({error:'Próximamente disponible.'},409);
+      if((await stockState(env.DB)).has(productGroup(p)))return json({error:'Producto sin stock. No se descontó saldo.'},409);
       if(p.category==='diamonds'){
         const snap=await env.DB.prepare('SELECT provider_id,diamond_amount,max_cost FROM ciru_diamond_orders WHERE order_id=?').bind(id).first();
         const selected=await diamondCheckout(env,p,o.cents);
@@ -264,7 +265,7 @@ export async function onRequest({request,env}){
       }
       const supplierError=await checkEvoCheckout(env,p,qty,o.cents);if(supplierError)return json({error:supplierError},409);
       // Transition the existing unpaid order and debit its owner's balance in one atomic statement.
-      const debit=await env.DB.prepare("UPDATE OR IGNORE yape_orders SET status='paid',payment_id=? WHERE id=? AND user_id=? AND product_id>0 AND cents=? AND status='awaiting' AND expires>=? AND payment_id IS NULL AND ("+accountBalanceSQL+")>=?").bind(tag,id,u.sub,o.cents,now,u.sub,u.sub,o.cents).run();
+      const debit=await env.DB.prepare("UPDATE OR IGNORE yape_orders SET status='paid',payment_id=? WHERE id=? AND user_id=? AND product_id>0 AND cents=? AND status='awaiting' AND expires>=? AND payment_id IS NULL AND ("+accountBalanceSQL+")>=? AND NOT EXISTS(SELECT 1 FROM store_stock WHERE stock_group=? AND paused=1)").bind(tag,id,u.sub,o.cents,now,u.sub,u.sub,o.cents,productGroup(p)).run();
       if(debit.meta.changes!==1){
         const existing=await env.DB.prepare("SELECT status FROM yape_orders WHERE id=? AND user_id=? AND payment_id=?").bind(id,u.sub,tag).first();
         if(existing&&['paid','delivered'].includes(existing.status))return json({ok:true,orderId:id,status:existing.status,balanceCent:await balance(env.DB,u.sub)});
@@ -285,6 +286,7 @@ export async function onRequest({request,env}){
       const p=(await catalog(env.DB)).find(x=>x.id===body.productId&&x.active===1);
       if(!p)return json({error:'Producto no disponible'},404);
       if(p.category==='cards')return json({error:'Próximamente disponible. No realices pagos por este producto.'},409);
+      if((await stockState(env.DB)).has(productGroup(p)))return json({error:'Producto sin stock. No realices pagos todavía.'},409);
       if(['passes','evo'].includes(p.category)&&body.mailboxEmpty!==true)return json({error:'Confirma que el correo del juego está vacío para recibir el regalo.'},400);
       const verified=await env.DB.prepare('SELECT data FROM player_cache WHERE id=? AND expires>?').bind(body.playerId,now).first();
       let player;try{player=JSON.parse(verified?.data||'null')}catch{}
@@ -298,11 +300,11 @@ export async function onRequest({request,env}){
       const supplierError=await checkEvoCheckout(env,p,qty,total);if(supplierError)return json({error:supplierError},409);
       const id=crypto.randomUUID(),expires=now+TTL;
       // One atomic statement bounds new orders even for simultaneous requests.
-      const statements=[env.DB.prepare("INSERT INTO yape_orders(id,user_id,product_id,product_name,player_id,nickname,cents,created,expires) SELECT ?,?,?,?,?,?,?,?,? WHERE (SELECT COUNT(*) FROM yape_orders WHERE user_id=? AND created>?)<5").bind(id,u.sub,p.id,productName,body.playerId,String(player.nickname||'').slice(0,120),total,now,expires,u.sub,now-TTL)];
+      const statements=[env.DB.prepare("INSERT INTO yape_orders(id,user_id,product_id,product_name,player_id,nickname,cents,created,expires) SELECT ?,?,?,?,?,?,?,?,? WHERE (SELECT COUNT(*) FROM yape_orders WHERE user_id=? AND created>?)<5 AND NOT EXISTS(SELECT 1 FROM store_stock WHERE stock_group=? AND paused=1)").bind(id,u.sub,p.id,productName,body.playerId,String(player.nickname||'').slice(0,120),total,now,expires,u.sub,now-TTL,productGroup(p))];
       if(p.unit)statements.push(env.DB.prepare("INSERT INTO yape_order_quantities(order_id,quantity) SELECT id,? FROM yape_orders WHERE id=? AND changes()=1").bind(qty,id));
       if(diamond)statements.push(env.DB.prepare("INSERT INTO ciru_diamond_orders(order_id,provider_id,diamond_amount,max_cost) SELECT id,?,?,? FROM yape_orders WHERE id=? AND changes()=1").bind(diamond.providerId,diamond.amount,diamond.maxCost,id));
       const [created]=await env.DB.batch(statements);
-      if(created.meta.changes!==1)return json({error:'Demasiados pedidos recientes. Espera 15 minutos o contacta a soporte.'},429);
+      if(created.meta.changes!==1){if((await stockState(env.DB)).has(productGroup(p)))return json({error:'Producto sin stock. No realices pagos todavía.'},409);return json({error:'Demasiados pedidos recientes. Espera 15 minutos o contacta a soporte.'},429);}
       return json({orderId:id,cents:total,product:productName,quantity:qty,expires,receiver:{number,name,qr:'/assets/yape-qr.png'},status:'awaiting'});
     }
     if(body.action==='submit_bank')return json({error:'Utiliza Yape y el código de seguridad de tres dígitos. Si ya pagaste, contacta a soporte.'},409);

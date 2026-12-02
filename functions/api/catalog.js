@@ -14,6 +14,27 @@ export function effectiveCategory(p){
  if(categoryFor(n)==='cards')return 'cards';
  return p.saved_category||categoryFor(p.name);
 }
+export const STOCK_GROUPS={diamonds:'Diamantes',fragments:'Fragmentos evolutivos',crates:'Cajas evolutivas',maxeo:'Maxeos de armas'};
+export function productGroup(p){
+ if(p.sku==='evo-token')return 'fragments';
+ if(p.sku==='evo-crate')return 'crates';
+ if(/^evo-max-[1-6]-7$/.test(p.sku||''))return 'maxeo';
+ if(p.category!=='evo')return p.category;
+ const name=String(p.name).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+ if(/maxeo|maxear|maxim|nivel\s*[1-6]\s*(?:a|al|→|->|–|-)\s*(?:nivel\s*)?7|\bmx[1-6]\b/.test(name))return 'maxeo';
+ if(/caja|crate/.test(name))return 'crates';
+ return 'fragments';
+}
+export async function stockState(db){
+ await db.prepare("CREATE TABLE IF NOT EXISTS store_stock (stock_group TEXT PRIMARY KEY CHECK(stock_group IN ('diamonds','fragments','crates','maxeo')), paused INTEGER NOT NULL CHECK(paused IN (0,1)))").run();
+ const rows=(await db.prepare('SELECT stock_group,paused FROM store_stock').all()).results;
+ return new Set(rows.filter(r=>r.paused===1).map(r=>r.stock_group));
+}
+export async function setStock(db,group,paused){
+ if(!Object.hasOwn(STOCK_GROUPS,group)||typeof paused!=='boolean')throw Error('Stock inválido');
+ await stockState(db);
+ await db.prepare('INSERT INTO store_stock(stock_group,paused) VALUES(?,?) ON CONFLICT(stock_group) DO UPDATE SET paused=excluded.paused').bind(group,paused?1:0).run();
+}
 export const names=['110 diamantes','341 diamantes','572 diamantes','1166 diamantes','2398 diamantes','6160 diamantes','Pase Booyah','Tarjeta semanal','Tarjeta mensual'];
 const defaults=[320,1000,1500,2700,5380,12500,500,700,3000];
 export async function catalog(db){await db.prepare('CREATE TABLE IF NOT EXISTS prices (id INTEGER PRIMARY KEY,cents INTEGER NOT NULL CHECK(cents>0))').run();await db.prepare('CREATE TABLE IF NOT EXISTS catalog (id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT NOT NULL,cents INTEGER NOT NULL,cost INTEGER NOT NULL DEFAULT 0,old INTEGER NOT NULL DEFAULT 0,image TEXT NOT NULL DEFAULT \'\',active INTEGER NOT NULL DEFAULT 1)').run();await db.batch(names.map((n,i)=>db.prepare('INSERT OR IGNORE INTO catalog(id,name,cents) VALUES(?,?,COALESCE((SELECT cents FROM prices WHERE id=?),?))').bind(i+1,n,i,defaults[i])));await db.prepare("CREATE TABLE IF NOT EXISTS catalog_categories (product_id INTEGER PRIMARY KEY REFERENCES catalog(id), category TEXT NOT NULL CHECK(category IN ('diamonds','passes','cards','evo','other')))").run();await db.prepare("CREATE TABLE IF NOT EXISTS catalog_units (product_id INTEGER PRIMARY KEY REFERENCES catalog(id), sku TEXT NOT NULL UNIQUE, min_qty INTEGER NOT NULL, max_qty INTEGER NOT NULL)").run();await db.batch([
@@ -65,12 +86,12 @@ await db.batch([
 ]);return (await db.prepare('SELECT c.*,g.category AS saved_category,u.sku,u.min_qty,u.max_qty FROM catalog c LEFT JOIN catalog_categories g ON g.product_id=c.id LEFT JOIN catalog_units u ON u.product_id=c.id ORDER BY c.id').all()).results.map(p=>({...p,category:effectiveCategory(p),unit:['evo-token','evo-crate'].includes(p.sku)}))}
 export async function onRequestGet({env}){
  try{
-  const items=(await catalog(env.DB)).filter(p=>p.active===1);
+  const items=(await catalog(env.DB)).filter(p=>p.active===1),paused=await stockState(env.DB);
   let limits,diamondReady=new Map();try{const {evoProviderLimits,diamondAvailability}=await import('./ciru.js');limits=await evoProviderLimits(env);diamondReady=await diamondAvailability(env,items.filter(p=>p.category==='diamonds'))}catch{}
   const products=items.map(({id,name,cents,old,image,category,unit,min_qty,max_qty,sku})=>{
    const remote=unit?limits?.get(sku==='evo-crate'?'crate':'token'):null;
    if(remote?.porUnidad===true){min_qty=remote.min;max_qty=remote.max;}
-   return {id,name,cents,old,image,category,unit,min_qty,max_qty,sku,available:category==='diamonds'?diamondReady.has(id):undefined,bundleQty:/^evo-max-[1-6]-7$/.test(sku||'')?min_qty:null};
+   return {id,name,cents,old,image,category,unit,min_qty,max_qty,sku,stockPaused:paused.has(productGroup({name,category,sku})),available:category==='diamonds'?diamondReady.has(id):undefined,bundleQty:/^evo-max-[1-6]-7$/.test(sku||'')?min_qty:null};
   });
   return Response.json({products},{headers:{'Cache-Control':'no-store'}});
  }catch{return Response.json({error:'Catálogo no disponible'},{status:503})}
