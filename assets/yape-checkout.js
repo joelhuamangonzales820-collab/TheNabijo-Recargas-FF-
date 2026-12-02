@@ -61,7 +61,7 @@ function reset(){stopCountdown();epoch++;complete=false;setBusy(false);pay.disab
 window.resetYapeCheckout=reset;
 async function call(data){
   const r=await fetch('/api/yape/orders',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
-  const j=await r.json();if(!r.ok)throw Error(j.error||'No se pudo completar la solicitud');return j;
+  const j=await r.json();if(!r.ok)throw Object.assign(Error(j.error||'No se pudo completar la solicitud'),{code:j.code,balanceCent:j.balanceCent,missingCent:j.missingCent});return j;
 }
 function finish(message,o){complete=true;show(message);const link=node('a','Consultar Mis pedidos');link.href='/mis-pedidos.html';section.append(node('p','Pedido: '+o.orderId,'yp-meta'),link)}
 function walletOption(o){
@@ -76,7 +76,14 @@ function walletOption(o){
     try{
       const j=await call({action:'wallet_buy',orderId:o.orderId,expectedCents:o.cents});
       forget();if(my!==epoch)return;finish('Compra pagada con saldo. Entrega pendiente. Saldo restante: S/ '+(j.balanceCent/100).toFixed(2),o);
-    }catch(e){if(my===epoch){msg.textContent=e.message;button.disabled=false}}
+    }catch(e){if(my===epoch){
+      if(e.code==='INSUFFICIENT_BALANCE'&&Number.isSafeInteger(e.missingCent)&&e.missingCent>0){
+        show('No tienes saldo suficiente para esta compra.');
+        const box=node('div',undefined,'yp-summary');box.append(node('p','Saldo disponible: S/ '+(e.balanceCent/100).toFixed(2)),node('p','Te falta'),node('strong','S/ '+(e.missingCent/100).toFixed(2)));section.append(box);
+        const go=node('button','RECARGAR SALDO POR YAPE','yp-primary');go.type='button';go.onclick=()=>{location.href='/billetera.html?recargar=1&faltante='+encodeURIComponent(e.missingCent)};section.append(go,node('p','La recarga se acredita después de la revisión. Después podrás volver a la tienda y completar tu compra con saldo.'));
+        const back=node('button','VOLVER AL PAGO','yp-wallet');back.type='button';back.onclick=()=>{render(o)};section.append(back);
+      }else{msg.textContent=e.message;button.disabled=false}
+    }}
     finally{if(my===epoch)setBusy(false)}
   };
 }
