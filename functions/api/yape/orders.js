@@ -2,7 +2,7 @@ import {hasAdminAccess,isOwner} from '../../_lib/admin-access.js';
 import {getProfile,ensureProfiles} from '../../_lib/customer-profile.js';
 import {catalog,productGroup,stockState} from '../catalog.js';
 import {dispatchPaidOrder,syncDelivery,checkEvoCheckout,diamondCheckout,supplierSalesOpen,recoverPaidOrder} from '../ciru.js';
-import {autoSchema,autoDiagnostics,tryAutoApprove} from '../../_lib/yape-auto.js';
+import {autoSchema,autoDiagnostics,tryAutoApprove,rejectAmountMismatch} from '../../_lib/yape-auto.js';
 
 const ORIGIN='https://thenabijo.pages.dev';
 const TTL=15*60*1000;
@@ -267,9 +267,14 @@ export async function onRequest({request,env,waitUntil}){
       if(typeof body.orderId!=='string'||!/^[a-f0-9-]{36}$/i.test(body.orderId))return json({error:'Pedido inválido'},400);
       const own=await env.DB.prepare("SELECT status,product_id,submitted FROM yape_orders WHERE id=? AND user_id=?").bind(body.orderId,u.sub).first();
       if(!own)return json({error:'Pedido no encontrado'},404);
-      if(own.status==='review'&&own.submitted!=null){try{await tryAutoApprove(env,body.orderId,null,task=>waitUntil(task))}catch(e){console.error('Yape automatic recheck failed',e?.name)}}
+      if(own.status==='review'&&own.submitted!=null){try{
+        await tryAutoApprove(env,body.orderId,null,task=>waitUntil(task));
+        const pending=await env.DB.prepare("SELECT code FROM yape_orders WHERE id=? AND user_id=? AND status='review'").bind(body.orderId,u.sub).first();
+        if(pending)await rejectAmountMismatch(env.DB,body.orderId,pending.code);
+      }catch(e){console.error('Yape automatic recheck failed',e?.name)}}
       const current=await env.DB.prepare("SELECT status,product_id FROM yape_orders WHERE id=? AND user_id=?").bind(body.orderId,u.sub).first();
-      return json({ok:true,status:current.status,message:['paid','delivered'].includes(current.status)?(current.product_id===0?'Recarga acreditada automáticamente.':'Pago confirmado automáticamente. Consulta el estado de entrega en Mis pedidos.'):'Seguimos verificando el pago. No vuelvas a pagar.'});
+      if(current.status==='cancelled'){const audit=await env.DB.prepare('SELECT reason FROM yape_cancel_audit WHERE order_id=?').bind(body.orderId).first();return json({ok:true,status:'cancelled',message:audit?.reason||'Pedido cancelado. Contacta a soporte si ya pagaste.'});}
+       return json({ok:true,status:current.status,message:['paid','delivered'].includes(current.status)?(current.product_id===0?'Recarga acreditada automáticamente.':'Pago confirmado automáticamente. Consulta el estado de entrega en Mis pedidos.'):'Seguimos verificando el pago. No vuelvas a pagar.'});
     }
     if(body.action==='retry_auto'){
       if(!admin)return json({error:'Acceso restringido'},403);
@@ -381,12 +386,16 @@ export async function onRequest({request,env,waitUntil}){
       if(typeof body.orderId!=='string'||!/^[a-f0-9-]{36}$/i.test(body.orderId))return json({error:'Pedido inválido'},400);
       if(!LIVE_PAYMENTS||env.YAPE_CHECKOUT_ENABLED!=='true')return json({error:'Pagos no habilitados'},503);
       const attempt=await codeAttempt(env.DB,u.sub,body.orderId,body.code,Date.now());
+      if(['accept','pending','retry','invalid'].includes(attempt.outcome)&&await rejectAmountMismatch(env.DB,body.orderId,body.code)){
+        return json({ok:true,orderId:body.orderId,status:'cancelled',code:'AMOUNT_MISMATCH',message:'Pedido cancelado: el importe recibido no coincide con el total. Contacta a soporte si ya pagaste. No vuelvas a pagar.'});
+      }
       if(attempt.blocked_until>Date.now())return blockedReply(attempt.blocked_until);
       if(attempt.outcome==='locked')return json({error:'Cuenta temporalmente bloqueada. No realices pagos.',code:'SECURITY_LOCK'},429);
       if(attempt.outcome==='unavailable')return json({error:'Pedido vencido, ya enviado o no disponible. Contacta a soporte si realizaste un pago.'},409);
       if(attempt.outcome==='invalid')return json({error:'Código incorrecto o no válido para este pedido. Te quedan '+Math.max(0,5-attempt.failures)+' intentos. Si ya pagaste, revisa tu comprobante y no vuelvas a pagar.',code:'CODE_INVALID',remaining:Math.max(0,5-attempt.failures)},409);
       try{await tryAutoApprove(env,body.orderId,null,task=>waitUntil(task))}catch(e){console.error('Yape automatic approval failed',e?.name)}
       const current=await env.DB.prepare("SELECT status,product_id FROM yape_orders WHERE id=? AND user_id=?").bind(body.orderId,u.sub).first();
+      if(current?.status==='cancelled')return json({ok:true,orderId:body.orderId,status:'cancelled',message:'Pedido cancelado. Contacta a soporte si ya pagaste. No vuelvas a pagar.'});
       if(current&&['paid','delivered'].includes(current.status))return json({ok:true,orderId:body.orderId,status:current.status,message:current.product_id===0?'Recarga acreditada automáticamente.':'Pago confirmado automáticamente. Consulta el estado de entrega en Mis pedidos.'});
       return json({ok:true,orderId:body.orderId,status:'review',message:'Estamos verificando tu pago. Si no hay una coincidencia segura, se revisará manualmente. No vuelvas a pagar.'});
     }
