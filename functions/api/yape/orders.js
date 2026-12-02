@@ -32,6 +32,10 @@ async function readReceipt(value){
  if(!mime)return null;const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),x=>x.toString(16).padStart(2,'0')).join('');return {mime,hash,data:value};
  }catch{return null}
 }
+// A three-digit code is not globally unique. Keep one open payment window per exact amount.
+const amountFree="NOT EXISTS(SELECT 1 FROM yape_orders existing WHERE existing.cents=? AND existing.expires>=? AND NOT EXISTS(SELECT 1 FROM yape_cancel_audit ca WHERE ca.order_id=existing.id AND ca.cancelled_at<?))";
+async function amountBusy(db,cents,now){return !(await db.prepare("SELECT CASE WHEN "+amountFree+" THEN 1 ELSE 0 END AS free").bind(cents,now,now).first())?.free}
+const busyAmount=()=>json({error:'Hay otro pedido reciente con este importe. No realices pagos. Intenta nuevamente cuando termine su plazo (máximo 15 minutos).',code:'AMOUNT_BUSY'},409);
 async function approvedResult(env,orderId,message){
  const order=await env.DB.prepare('SELECT product_id FROM yape_orders WHERE id=?').bind(orderId).first();
  if(order?.product_id===0)return json({ok:true,status:'paid',message:'Recarga de billetera acreditada.'});
@@ -205,6 +209,14 @@ export async function onRequest({request,env}){
       if(saved[0].meta.changes!==1)return json({error:'El pedido ya fue procesado, cancelado o no existe. Actualiza el panel. Los pagos aprobados requieren un procedimiento separado.'},409);
       return json({ok:true,status:'cancelled',message:'Pedido cancelado. No se ha realizado ningún reembolso ni envío.'});
     }
+    if(body.action==='check_auto'){
+      if(typeof body.orderId!=='string'||!/^[a-f0-9-]{36}$/i.test(body.orderId))return json({error:'Pedido inválido'},400);
+      const own=await env.DB.prepare("SELECT status,product_id,submitted FROM yape_orders WHERE id=? AND user_id=?").bind(body.orderId,u.sub).first();
+      if(!own)return json({error:'Pedido no encontrado'},404);
+      if(own.status==='review'&&own.submitted!=null){try{await tryAutoApprove(env,body.orderId)}catch(e){console.error('Yape automatic recheck failed',e?.name)}}
+      const current=await env.DB.prepare("SELECT status,product_id FROM yape_orders WHERE id=? AND user_id=?").bind(body.orderId,u.sub).first();
+      return json({ok:true,status:current.status,message:['paid','delivered'].includes(current.status)?(current.product_id===0?'Recarga acreditada automáticamente.':'Pago confirmado automáticamente. Consulta el estado de entrega en Mis pedidos.'):'Seguimos verificando el pago. No vuelvas a pagar.'});
+    }
     if(body.action==='retry_auto'){
       if(!admin)return json({error:'Acceso restringido'},403);
       if(typeof body.orderId!=='string'||!/^[a-f0-9-]{36}$/i.test(body.orderId))return json({error:'Pedido inválido'},400);
@@ -241,8 +253,8 @@ export async function onRequest({request,env}){
       const cents=body.cents;
       if(!Number.isSafeInteger(cents)||cents<100||cents>50000)return json({error:'Ingresa un importe entre S/ 1 y S/ 500'},400);
       const id=crypto.randomUUID(),expires=now+TTL;
-      const created=await env.DB.prepare("INSERT INTO yape_orders(id,user_id,product_id,product_name,player_id,nickname,cents,created,expires) SELECT ?,?,0,'Recarga de billetera','','',?,?,? WHERE (SELECT COUNT(*) FROM yape_orders WHERE user_id=? AND created>?)<5").bind(id,u.sub,cents,now,expires,u.sub,now-TTL).run();
-      if(created.meta.changes!==1)return json({error:'Demasiados pedidos recientes. Espera 15 minutos.'},429);
+      const created=await env.DB.prepare("INSERT INTO yape_orders(id,user_id,product_id,product_name,player_id,nickname,cents,created,expires) SELECT ?,?,0,'Recarga de billetera','','',?,?,? WHERE (SELECT COUNT(*) FROM yape_orders WHERE user_id=? AND created>?)<5 AND "+amountFree).bind(id,u.sub,cents,now,expires,u.sub,now-TTL,cents,now,now).run();
+      if(created.meta.changes!==1){if(await amountBusy(env.DB,cents,now))return busyAmount();return json({error:'Demasiados pedidos recientes. Espera 15 minutos.'},429);}
       return json({orderId:id,cents,expires,receiver,status:'awaiting'});
     }
     if(body.action==='wallet_buy'){
@@ -300,11 +312,11 @@ export async function onRequest({request,env}){
       const supplierError=await checkEvoCheckout(env,p,qty,total);if(supplierError)return json({error:supplierError},409);
       const id=crypto.randomUUID(),expires=now+TTL;
       // One atomic statement bounds new orders even for simultaneous requests.
-      const statements=[env.DB.prepare("INSERT INTO yape_orders(id,user_id,product_id,product_name,player_id,nickname,cents,created,expires) SELECT ?,?,?,?,?,?,?,?,? WHERE (SELECT COUNT(*) FROM yape_orders WHERE user_id=? AND created>?)<5 AND NOT EXISTS(SELECT 1 FROM store_stock WHERE stock_group=? AND paused=1)").bind(id,u.sub,p.id,productName,body.playerId,String(player.nickname||'').slice(0,120),total,now,expires,u.sub,now-TTL,productGroup(p))];
+      const statements=[env.DB.prepare("INSERT INTO yape_orders(id,user_id,product_id,product_name,player_id,nickname,cents,created,expires) SELECT ?,?,?,?,?,?,?,?,? WHERE (SELECT COUNT(*) FROM yape_orders WHERE user_id=? AND created>?)<5 AND NOT EXISTS(SELECT 1 FROM store_stock WHERE stock_group=? AND paused=1) AND "+amountFree).bind(id,u.sub,p.id,productName,body.playerId,String(player.nickname||'').slice(0,120),total,now,expires,u.sub,now-TTL,productGroup(p),total,now,now)];
       if(p.unit)statements.push(env.DB.prepare("INSERT INTO yape_order_quantities(order_id,quantity) SELECT id,? FROM yape_orders WHERE id=? AND changes()=1").bind(qty,id));
       if(diamond)statements.push(env.DB.prepare("INSERT INTO ciru_diamond_orders(order_id,provider_id,diamond_amount,max_cost) SELECT id,?,?,? FROM yape_orders WHERE id=? AND changes()=1").bind(diamond.providerId,diamond.amount,diamond.maxCost,id));
       const [created]=await env.DB.batch(statements);
-      if(created.meta.changes!==1){if((await stockState(env.DB)).has(productGroup(p)))return json({error:'Producto sin stock. No realices pagos todavía.'},409);return json({error:'Demasiados pedidos recientes. Espera 15 minutos o contacta a soporte.'},429);}
+      if(created.meta.changes!==1){if((await stockState(env.DB)).has(productGroup(p)))return json({error:'Producto sin stock. No realices pagos todavía.'},409);if(await amountBusy(env.DB,total,now))return busyAmount();return json({error:'Demasiados pedidos recientes. Espera 15 minutos o contacta a soporte.'},429);}
       return json({orderId:id,cents:total,product:productName,quantity:qty,expires,receiver:{number,name,qr:'/assets/yape-qr.png'},status:'awaiting'});
     }
     if(body.action==='submit_bank')return json({error:'Utiliza Yape y el código de seguridad de tres dígitos. Si ya pagaste, contacta a soporte.'},409);

@@ -64,7 +64,15 @@ async function call(data){
   const r=await fetch('/api/yape/orders',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
   const j=await r.json();if(!r.ok)throw Object.assign(Error(j.error||'No se pudo completar la solicitud'),{code:j.code,balanceCent:j.balanceCent,missingCent:j.missingCent});return j;
 }
-function finish(message,o){complete=true;show(message);const link=node('a','Consultar Mis pedidos');link.href='/mis-pedidos.html';section.append(node('p','Pedido: '+o.orderId,'yp-meta'),link)}
+function finish(message,o){complete=true;stopCountdown();show(message);const link=node('a','Consultar Mis pedidos');link.href='/mis-pedidos.html';section.append(node('p','Pedido: '+o.orderId,'yp-meta'),link)}
+// Webhook and submit are the main triggers. Retry safely during the customer's active checkout if the network or webhook was delayed.
+async function followAutomatic(o,my){
+ for(const delay of [3000,5000,8000,12000,15000,20000,30000]){
+  await new Promise(resolve=>setTimeout(resolve,delay));
+  if(my!==epoch||!modal.open||!complete)return;
+  try{const r=await call({action:'check_auto',orderId:o.orderId});if(my!==epoch||!modal.open)return;if(['paid','delivered'].includes(r.status)){finish(r.message,o);return}if(r.status!=='review')return}catch{}
+ }
+}
 function walletOption(o,label='PAGAR CON SALDO DE MI BILLETERA'){
   const button=node('button',label,'yp-primary yp-choice-confirm'),msg=node('p','','yp-feedback');
   button.type='button';msg.setAttribute('role','status');section.append(button,msg);
@@ -125,7 +133,7 @@ function renderYape(o){
   const back=node('button','CAMBIAR MÉTODO DE PAGO','yp-wallet');back.type='button';back.onclick=()=>{if(!busy&&confirm('Cambia el método solo si todavía no has realizado una transferencia. ¿Continuar?'))render(o)};section.append(back);
   form.onsubmit=async e=>{
     e.preventDefault();if(busy||submit.disabled)return;if(Date.now()>=o.expires){expire(o);return}submit.disabled=true;setBusy(true);const my=epoch;
-    try{const result=await call({action:'submit',orderId:o.orderId,code:input.value.trim()});forget();if(my!==epoch)return;finish(result.message,o)}
+    try{const result=await call({action:'submit',orderId:o.orderId,code:input.value.trim()});forget();if(my!==epoch)return;finish(result.message,o);if(result.status==='review')void followAutomatic(o,my)}
     catch(e){if(my===epoch){status.textContent=e.message;submit.disabled=false}}
     finally{if(my===epoch)setBusy(false)}
   };
@@ -147,7 +155,7 @@ pay.onclick=async()=>{
     o.productId=productId;o.playerId=playerId;o.quantity=quantity;remember(o);
     if(my!==epoch||!dialog.open)return;
     price.textContent='S/ '+(o.cents/100).toFixed(2);render(o);
-  }catch(e){if(my===epoch){show(e.message)}}
+  }catch(e){if(my===epoch){show(e.message);pay.disabled=false}}
   finally{if(my===epoch)setBusy(false)}
 };
 })();

@@ -16,7 +16,9 @@ export async function autoDiagnostics(env,orderId){
  if(!o)return null;
  const stats=await db.prepare("SELECT COUNT(*) AS amount_count,COALESCE(SUM(CASE WHEN p.code=? AND p.status='review' AND NOT EXISTS(SELECT 1 FROM yape_orders used WHERE used.payment_id=p.id) THEN 1 ELSE 0 END),0) AS candidates,COALESCE(SUM(CASE WHEN EXISTS(SELECT 1 FROM yape_orders other WHERE other.id<>? AND other.cents=p.cents AND p.received BETWEEN other.created AND other.expires AND NOT EXISTS(SELECT 1 FROM yape_cancel_audit ca WHERE ca.order_id=other.id AND ca.cancelled_at<p.received)) THEN 1 ELSE 0 END),0) AS ambiguous FROM yape_inbox p WHERE p.cents=? AND p.received BETWEEN ? AND ?").bind(o.code,o.id,o.cents,o.created,o.expires).first();
  const bank=await db.prepare("SELECT 1 AS found FROM bank_payment_claims WHERE order_id=?").bind(orderId).first();
- return {enabled:autoEnabled(env),status:o.status,codeSubmitted:!!o.code,submittedInTime:o.submitted!=null&&o.submitted>=o.created&&o.submitted<=o.expires,bank:!!bank,amountCount:stats.amount_count,candidates:stats.candidates,ambiguous:stats.ambiguous};
+ const enabled=autoEnabled(env),submittedInTime=o.submitted!=null&&o.submitted>=o.created&&o.submitted<=o.expires;
+ const blockers=[];if(!enabled)blockers.push('Modo automático deshabilitado');if(o.status!=='review')blockers.push('Pedido no está en revisión');if(!o.code||!submittedInTime)blockers.push('Código ausente o fuera del plazo');if(bank||o.bank_ref||o.payment_id)blockers.push('Pago previamente vinculado o interbancario');if(stats.candidates!==1)blockers.push('No hay una única notificación válida');if(stats.amount_count!==1)blockers.push('El importe no identifica un único abono dentro del plazo');if(stats.ambiguous!==0)blockers.push('Otros pedidos del mismo importe coincidieron en el tiempo');
+ return {enabled,status:o.status,codeSubmitted:!!o.code,submittedInTime,bank:!!bank,amountCount:stats.amount_count,candidates:stats.candidates,ambiguous:stats.ambiguous,blockers};
 }
 export async function tryAutoApprove(env,orderId,paymentId=null){
  if(!autoEnabled(env))return false;
