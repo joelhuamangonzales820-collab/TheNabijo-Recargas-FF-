@@ -1,10 +1,11 @@
+import {hasAdminAccess} from './_lib/admin-access.js';
 import {promotionRows} from './api/promotions.js';
 const origin='https://thenabijo.pages.dev';
 const headers={'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'};
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 async function isAdmin(request,env){
  if(!env.SESSION_SECRET||env.SESSION_SECRET.length<32||!env.ADMIN_EMAIL)return false;
- try{const s=request.headers.get('Cookie')?.split(';').map(x=>x.trim()).find(x=>x.startsWith('session='))?.slice(8);const [p,h,...rest]=s.split('.');const dec=x=>Uint8Array.from(atob(x.replace(/-/g,'+').replace(/_/g,'/').padEnd(Math.ceil(x.length/4)*4,'=')),c=>c.charCodeAt(0));const enc=new TextEncoder();const key=await crypto.subtle.importKey('raw',enc.encode(env.SESSION_SECRET),{name:'HMAC',hash:'SHA-256'},false,['verify']);if(rest.length||!await crypto.subtle.verify('HMAC',key,dec(h),enc.encode(p)))return false;const u=JSON.parse(new TextDecoder().decode(dec(p)));return u.exp>Date.now()&&!!u.sub&&typeof u.email==='string'&&u.email.toLowerCase()===env.ADMIN_EMAIL.trim().toLowerCase()}catch{return false}
+ try{const s=request.headers.get('Cookie')?.split(';').map(x=>x.trim()).find(x=>x.startsWith('session='))?.slice(8);const [p,h,...rest]=s.split('.');const dec=x=>Uint8Array.from(atob(x.replace(/-/g,'+').replace(/_/g,'/').padEnd(Math.ceil(x.length/4)*4,'=')),c=>c.charCodeAt(0));const enc=new TextEncoder();const key=await crypto.subtle.importKey('raw',enc.encode(env.SESSION_SECRET),{name:'HMAC',hash:'SHA-256'},false,['verify']);if(rest.length||!await crypto.subtle.verify('HMAC',key,dec(h),enc.encode(p)))return false;const u=JSON.parse(new TextDecoder().decode(dec(p)));return u.exp>Date.now()&&await hasAdminAccess(env,u)}catch{return false}
 }
 export async function onRequest({request,env}){
  if(!await isAdmin(request,env))return new Response('Acceso restringido',{status:403,headers});
