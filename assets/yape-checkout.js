@@ -129,18 +129,18 @@ function render(o){
 }
 pay.onclick=async()=>{
   if(busy||pay.disabled)return;
-  const productId=Number(dialog.dataset.productId),playerId=player.value.trim(),my=epoch;
+  const productId=Number(dialog.dataset.productId),quantity=Number(dialog.dataset.quantity||1),playerId=player.value.trim(),my=epoch;
   if(!Number.isSafeInteger(productId)||!productId)return;
   complete=false;pay.disabled=true;
   const prior=stored();
   if(prior&&prior.expires>Date.now()){
-    if(prior.productId!==productId||prior.playerId!==playerId){show('Tienes un pedido reciente. Vuelve a seleccionar su producto e ID o contacta a soporte si ya pagaste.');return}
+    if(prior.productId!==productId||prior.playerId!==playerId||(prior.quantity||1)!==quantity){show('Tienes un pedido reciente. Vuelve a seleccionar su producto e ID o contacta a soporte si ya pagaste.');return}
     price.textContent='S/ '+(prior.cents/100).toFixed(2);render(prior);return;
   }
   setBusy(true);show('Preparando pedido…');
   try{
-    const o=await call({action:'start',productId,playerId,mailboxEmpty:document.querySelector('#mailbox-empty')?.checked===true});
-    o.productId=productId;o.playerId=playerId;remember(o);
+    const o=await call({action:'start',productId,quantity,playerId,mailboxEmpty:document.querySelector('#mailbox-empty')?.checked===true});
+    o.productId=productId;o.playerId=playerId;o.quantity=quantity;remember(o);
     if(my!==epoch||!dialog.open)return;
     price.textContent='S/ '+(o.cents/100).toFixed(2);render(o);
   }catch(e){if(my===epoch){show(e.message)}}
