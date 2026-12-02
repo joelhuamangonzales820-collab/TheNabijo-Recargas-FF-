@@ -88,7 +88,7 @@ function reset(){stopCountdown();epoch++;complete=false;setBusy(false);pay.disab
 window.resetYapeCheckout=reset;
 async function call(data){
   const r=await fetch('/api/yape/orders',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
-  const j=await r.json();if(!r.ok)throw Object.assign(Error(j.error||'No se pudo completar la solicitud'),{code:j.code,balanceCent:j.balanceCent,missingCent:j.missingCent});return j;
+  const j=await r.json();if(!r.ok)throw Object.assign(Error(j.error||'No se pudo completar la solicitud'),{code:j.code,balanceCent:j.balanceCent,missingCent:j.missingCent,blockedUntil:j.blockedUntil});return j;
 }
 function trackingPresentation(status,providerState){
  if(status==='delivered')return {key:'sent',icon:'✓',title:'Enviado',message:'Tu producto fue enviado correctamente. Revisa tu cuenta de Free Fire.',progress:3};
@@ -146,7 +146,7 @@ function walletOption(o,label='PAGAR CON SALDO DE MI BILLETERA'){
         const box=node('div',undefined,'yp-summary');box.append(node('p','Saldo disponible: S/ '+(e.balanceCent/100).toFixed(2)),node('p','Te falta'),node('strong','S/ '+(e.missingCent/100).toFixed(2)));section.append(box);
         const go=node('button','RECARGAR SALDO POR YAPE','yp-primary');go.type='button';go.onclick=()=>{location.href='/billetera.html?recargar=1&faltante='+encodeURIComponent(e.missingCent)};section.append(go,node('p','La recarga se acredita después de la revisión. Después podrás volver a la tienda y completar tu compra con saldo.'));
         const back=node('button','VOLVER AL PAGO','yp-wallet');back.type='button';back.onclick=()=>{render(o)};section.append(back);
-      }else{msg.textContent=e.message;button.disabled=false}
+      }else{window.showSecuritySupport(msg,e);button.disabled=false}
     }}
     finally{if(my===epoch)setBusy(false)}
   };
@@ -189,7 +189,7 @@ function renderYape(o){
   form.onsubmit=async e=>{
     e.preventDefault();if(busy||submit.disabled)return;if(Date.now()>=o.expires){expire(o);return}submit.disabled=true;setBusy(true);const my=epoch;status.textContent='En revisión · verificando tu pago automáticamente…';
     try{const result=await call({action:'submit',orderId:o.orderId,code:input.value.trim()});forget();if(my!==epoch)return;showTracking(o,result.status);if(['review','paid'].includes(result.status))void followAutomatic(o,my,result.status)}
-    catch(e){if(my===epoch){status.textContent=e.message;submit.disabled=false}}
+    catch(e){if(my===epoch){window.showSecuritySupport(status,e);submit.disabled=false}}
     finally{if(my===epoch)setBusy(false)}
   };
   startCountdown(o,timer,clock);
@@ -210,7 +210,7 @@ pay.onclick=async()=>{
     o.productId=productId;o.playerId=playerId;o.quantity=quantity;remember(o);
     if(my!==epoch||!dialog.open)return;
     price.textContent='S/ '+(o.cents/100).toFixed(2);render(o);
-  }catch(e){if(my===epoch){show(e.message);pay.disabled=false}}
+  }catch(e){if(my===epoch){show(e.message);if(e.code==='SECURITY_LOCK'){const help=node('div');window.showSecuritySupport(help,e);section.replaceChildren(help)}pay.disabled=false}}
   finally{if(my===epoch)setBusy(false)}
 };
 })();

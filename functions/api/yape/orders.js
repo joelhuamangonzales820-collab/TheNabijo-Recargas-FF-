@@ -13,7 +13,8 @@ async function securitySchema(db){
  await db.batch([
   db.prepare("CREATE TABLE IF NOT EXISTS yape_security_lock (user_id TEXT PRIMARY KEY, failures INTEGER NOT NULL, window_start INTEGER NOT NULL, blocked_until INTEGER NOT NULL DEFAULT 0)"),
   db.prepare("CREATE TABLE IF NOT EXISTS yape_security_decision (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, outcome TEXT NOT NULL)"),
-  db.prepare("CREATE INDEX IF NOT EXISTS yape_orders_code_recent ON yape_orders(code,submitted)")
+  db.prepare("CREATE INDEX IF NOT EXISTS yape_orders_code_recent ON yape_orders(code,submitted)"),
+  db.prepare("CREATE TABLE IF NOT EXISTS yape_security_unlock_audit (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, admin_id TEXT NOT NULL, reason TEXT NOT NULL, previous_until INTEGER NOT NULL, failures INTEGER NOT NULL, created INTEGER NOT NULL)")
  ]);
 }
 async function securityLock(db,uid){return (await db.prepare("SELECT blocked_until FROM yape_security_lock WHERE user_id=? AND blocked_until>?").bind(uid,Date.now()).first())?.blocked_until||0;}
@@ -124,6 +125,15 @@ export async function onRequest({request,env}){
         if(!receipt)return json({error:'Comprobante no disponible'},404);
         return new Response(Uint8Array.from(atob(receipt.image_base64),c=>c.charCodeAt(0)),{headers:{'Content-Type':receipt.mime,'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; sandbox",'Cross-Origin-Resource-Policy':'same-origin'}});
       }
+      if(query.get('view')==='security_locks'){
+        if(!owner)return json({error:'Acceso restringido'},403);
+        await ensureProfiles(env.DB);
+        const offset=Number(query.get('offset')||0),now=Date.now();
+        if(!Number.isSafeInteger(offset)||offset<0)return json({error:'Paginación inválida'},400);
+        const rows=await env.DB.prepare("SELECT l.user_id,l.failures,l.blocked_until,a.alias,a.name FROM yape_security_lock l LEFT JOIN customer_accounts a ON a.user_id=l.user_id WHERE l.blocked_until>? ORDER BY l.blocked_until DESC,l.user_id LIMIT 51 OFFSET ?").bind(now,offset).all();
+        const audit=await env.DB.prepare("SELECT x.user_id,x.reason,x.created,x.previous_until,x.failures,a.alias,a.name FROM yape_security_unlock_audit x LEFT JOIN customer_accounts a ON a.user_id=x.user_id ORDER BY x.created DESC LIMIT 20").all();
+        return json({locks:rows.results.slice(0,50),next:rows.results.length>50?offset+50:null,audit:audit.results});
+      }
       if(query.get('view')==='admin_wallet'){
         if(!owner)return json({error:'Acceso restringido'},403);
         await ensureProfiles(env.DB);
@@ -172,7 +182,7 @@ export async function onRequest({request,env}){
     if(!body||typeof body!=='object')return json({error:'Solicitud inválida'},400);
     if(raw.length>8000&&body.action!=='submit_bank')return json({error:'Solicitud demasiado larga'},400);
     const now=Date.now();
-    const blockedReply=until=>json({error:'Cuenta temporalmente bloqueada por seguridad. Podrás comprar o verificar nuevamente en '+Math.max(1,Math.ceil((until-Date.now())/60000))+' min. No realices nuevos pagos.',code:'SECURITY_LOCK',blockedUntil:until},429);
+    const blockedReply=until=>json({error:'Cuenta temporalmente bloqueada por seguridad. Podrás comprar o verificar nuevamente en '+Math.max(1,Math.ceil((until-Date.now())/60000))+' min. Comunícate con el administrador si necesitas ayuda. No realices nuevos pagos.',code:'SECURITY_LOCK',blockedUntil:until},429);
     if(['start','wallet_topup','wallet_buy','submit'].includes(body.action)){const until=await securityLock(env.DB,u.sub);if(until)return blockedReply(until);}
     if(['start','wallet_topup','wallet_buy'].includes(body.action)&&!await getProfile(env.DB,u.sub))return json({error:'Crea tu alias en Perfil antes de comprar o recargar.',code:'ALIAS_REQUIRED'},403);
     if(body.action==='hide_own_order'){
@@ -182,6 +192,17 @@ export async function onRequest({request,env}){
       if(!own)return json({error:'Pedido propio no encontrado'},404);
       await env.DB.prepare("INSERT OR IGNORE INTO admin_hidden_orders(order_id,user_id,hidden_at) SELECT id,user_id,? FROM yape_orders WHERE id=? AND user_id=? AND product_id>0").bind(now,body.orderId,u.sub).run();
       return json({ok:true,hidden:true});
+    }
+    if(body.action==='security_unlock'){
+      if(!owner)return json({error:'Acceso restringido'},403);
+      const {userId,expectedUntil}=body,reason=typeof body.reason==='string'?body.reason.trim():'';
+      if(typeof userId!=='string'||!userId||userId.length>200||!Number.isSafeInteger(expectedUntil)||reason.length<5||reason.length>300||body.confirmed!==true)return json({error:'Confirma el desbloqueo e indica un motivo (5 a 300 caracteres).'},400);
+      const result=await env.DB.batch([
+        env.DB.prepare("INSERT INTO yape_security_unlock_audit(id,user_id,admin_id,reason,previous_until,failures,created) SELECT ?,user_id,?,?,blocked_until,failures,? FROM yape_security_lock WHERE user_id=? AND blocked_until=? AND blocked_until>?").bind(crypto.randomUUID(),u.sub,reason,now,userId,expectedUntil,now),
+        env.DB.prepare("UPDATE yape_security_lock SET failures=0,window_start=?,blocked_until=0 WHERE user_id=? AND blocked_until=? AND changes()=1").bind(now,userId,expectedUntil)
+      ]);
+      if(result[0].meta.changes!==1||result[1].meta.changes!==1)return json({error:'El bloqueo venció o cambió. Actualiza la lista.'},409);
+      return json({ok:true,message:'Cuenta desbloqueada. El contador de intentos se reinició.'});
     }
     if(body.action==='wallet_adjust'){
       if(!owner)return json({error:'Acceso restringido'},403);
