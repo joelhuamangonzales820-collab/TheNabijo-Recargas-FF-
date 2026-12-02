@@ -1,7 +1,7 @@
 import {getProfile,ensureProfiles} from '../../_lib/customer-profile.js';
 import {catalog} from '../catalog.js';
 import {dispatchPaidOrder,syncDelivery} from '../ciru.js';
-import {autoSchema,payerHash,tryAutoApprove} from '../../_lib/yape-auto.js';
+import {autoSchema,autoDiagnostics,tryAutoApprove} from '../../_lib/yape-auto.js';
 
 const ORIGIN='https://thenabijo.pages.dev';
 const TTL=15*60*1000;
@@ -77,7 +77,7 @@ export async function onRequest({request,env}){
         if(!o)return json({error:'Pedido no encontrado'},404);
         const last=await env.DB.prepare("SELECT MAX(received) AS last_received,COUNT(*) AS total FROM yape_inbox").first();
         const rows=await env.DB.prepare("SELECT p.received,p.cents,CASE WHEN p.code=? THEN 1 ELSE 0 END AS code_matches,CASE WHEN p.received BETWEEN ? AND ? THEN 1 ELSE 0 END AS in_window,CASE WHEN EXISTS(SELECT 1 FROM yape_orders used WHERE used.payment_id=p.id) THEN 1 ELSE 0 END AS already_used,p.status FROM yape_inbox p WHERE p.received BETWEEN ? AND ? OR (p.cents=? AND p.code=? AND p.received>=?) ORDER BY p.received DESC LIMIT 50").bind(o.code,o.created,o.expires,o.created-300000,o.expires+3600000,o.cents,o.code,o.created-86400000).all();
-        return json({order:{cents:o.cents,created:o.created,expires:o.expires},lastReceived:last.last_received,total:last.total,notifications:rows.results});
+        return json({order:{cents:o.cents,created:o.created,expires:o.expires},lastReceived:last.last_received,total:last.total,notifications:rows.results,automatic:await autoDiagnostics(env,id)});
       }
       if(query.get('view')==='receipt'){
         if(!admin)return json({error:'Acceso restringido'},403);
@@ -193,6 +193,12 @@ export async function onRequest({request,env}){
       if(saved[0].meta.changes!==1)return json({error:'El pedido ya fue procesado, cancelado o no existe. Actualiza el panel. Los pagos aprobados requieren un procedimiento separado.'},409);
       return json({ok:true,status:'cancelled',message:'Pedido cancelado. No se ha realizado ningún reembolso ni envío.'});
     }
+    if(body.action==='retry_auto'){
+      if(!admin)return json({error:'Acceso restringido'},403);
+      if(typeof body.orderId!=='string'||!/^[a-f0-9-]{36}$/i.test(body.orderId))return json({error:'Pedido inválido'},400);
+      const approved=await tryAutoApprove(env,body.orderId);
+      return json({ok:true,approved,automatic:await autoDiagnostics(env,body.orderId),message:approved?'Pago confirmado automáticamente.':'No cumple todas las condiciones de confirmación automática.'});
+    }
     if(body.action==='approve'){
       if(!admin)return json({error:'Acceso restringido'},403);
       if(body.confirmed!==true||typeof body.orderId!=='string'||!/^[a-f0-9-]{36}$/i.test(body.orderId)||typeof body.bankRef!=='string')return json({error:'Confirma la operación real en Yape e ingresa su número de operación'},400);
@@ -284,14 +290,10 @@ export async function onRequest({request,env}){
     if(body.action==='submit'){
       if(typeof body.orderId!=='string'||!/^[a-f0-9-]{36}$/i.test(body.orderId)||typeof body.code!=='string'||!/^\d{3}$/.test(body.code))return json({error:'Ingresa los tres dígitos del código de seguridad'},400);
       if(!LIVE_PAYMENTS||env.YAPE_CHECKOUT_ENABLED!=='true')return json({error:'Pagos no habilitados'},503);
-      const payer=await payerHash(env,body.payerName);
-      // One submission per order. Legacy clients or masked sender names fall back to review.
-      const saved=await env.DB.batch([
-        env.DB.prepare("UPDATE yape_orders SET code=?,submitted=?,status='review' WHERE id=? AND user_id=? AND status='awaiting' AND expires>=? AND payment_id IS NULL").bind(body.code,now,body.orderId,u.sub,now),
-        env.DB.prepare("INSERT INTO yape_auto_claim(order_id,payer_hash) SELECT id,? FROM yape_orders WHERE id=? AND user_id=? AND status='review' AND changes()=1 AND ? IS NOT NULL").bind(payer,body.orderId,u.sub,payer)
-      ]);
-      if(saved[0].meta.changes!==1)return json({error:'Pedido vencido, ya enviado o no disponible. Contacta a soporte si realizaste un pago.'},409);
-      if(payer){try{await tryAutoApprove(env,body.orderId)}catch(e){console.error('Yape automatic approval failed',e?.name)}}
+      // Only one code attempt per order, with no sender name required.
+      const saved=await env.DB.prepare("UPDATE yape_orders SET code=?,submitted=?,status='review' WHERE id=? AND user_id=? AND status='awaiting' AND expires>=? AND payment_id IS NULL").bind(body.code,now,body.orderId,u.sub,now).run();
+      if(saved.meta.changes!==1)return json({error:'Pedido vencido, ya enviado o no disponible. Contacta a soporte si realizaste un pago.'},409);
+      try{await tryAutoApprove(env,body.orderId)}catch(e){console.error('Yape automatic approval failed',e?.name)}
       const current=await env.DB.prepare("SELECT status,product_id FROM yape_orders WHERE id=? AND user_id=?").bind(body.orderId,u.sub).first();
       if(current&&['paid','delivered'].includes(current.status))return json({ok:true,orderId:body.orderId,status:current.status,message:current.product_id===0?'Recarga acreditada automáticamente.':'Pago confirmado automáticamente. Consulta el estado de entrega en Mis pedidos.'});
       return json({ok:true,orderId:body.orderId,status:'review',message:'Estamos verificando tu pago. Si no hay una coincidencia segura, se revisará manualmente. No vuelvas a pagar.'});
