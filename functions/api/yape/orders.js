@@ -6,6 +6,35 @@ import {autoSchema,autoDiagnostics,tryAutoApprove} from '../../_lib/yape-auto.js
 
 const ORIGIN='https://thenabijo.pages.dev';
 const TTL=15*60*1000;
+// Security decisions and counters are committed atomically in D1.
+const HOUR=3600000;
+const unlockedSQL="NOT EXISTS(SELECT 1 FROM yape_security_lock l WHERE l.user_id=? AND l.blocked_until>?)";
+async function securitySchema(db){
+ await db.batch([
+  db.prepare("CREATE TABLE IF NOT EXISTS yape_security_lock (user_id TEXT PRIMARY KEY, failures INTEGER NOT NULL, window_start INTEGER NOT NULL, blocked_until INTEGER NOT NULL DEFAULT 0)"),
+  db.prepare("CREATE TABLE IF NOT EXISTS yape_security_decision (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, outcome TEXT NOT NULL)"),
+  db.prepare("CREATE INDEX IF NOT EXISTS yape_orders_code_recent ON yape_orders(code,submitted)")
+ ]);
+}
+async function securityLock(db,uid){return (await db.prepare("SELECT blocked_until FROM yape_security_lock WHERE user_id=? AND blocked_until>?").bind(uid,Date.now()).first())?.blocked_until||0;}
+async function codeAttempt(db,uid,id,code,now){
+ const key=crypto.randomUUID(),valid=typeof code==='string'&&/^\d{3}$/.test(code),value=valid?code:'';
+ const match=(expr)=>"EXISTS(SELECT 1 FROM yape_inbox p WHERE p.code="+expr+" AND p.cents=o.cents AND p.received BETWEEN o.created AND o.expires AND p.status='review' AND NOT EXISTS(SELECT 1 FROM yape_orders used WHERE used.payment_id=p.id))";
+ const newMatch=match('i.code'),oldMatch=match('o.code');
+ const anyAmount="EXISTS(SELECT 1 FROM yape_inbox p WHERE p.cents=o.cents AND p.received BETWEEN o.created AND o.expires)";
+ const previouslyUsed="EXISTS(SELECT 1 FROM yape_orders prior WHERE prior.id<>o.id AND prior.code=i.code AND prior.payment_id IS NOT NULL AND prior.submitted>=i.cutoff)";
+ const decision="WITH input(id,uid,code,ts,cutoff,attempt) AS (VALUES(?,?,?,?,?,?)) INSERT INTO yape_security_decision(id,user_id,outcome) SELECT i.attempt,i.uid,CASE WHEN EXISTS(SELECT 1 FROM yape_security_lock l WHERE l.user_id=i.uid AND l.blocked_until>i.ts) THEN 'locked' WHEN o.status IN ('paid','delivered') AND o.code=i.code THEN 'retry' WHEN o.id IS NULL OR o.status NOT IN ('awaiting','review') OR o.expires<i.ts OR o.payment_id IS NOT NULL THEN 'unavailable' WHEN length(i.code)<>3 THEN 'invalid' WHEN o.status='review' AND o.code=i.code AND ("+newMatch+" OR NOT "+anyAmount+") AND (NOT "+previouslyUsed+" OR "+newMatch+") THEN 'retry' WHEN "+newMatch+" AND (o.status='awaiting' OR NOT "+oldMatch+") THEN 'accept' WHEN o.status='review' OR "+anyAmount+" OR "+previouslyUsed+" THEN 'invalid' ELSE 'pending' END FROM input i LEFT JOIN yape_orders o ON o.id=i.id AND o.user_id=i.uid";
+ const tally="INSERT INTO yape_security_lock(user_id,failures,window_start,blocked_until) SELECT user_id,1,?,0 FROM yape_security_decision WHERE id=? AND outcome='invalid' ON CONFLICT(user_id) DO UPDATE SET failures=CASE WHEN yape_security_lock.window_start<=excluded.window_start-3600000 OR (yape_security_lock.blocked_until>0 AND yape_security_lock.blocked_until<=excluded.window_start) THEN 1 ELSE yape_security_lock.failures+1 END, blocked_until=CASE WHEN yape_security_lock.window_start<=excluded.window_start-3600000 OR (yape_security_lock.blocked_until>0 AND yape_security_lock.blocked_until<=excluded.window_start) THEN 0 WHEN yape_security_lock.failures+1>=5 THEN excluded.window_start+3600000 ELSE 0 END, window_start=CASE WHEN yape_security_lock.window_start<=excluded.window_start-3600000 OR (yape_security_lock.blocked_until>0 AND yape_security_lock.blocked_until<=excluded.window_start) THEN excluded.window_start ELSE yape_security_lock.window_start END";
+ const result=await db.batch([
+  db.prepare(decision).bind(id,uid,value,now,now-86400000,key),
+  db.prepare(tally).bind(now,key),
+  db.prepare("UPDATE yape_orders SET code=?,submitted=?,status='review' WHERE id=? AND user_id=? AND EXISTS(SELECT 1 FROM yape_security_decision WHERE id=? AND outcome IN ('accept','pending'))").bind(value,now,id,uid,key),
+  db.prepare("SELECT d.outcome,COALESCE(l.failures,0) AS failures,COALESCE(l.blocked_until,0) AS blocked_until FROM yape_security_decision d LEFT JOIN yape_security_lock l ON l.user_id=d.user_id WHERE d.id=?").bind(key),
+  db.prepare("DELETE FROM yape_security_decision WHERE id=?").bind(key)
+ ]);
+ return result[3].results[0];
+}
+
 // Merchant authorized live checkout; deployment must explicitly enable payments.
 const LIVE_PAYMENTS=true;
 const receiver={number:'927806395',name:'Joel Hua*',qr:'/assets/yape-qr.png'};
@@ -76,6 +105,7 @@ export async function onRequest({request,env}){
   try{
     await schema(env.DB);
     await autoSchema(env.DB);
+    await securitySchema(env.DB);
     if(request.method==='GET'){
       const query=new URL(request.url).searchParams;
       if(query.get('view')==='webhook_diagnostics'){
@@ -142,6 +172,8 @@ export async function onRequest({request,env}){
     if(!body||typeof body!=='object')return json({error:'Solicitud inválida'},400);
     if(raw.length>8000&&body.action!=='submit_bank')return json({error:'Solicitud demasiado larga'},400);
     const now=Date.now();
+    const blockedReply=until=>json({error:'Cuenta temporalmente bloqueada por seguridad. Podrás comprar o verificar nuevamente en '+Math.max(1,Math.ceil((until-Date.now())/60000))+' min. No realices nuevos pagos.',code:'SECURITY_LOCK',blockedUntil:until},429);
+    if(['start','wallet_topup','wallet_buy','submit'].includes(body.action)){const until=await securityLock(env.DB,u.sub);if(until)return blockedReply(until);}
     if(['start','wallet_topup','wallet_buy'].includes(body.action)&&!await getProfile(env.DB,u.sub))return json({error:'Crea tu alias en Perfil antes de comprar o recargar.',code:'ALIAS_REQUIRED'},403);
     if(body.action==='hide_own_order'){
       if(!owner)return json({error:'Acceso restringido'},403);
@@ -253,8 +285,8 @@ export async function onRequest({request,env}){
       const cents=body.cents;
       if(!Number.isSafeInteger(cents)||cents<100||cents>50000)return json({error:'Ingresa un importe entre S/ 1 y S/ 500'},400);
       const id=crypto.randomUUID(),expires=now+TTL;
-      const created=await env.DB.prepare("INSERT INTO yape_orders(id,user_id,product_id,product_name,player_id,nickname,cents,created,expires) SELECT ?,?,0,'Recarga de billetera','','',?,?,? WHERE (SELECT COUNT(*) FROM yape_orders WHERE user_id=? AND created>?)<5 AND "+amountFree).bind(id,u.sub,cents,now,expires,u.sub,now-TTL,cents,now,now).run();
-      if(created.meta.changes!==1){if(await amountBusy(env.DB,cents,now))return busyAmount();return json({error:'Demasiados pedidos recientes. Espera 15 minutos.'},429);}
+      const created=await env.DB.prepare("INSERT INTO yape_orders(id,user_id,product_id,product_name,player_id,nickname,cents,created,expires) SELECT ?,?,0,'Recarga de billetera','','',?,?,? WHERE (SELECT COUNT(*) FROM yape_orders WHERE user_id=? AND created>?)<5 AND "+amountFree+" AND "+unlockedSQL).bind(id,u.sub,cents,now,expires,u.sub,now-TTL,cents,now,now,u.sub,Date.now()).run();
+      if(created.meta.changes!==1){const until=await securityLock(env.DB,u.sub);if(until)return blockedReply(until);if(await amountBusy(env.DB,cents,now))return busyAmount();return json({error:'Demasiados pedidos recientes. Espera 15 minutos.'},429);}
       return json({orderId:id,cents,expires,receiver,status:'awaiting'});
     }
     if(body.action==='wallet_buy'){
@@ -277,8 +309,8 @@ export async function onRequest({request,env}){
       }
       const supplierError=await checkEvoCheckout(env,p,qty,o.cents);if(supplierError)return json({error:supplierError},409);
       // Transition the existing unpaid order and debit its owner's balance in one atomic statement.
-      const debit=await env.DB.prepare("UPDATE OR IGNORE yape_orders SET status='paid',payment_id=? WHERE id=? AND user_id=? AND product_id>0 AND cents=? AND status='awaiting' AND expires>=? AND payment_id IS NULL AND ("+accountBalanceSQL+")>=? AND NOT EXISTS(SELECT 1 FROM store_stock WHERE stock_group=? AND paused=1)").bind(tag,id,u.sub,o.cents,now,u.sub,u.sub,o.cents,productGroup(p)).run();
-      if(debit.meta.changes!==1){
+      const debit=await env.DB.prepare("UPDATE OR IGNORE yape_orders SET status='paid',payment_id=? WHERE id=? AND user_id=? AND product_id>0 AND cents=? AND status='awaiting' AND expires>=? AND payment_id IS NULL AND ("+accountBalanceSQL+")>=? AND NOT EXISTS(SELECT 1 FROM store_stock WHERE stock_group=? AND paused=1) AND "+unlockedSQL).bind(tag,id,u.sub,o.cents,now,u.sub,u.sub,o.cents,productGroup(p),u.sub,Date.now()).run();
+      if(debit.meta.changes!==1){const until=await securityLock(env.DB,u.sub);if(until)return blockedReply(until);
         const existing=await env.DB.prepare("SELECT status FROM yape_orders WHERE id=? AND user_id=? AND payment_id=?").bind(id,u.sub,tag).first();
         if(existing&&['paid','delivered'].includes(existing.status))return json({ok:true,orderId:id,status:existing.status,balanceCent:await balance(env.DB,u.sub)});
         const pending=await env.DB.prepare("SELECT id FROM yape_orders WHERE id=? AND user_id=? AND status='awaiting' AND expires>=? AND payment_id IS NULL").bind(id,u.sub,Date.now()).first();
@@ -312,28 +344,22 @@ export async function onRequest({request,env}){
       const supplierError=await checkEvoCheckout(env,p,qty,total);if(supplierError)return json({error:supplierError},409);
       const id=crypto.randomUUID(),expires=now+TTL;
       // One atomic statement bounds new orders even for simultaneous requests.
-      const statements=[env.DB.prepare("INSERT INTO yape_orders(id,user_id,product_id,product_name,player_id,nickname,cents,created,expires) SELECT ?,?,?,?,?,?,?,?,? WHERE (SELECT COUNT(*) FROM yape_orders WHERE user_id=? AND created>?)<5 AND NOT EXISTS(SELECT 1 FROM store_stock WHERE stock_group=? AND paused=1) AND "+amountFree).bind(id,u.sub,p.id,productName,body.playerId,String(player.nickname||'').slice(0,120),total,now,expires,u.sub,now-TTL,productGroup(p),total,now,now)];
+      const statements=[env.DB.prepare("INSERT INTO yape_orders(id,user_id,product_id,product_name,player_id,nickname,cents,created,expires) SELECT ?,?,?,?,?,?,?,?,? WHERE (SELECT COUNT(*) FROM yape_orders WHERE user_id=? AND created>?)<5 AND NOT EXISTS(SELECT 1 FROM store_stock WHERE stock_group=? AND paused=1) AND "+amountFree+" AND "+unlockedSQL).bind(id,u.sub,p.id,productName,body.playerId,String(player.nickname||'').slice(0,120),total,now,expires,u.sub,now-TTL,productGroup(p),total,now,now,u.sub,Date.now())];
       if(p.unit)statements.push(env.DB.prepare("INSERT INTO yape_order_quantities(order_id,quantity) SELECT id,? FROM yape_orders WHERE id=? AND changes()=1").bind(qty,id));
       if(diamond)statements.push(env.DB.prepare("INSERT INTO ciru_diamond_orders(order_id,provider_id,diamond_amount,max_cost) SELECT id,?,?,? FROM yape_orders WHERE id=? AND changes()=1").bind(diamond.providerId,diamond.amount,diamond.maxCost,id));
       const [created]=await env.DB.batch(statements);
-      if(created.meta.changes!==1){if((await stockState(env.DB)).has(productGroup(p)))return json({error:'Producto sin stock. No realices pagos todavía.'},409);if(await amountBusy(env.DB,total,now))return busyAmount();return json({error:'Demasiados pedidos recientes. Espera 15 minutos o contacta a soporte.'},429);}
+      if(created.meta.changes!==1){const until=await securityLock(env.DB,u.sub);if(until)return blockedReply(until);if((await stockState(env.DB)).has(productGroup(p)))return json({error:'Producto sin stock. No realices pagos todavía.'},409);if(await amountBusy(env.DB,total,now))return busyAmount();return json({error:'Demasiados pedidos recientes. Espera 15 minutos o contacta a soporte.'},429);}
       return json({orderId:id,cents:total,product:productName,quantity:qty,expires,receiver:{number,name,qr:'/assets/yape-qr.png'},status:'awaiting'});
     }
     if(body.action==='submit_bank')return json({error:'Utiliza Yape y el código de seguridad de tres dígitos. Si ya pagaste, contacta a soporte.'},409);
     if(body.action==='submit'){
-      if(typeof body.orderId!=='string'||!/^[a-f0-9-]{36}$/i.test(body.orderId)||typeof body.code!=='string'||!/^\d{3}$/.test(body.code))return json({error:'Ingresa los tres dígitos del código de seguridad'},400);
+      if(typeof body.orderId!=='string'||!/^[a-f0-9-]{36}$/i.test(body.orderId))return json({error:'Pedido inválido'},400);
       if(!LIVE_PAYMENTS||env.YAPE_CHECKOUT_ENABLED!=='true')return json({error:'Pagos no habilitados'},503);
-      // One code per order, with idempotent retries. Reusing a recent code on another
-      // order requires a new authenticated, unused notification for that order's amount and time.
-      // Never permanently ban a three-digit code: genuine independent payments can repeat it.
-      const replayGuard="(NOT EXISTS(SELECT 1 FROM yape_orders prior WHERE prior.id<>yape_orders.id AND prior.user_id=yape_orders.user_id AND prior.code=? AND prior.submitted>=?) OR EXISTS(SELECT 1 FROM yape_inbox p WHERE p.code=? AND p.cents=yape_orders.cents AND p.received BETWEEN yape_orders.created AND yape_orders.expires AND p.status='review' AND NOT EXISTS(SELECT 1 FROM yape_orders used WHERE used.payment_id=p.id)))";
-      const recent=now-86400000;
-      const saved=await env.DB.prepare("UPDATE yape_orders SET code=?,submitted=?,status='review' WHERE id=? AND user_id=? AND status='awaiting' AND expires>=? AND payment_id IS NULL AND "+replayGuard).bind(body.code,now,body.orderId,u.sub,now,body.code,recent,body.code).run();
-      if(saved.meta.changes!==1){
-        const prior=await env.DB.prepare("SELECT status,product_id,code,expires FROM yape_orders WHERE id=? AND user_id=?").bind(body.orderId,u.sub).first();
-        if(prior?.status==='awaiting'&&prior.expires>=now)return json({error:'No se pudo validar el código para este nuevo pedido. Si hiciste una nueva transferencia, espera su notificación y vuelve a verificar este mismo pedido. No vuelvas a pagar.',code:'PAYMENT_RECHECK'},409);
-        if(!prior||prior.code!==body.code||!['review','paid','delivered'].includes(prior.status))return json({error:'Pedido vencido, ya enviado o no disponible. Contacta a soporte si realizaste un pago.'},409);
-      }
+      const attempt=await codeAttempt(env.DB,u.sub,body.orderId,body.code,Date.now());
+      if(attempt.blocked_until>Date.now())return blockedReply(attempt.blocked_until);
+      if(attempt.outcome==='locked')return json({error:'Cuenta temporalmente bloqueada. No realices pagos.',code:'SECURITY_LOCK'},429);
+      if(attempt.outcome==='unavailable')return json({error:'Pedido vencido, ya enviado o no disponible. Contacta a soporte si realizaste un pago.'},409);
+      if(attempt.outcome==='invalid')return json({error:'Código incorrecto o no válido para este pedido. Te quedan '+Math.max(0,5-attempt.failures)+' intentos. Si ya pagaste, revisa tu comprobante y no vuelvas a pagar.',code:'CODE_INVALID',remaining:Math.max(0,5-attempt.failures)},409);
       try{await tryAutoApprove(env,body.orderId)}catch(e){console.error('Yape automatic approval failed',e?.name)}
       const current=await env.DB.prepare("SELECT status,product_id FROM yape_orders WHERE id=? AND user_id=?").bind(body.orderId,u.sub).first();
       if(current&&['paid','delivered'].includes(current.status))return json({ok:true,orderId:body.orderId,status:current.status,message:current.product_id===0?'Recarga acreditada automáticamente.':'Pago confirmado automáticamente. Consulta el estado de entrega en Mis pedidos.'});
