@@ -53,8 +53,29 @@ export async function birthdayRoute(r,db,u,admin){
  }
  if(b.action==='claim'){
   if(!isBirthday(stored?.birth_date,p))return json({error:'Solo puedes solicitar el premio el día de tu cumpleaños (hora de Perú)'},403);
-  const saved=await db.prepare("INSERT OR IGNORE INTO birthday_claims(user_id,year,birth_date,status,requested_at) VALUES(?,?,?,'pending',?)").bind(u.sub,year,stored.birth_date,Date.now()).run();
+  const saved=await db.prepare("INSERT OR IGNORE INTO birthday_claims(user_id,year,birth_date,status,requested_at) SELECT ?,?,?,'pending',? WHERE EXISTS(SELECT 1 FROM birthday_profiles WHERE user_id=? AND birth_date=?)").bind(u.sub,year,stored.birth_date,Date.now(),u.sub,stored.birth_date).run();
   return saved.meta.changes===1?json({ok:true}):json({error:'Ya solicitaste tu premio este año'},409);
  }
  return json({error:'Acción inválida'},400);
+}
+
+export async function correctBirthday(r,db,u){
+ let b;try{b=await body(r)}catch{return json({error:'Solicitud inválida'},400)}
+ const today=iso(limaDay());
+ if(typeof b?.userId!=='string'||!b.userId||b.userId.length>200||!validDate(b.birthDate,today)||b.confirmed!==true)return json({error:'Confirma una fecha real válida.'},400);
+ const reason=typeof b.reason==='string'?b.reason.trim():'';
+ if(reason.length<5||reason.length>300)return json({error:'Indica el motivo de la corrección (5 a 300 caracteres).'},400);
+ await ensureBirthdays(db);
+ await db.prepare("CREATE TABLE IF NOT EXISTS birthday_correction_audit (id TEXT PRIMARY KEY,user_id TEXT NOT NULL,admin_id TEXT NOT NULL,old_date TEXT,new_date TEXT NOT NULL,reason TEXT NOT NULL,created_at INTEGER NOT NULL)").run();
+ const old=await db.prepare("SELECT birth_date FROM birthday_profiles WHERE user_id=?").bind(b.userId).first();
+ if((old?.birth_date||null)!==(b.expectedDate||null))return json({error:'La fecha cambió. Actualiza el listado.'},409);
+ if(old?.birth_date===b.birthDate)return json({ok:true,birthDate:b.birthDate,unchanged:true});
+ const id=crypto.randomUUID(),now=Date.now();
+ const rows=await db.batch([
+ db.prepare("INSERT INTO birthday_correction_audit(id,user_id,admin_id,old_date,new_date,reason,created_at) SELECT ?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM customer_accounts WHERE user_id=?) AND (SELECT birth_date FROM birthday_profiles WHERE user_id=?) IS ?").bind(id,b.userId,u.sub,old?.birth_date||null,b.birthDate,reason,now,b.userId,b.userId,old?.birth_date||null),
+ db.prepare("INSERT INTO birthday_profiles(user_id,birth_date,recorded_at) SELECT user_id,new_date,created_at FROM birthday_correction_audit WHERE id=? ON CONFLICT(user_id) DO UPDATE SET birth_date=excluded.birth_date,recorded_at=excluded.recorded_at").bind(id),
+ db.prepare("UPDATE birthday_claims SET status='rejected',reviewed_at=? WHERE user_id=? AND birth_date<>? AND status IN ('pending','approved') AND EXISTS(SELECT 1 FROM birthday_correction_audit WHERE id=?)").bind(now,b.userId,b.birthDate,id)
+ ]);
+ if(rows[0].meta.changes!==1)return json({error:'La cuenta o fecha cambió. Actualiza el listado.'},409);
+ return json({ok:true,birthDate:b.birthDate,rejected:rows[2].meta.changes});
 }
