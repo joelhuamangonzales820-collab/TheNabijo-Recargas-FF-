@@ -22,12 +22,11 @@ export async function vipSchema(db){
  ]);
 }
 export async function vipProfile(db,uid,owner=false){
- const s=await db.prepare("SELECT * FROM vip_settings WHERE id=1").first();
- const tiers=[defaults[0],...['silver','gold','diamond','legend'].map((k,i)=>({name:defaults[i+1].name,minCent:s[k+'_min'],bps:s[k+'_bps']}))];
+ const {enabled,tiers}=await readVipSettings(db);
  const spentCent=(await db.prepare("SELECT COALESCE(SUM(cents),0) AS total FROM yape_orders WHERE user_id=? AND product_id>0 AND status='delivered' AND payment_id IS NOT NULL").bind(uid).first()).total;
  const cashbackCent=(await db.prepare("SELECT COALESCE(SUM(delta_cent),0) AS total FROM wallet_adjustments WHERE user_id=? AND admin_id='system:vip'").bind(uid).first()).total;
  const rank=tiers.reduce((n,t,i)=>spentCent>=t.minCent?i:n,0);
- return {enabled:!!s.enabled,tiers,spentCent,cashbackCent,rank,canManage:owner};
+ return {enabled,tiers,spentCent,cashbackCent,rank,canManage:owner};
 }
 export async function saveVip(db,body){
  const t=body.tiers;
@@ -35,3 +34,11 @@ export async function saveVip(db,body){
  await db.prepare("UPDATE vip_settings SET enabled=?,silver_min=?,gold_min=?,diamond_min=?,legend_min=?,silver_bps=?,gold_bps=?,diamond_bps=?,legend_bps=? WHERE id=1").bind(body.enabled?1:0,...t.map(x=>x.minCent),...t.map(x=>x.bps)).run();
  return true;
 }
+
+export async function readVipSettings(db){
+ const exists=await db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='vip_settings'").first();
+ const s=exists?await db.prepare("SELECT * FROM vip_settings WHERE id=1").first():null;
+ const tiers=s?[defaults[0],...['silver','gold','diamond','legend'].map((k,i)=>({name:defaults[i+1].name,minCent:s[k+'_min'],bps:s[k+'_bps']}))]:defaults;
+ return {enabled:!!s?.enabled,tiers};
+}
+export function rankForSpend(tiers,spentCent){return tiers.reduce((rank,t,i)=>spentCent>=t.minCent?i:rank,0)}
