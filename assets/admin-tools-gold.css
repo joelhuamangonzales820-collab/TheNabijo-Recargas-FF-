@@ -1,0 +1,33 @@
+/* Shared owner-only theme for administration tools, never the public shop. */
+body[data-admin-tool-theme="gold"]{--ag-light:#fff0c5;--ag-gold:#edc773;--ag-edge:#a78443;--ag-deep:#70501f;--ag-panel:#302519;--ag-dark:#14110d;--ag-card:linear-gradient(145deg,#332719,#17130e);--ag-metal:linear-gradient(145deg,#fff0bd,#d8aa51);min-height:100vh;background:radial-gradient(ellipse at 85% 0,#b88a382c,transparent 45%),repeating-linear-gradient(135deg,transparent 0 34px,#ffd36a05 35px 36px),linear-gradient(160deg,#211a10,#0d0c0a 70%) fixed!important;color:#f8efde}
+body[data-admin-tool-theme="gold"]::before,body[data-admin-tool-theme="gold"]::after{opacity:.15}
+body[data-admin-tool-theme="gold"] :is(h1,h2,h3){color:var(--ag-light)}
+body[data-admin-tool-theme="gold"] h1{text-shadow:0 2px 0 #74501e,0 0 14px #ffca4128}
+body[data-admin-tool-theme="gold"] :is(p,small,label,dt,.hint,.muted,.note,.legend,.week span){color:#d9cdb8}
+body[data-admin-tool-theme="gold"] :is(a,.kicker,.tn-admin-kicker){color:var(--ag-gold)}
+body[data-admin-tool-theme="gold"] :is(.tn-customer-header,.tn-admin-top,.hero,.panel,.promo-card,.metric,.stat,.catalog-admin,.tn-admin-hero,.wallet-panel){background:var(--ag-card)!important;border-color:var(--ag-edge)!important;box-shadow:0 8px 22px #0004,inset 0 1px 0 #ffe3a31a}
+body[data-admin-tool-theme="gold"]:not([data-admin-tool-page="clientes"]) :is(main>section,body>section,article,.person,.entry){background:var(--ag-card);border:1px solid var(--ag-edge);border-radius:14px}
+body[data-admin-tool-theme="gold"] :is(.tn-customer-back,.tn-customer-link,.tn-nav-button,.nav a,.link){background:var(--ag-card)!important;border:1px solid var(--ag-edge)!important;color:var(--ag-light)!important;border-radius:12px;box-shadow:0 3px 0 #49351a;text-decoration:none}
+body[data-admin-tool-theme="gold"] :is(input:not([type=checkbox]):not([type=radio]),textarea,select){background:#110e0b!important;border-color:#947443!important;color:#fff4df!important;color-scheme:dark;max-width:100%}
+body[data-admin-tool-theme="gold"] :is(input[type=checkbox],input[type=radio]){accent-color:#edc773}
+body[data-admin-tool-theme="gold"] button:not(.day):not(.danger):not(.remove):not(.off):not(.cancel-order):not(.confirm-order):not(.save):not(.tn-bell):not(.tn-close):not(.tn-birthday-edit){background:var(--ag-card);color:var(--ag-light);border:1px solid var(--ag-edge);border-radius:10px;box-shadow:0 2px 0 #49351a}
+body[data-admin-tool-theme="gold"] :is(button[type=submit],.tabs button[aria-pressed=true],#refresh):not(.danger):not(.remove):not(.off):not(.cancel-order):not(.save){background:var(--ag-metal);color:#20170d;border-color:#fff0bd}
+body[data-admin-tool-theme="gold"] button:is(.danger,.remove,.off,.cancel-order){background:linear-gradient(145deg,#9e3848,#601e2b)!important;color:#fff0f2!important;border:1px solid #e18d96!important}
+body[data-admin-tool-theme="gold"] button:is(.save,.confirm-order){background:linear-gradient(145deg,#326747,#193a29)!important;color:#e1f9e5!important;border:1px solid #7fb58a!important}
+body[data-admin-tool-theme="gold"] :is(.paid-note,.used,.notice,.metric.profit strong,.stat:nth-child(3) strong){color:#b6f2c6}
+body[data-admin-tool-theme="gold"] :is(.warning,#ratings){color:#ffe29a}
+body[data-admin-tool-theme="gold"] :is(.metric strong,.stat strong,.entry .amount){color:var(--ag-light)}
+body[data-admin-tool-theme="gold"] .entry[data-type=topup] .amount,body[data-admin-tool-theme="gold"] .metric.profit strong,body[data-admin-tool-theme="gold"] .stat:nth-child(3) strong{color:#a8efc8}
+body[data-admin-tool-theme="gold"] .day:not(.active):not(.partial):not(.negative){background:#221b12;border-color:#8f704355;color:#e9d7b1}
+body[data-admin-tool-theme="gold"] .day .sub{color:#d4c5aa}
+body[data-admin-tool-theme="gold"] :is(.receipt,.preview,pre){background:#15110e;border-color:var(--ag-edge);color:#f4e5c9}
+body[data-admin-tool-theme="gold"] dialog:not(.tn-notifications):not(.tn-birthday-dialog){background:var(--ag-card);color:#fff4df;border-color:var(--ag-edge)!important}
+body[data-admin-tool-theme="gold"] :is(button,a,input,select,textarea):focus-visible{outline:2px solid #ffe3a0;outline-offset:3px}
+body[data-admin-tool-theme="gold"] button:disabled{opacity:.55;cursor:default}
+body[data-admin-tool-theme="gold"] [hidden]{display:none!important}
+/* Preserve client rank surfaces and their descendants; existing directory theme supplies their colors. */
+body[data-admin-tool-theme="gold"][data-admin-tool-page="clientes"] #list article[data-vip-rank] :is(h2,h3,p,small,label,button,a){color:var(--rank-light,#fff0c5)}
+body[data-admin-tool-theme="gold"][data-admin-tool-page="clientes"] #list article[data-vip-rank] button:not(.tn-birthday-edit),body[data-admin-tool-theme="gold"][data-admin-tool-page="clientes"] #list article[data-vip-rank] .tn-nav-button{background:linear-gradient(145deg,var(--rank-panel),var(--rank-dark))!important;border-color:var(--rank-edge)!important;color:var(--rank-light)!important}
+body[data-admin-tool-theme="gold"] .tn-admin-tool-label{display:inline-flex;align-items:center;gap:6px;font-size:10px;letter-spacing:.09em;font-weight:850;color:var(--ag-gold);margin:5px 0 8px}
+.tn-admin-tool-label .vip-insignia,.tn-admin-tool-label svg{display:block;width:29px;height:29px;flex:none}
+@media(prefers-reduced-motion:reduce){body[data-admin-tool-theme="gold"] *{transition:none!important}}
