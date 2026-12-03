@@ -269,7 +269,7 @@ export async function onRequest({request,env,waitUntil}){
         return json({movements:rows.results.slice(0,50),next:rows.results.length>50?offset+50:null,totals});
       }
       if(query.get('view')==='wallet'){
-        const rows=await env.DB.prepare("SELECT id,cents,created,expires,(SELECT reason FROM yape_cancel_audit WHERE order_id=yape_orders.id) AS cancel_reason,CASE WHEN status='awaiting' AND expires<? THEN 'expired' ELSE status END AS status,CASE WHEN product_id=0 THEN 'credit' ELSE 'debit' END AS kind FROM yape_orders WHERE user_id=? AND (product_id=0 OR payment_id LIKE 'wallet:%') ORDER BY created DESC LIMIT 100").bind(Date.now(),u.sub).all();
+        const rows=await env.DB.prepare("SELECT id,product_name,cents,created,expires,(SELECT reason FROM yape_cancel_audit WHERE order_id=yape_orders.id) AS cancel_reason,CASE WHEN status='awaiting' AND expires<? THEN 'expired' ELSE status END AS status,CASE WHEN product_id=0 THEN 'credit' ELSE 'debit' END AS kind FROM yape_orders WHERE user_id=? AND (product_id=0 OR payment_id LIKE 'wallet:%') ORDER BY created DESC LIMIT 100").bind(Date.now(),u.sub).all();
         const adjustments=await env.DB.prepare("SELECT id,ABS(delta_cent) AS cents,created,'paid' AS status,CASE WHEN delta_cent>0 THEN 'adjust_credit' ELSE 'adjust_debit' END AS kind,reason FROM wallet_adjustments WHERE user_id=? ORDER BY created DESC LIMIT 100").bind(u.sub).all();
         return json({balanceCent:await balance(env.DB,u.sub),movements:[...rows.results,...adjustments.results].sort((a,b)=>b.created-a.created).slice(0,100)});
       }
