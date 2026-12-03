@@ -1,0 +1,33 @@
+/* Visitor presentation only: disappears as soon as authenticated controls replace #googleLogin. */
+body:has(#googleLogin) header{background:radial-gradient(ellipse at 12% 0,#254c79 0,transparent 65%),linear-gradient(145deg,#152f50,#0b1b30)!important;border-color:#7696b6!important;box-shadow:0 9px 26px #03091355}
+body:has(#googleLogin) #cuentaGoogle{display:flex;flex-wrap:wrap;gap:8px!important;align-items:center;min-width:0}
+body:has(#googleLogin) :is(#googleLogin,#account-prompt a,#login-required a,#drawer-login){position:relative;isolation:isolate;overflow:hidden;display:flex!important;align-items:center;justify-content:center;gap:11px;min-height:49px;border:1px solid #b8c9df!important;border-radius:14px;background:linear-gradient(150deg,#fff,#eef3fa)!important;color:#172033!important;box-shadow:0 3px 0 #8c9eb8,0 6px 18px #03091660!important;font:750 14px/1.3 system-ui;text-decoration:none;transition:transform .18s,box-shadow .18s,filter .18s}
+body:has(#googleLogin) #googleLogin{padding:12px 16px!important;min-width:220px}
+body:has(#googleLogin) :is(#googleLogin,#account-prompt a,#login-required a,#drawer-login)::before{content:none!important;display:none!important}
+.tn-guest-google{width:21px;height:21px;flex:none;display:block}
+.tn-guest-arrow{margin-left:auto;font-size:20px;line-height:1;color:#536680}
+body:has(#googleLogin) :is(#googleLogin,#account-prompt a,#login-required a,#drawer-login)::after{content:"";position:absolute;inset:0;z-index:2;pointer-events:none;background:linear-gradient(110deg,transparent 35%,#fff9 50%,transparent 65%);transform:translateX(-130%);animation:tn-guest-sheen 5.8s ease-in-out 2}
+@keyframes tn-guest-sheen{0%,28%{transform:translateX(-130%)}65%,100%{transform:translateX(130%)}}
+body:has(#googleLogin) :is(#googleLogin,#account-prompt a,#login-required a,#drawer-login):hover{transform:translateY(-2px);filter:brightness(1.04)}
+body:has(#googleLogin) :is(#googleLogin,#account-prompt a,#login-required a,#drawer-login):active{transform:translateY(2px);box-shadow:0 1px 0 #8c9eb8!important}
+body:has(#googleLogin) .tn-guest-trust{display:flex;align-items:center;gap:7px;flex-wrap:wrap;color:#d4e5f8;font:600 11px/1.4 system-ui;min-width:0;flex:1 1 100%;padding:4px 2px}
+.tn-guest-trust svg{width:15px;height:15px;color:#a1e9c4;flex:none}
+.tn-guest-trust span{color:inherit}
+body:has(#googleLogin) #menu-open{background:linear-gradient(150deg,#284b72,#142944);border-color:#7399c5;box-shadow:inset 0 1px 0 #c5e3ff25,0 4px 10px #0004}
+body:has(#googleLogin) header .whatsapp-support,body:has(#googleLogin) .whatsapp-group{background:linear-gradient(145deg,#65ee99,#25d366 55%,#1eb85a)!important;border-color:#82f1af!important;box-shadow:0 3px 0 #147b41,0 7px 18px #25d36624!important}
+body:has(#googleLogin) #birthday-promo{background:radial-gradient(ellipse at top right,#b48b2a25,transparent 65%),linear-gradient(145deg,#223b5e,#111f36)!important;border-color:#d2ad59!important;box-shadow:0 8px 20px #0004}
+body:has(#googleLogin) #birthday-promo>span:last-child{background:linear-gradient(145deg,#fff0a7,#f4c34d)!important;box-shadow:0 3px 0 #ad7b25,0 6px 15px #e6b94a25;min-height:44px;display:flex;align-items:center;justify-content:center}
+body:has(#googleLogin) #account-prompt{position:relative;background:radial-gradient(ellipse at 90% 0,#315a8b55,transparent 70%),linear-gradient(145deg,#1d385c,#0e1b2d)!important;border-color:#7096bc!important;padding:18px;box-shadow:0 9px 26px #0005}
+body:has(#googleLogin) #account-prompt b{display:block;font-size:20px;color:#fff2cc;letter-spacing:-.02em}
+body:has(#googleLogin) #account-prompt p{font-size:14px;line-height:1.5;margin:9px 0 14px}
+body:has(#googleLogin) #account-prompt a,body:has(#googleLogin) #login-required a{width:100%;padding:13px}
+body:has(#googleLogin) .tn-guest-features{display:flex;flex-wrap:wrap;gap:7px;margin-top:14px}
+.tn-guest-features span{display:inline-flex;align-items:center;gap:5px;border:1px solid #8cb5dc44;border-radius:8px;padding:6px 8px;color:#dcecff;background:#0a162780;font-size:11px;line-height:1.3}
+.tn-guest-features svg{width:14px;height:14px;flex:none;color:#b6e6ce}
+body:has(#googleLogin) #tn-track-launch{background:linear-gradient(145deg,#24496d,#11243b)!important;border-color:#e2c17a!important;box-shadow:0 4px 0 #66512a,0 7px 20px #0006!important;color:#ffe5ad}
+body:has(#googleLogin) #catalogo article button:not(:disabled),body:has(#googleLogin) #banner-action button:not(:disabled){background:linear-gradient(145deg,#fff0a7,#f7c94d 65%,#e9ae33)!important;border:1px solid #ffeaa0;color:#20170d;box-shadow:0 3px 0 #9b6c1a,0 7px 14px #0004}
+body:has(#googleLogin) #nav-drawer>a:not([hidden]):not(.whatsapp-support):not(#drawer-login){background:linear-gradient(145deg,#223e60,#142a43);border-color:#648ab560}
+body:has(#googleLogin) #login-required{background:linear-gradient(145deg,#243e5f,#101f35);border-color:#81a8ce;color:white}
+body:has(#googleLogin) :is(#googleLogin,#account-prompt a,#login-required a,#drawer-login,#menu-open,.whatsapp-group,#birthday-promo,#tn-track-launch):focus-visible{outline:3px solid #ffe08a;outline-offset:3px}
+@media(max-width:600px){body:has(#googleLogin) #cuentaGoogle{width:100%}body:has(#googleLogin) #googleLogin{flex:1 1 100%;width:100%;min-width:0}body:has(#googleLogin) .tn-guest-trust{justify-content:center;text-align:center;font-size:11px}}
+@media(prefers-reduced-motion:reduce){body:has(#googleLogin) :is(#googleLogin,#account-prompt a,#login-required a,#drawer-login)::after{animation:none!important;display:none}body:has(#googleLogin) :is(#googleLogin,#account-prompt a,#login-required a,#drawer-login){transition:none!important}}
