@@ -1,7 +1,7 @@
 import {hasAdminAccess,isOwner} from '../../_lib/admin-access.js';
 import {getProfile,ensureProfiles} from '../../_lib/customer-profile.js';
 import {catalog,productGroup,stockState} from '../catalog.js';
-import {dispatchPaidOrder,syncDelivery,checkEvoCheckout,diamondCheckout,supplierSalesOpen,recoverPaidOrder,reconcileSupplierCosts} from '../ciru.js';
+import {dispatchPaidOrder,syncDelivery,checkEvoCheckout,diamondCheckout,supplierSalesOpen,recoverPaidOrder,reconcileSupplierCosts,evoProviderLimits,diamondProduct,evoSelection} from '../ciru.js';
 import {autoSchema,autoDiagnostics,tryAutoApprove,rejectAmountMismatch,sweepUnmatchedReviews} from '../../_lib/yape-auto.js';
 
 const ORIGIN='https://thenabijo.pages.dev';
@@ -178,7 +178,36 @@ export async function onRequest({request,env,waitUntil}){
         if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)||Number(month.slice(0,4))<2000||Number(month.slice(0,4))>2099)return json({error:'Mes inválido'},400);
         const start=Date.parse(month+'-01T00:00:00-05:00'),endDate=new Date(start-18000000);endDate.setUTCMonth(endDate.getUTCMonth()+1);const end=endDate.getTime()+18000000;
         const rows=await env.DB.prepare("WITH paid AS (SELECT o.product_id,o.cents,COALESCE(aa.approved_at,ma.approved_at,o.submitted,o.created) AS paid_at,CASE WHEN aa.approved_at IS NULL AND ma.approved_at IS NULL THEN 1 ELSE 0 END AS approximate_date,CASE WHEN d.state NOT IN ('failed','cancelled','needs_review') THEN sc.cost_cent ELSE NULL END AS confirmed_cost FROM yape_orders o LEFT JOIN yape_auto_audit aa ON aa.order_id=o.id LEFT JOIN yape_approval_audit ma ON ma.order_id=o.id LEFT JOIN order_supplier_costs sc ON sc.order_id=o.id LEFT JOIN ciru_dispatch d ON d.order_id=o.id WHERE o.status IN ('paid','delivered')), daily AS (SELECT strftime('%Y-%m-%d',paid_at/1000,'unixepoch','-5 hours') AS day,* FROM paid WHERE paid_at>=? AND paid_at<?) SELECT day,COUNT(CASE WHEN product_id>0 THEN 1 END) AS orders,COALESCE(SUM(CASE WHEN product_id>0 THEN cents ELSE 0 END),0) AS salesCent,COALESCE(SUM(CASE WHEN product_id=0 THEN cents ELSE 0 END),0) AS topupCent,COALESCE(SUM(CASE WHEN product_id>0 AND confirmed_cost IS NOT NULL THEN cents ELSE 0 END),0) AS verifiedSalesCent,COALESCE(SUM(CASE WHEN product_id>0 AND confirmed_cost IS NOT NULL THEN confirmed_cost ELSE 0 END),0) AS supplierCostCent,COALESCE(SUM(CASE WHEN product_id>0 AND confirmed_cost IS NOT NULL THEN cents-confirmed_cost ELSE 0 END),0) AS confirmedProfitCent,COUNT(CASE WHEN product_id>0 AND confirmed_cost IS NULL THEN 1 END) AS unknownOrders,COUNT(CASE WHEN product_id>0 AND approximate_date=1 THEN 1 END) AS approximateDates FROM daily GROUP BY day ORDER BY day").bind(start,end).all();
-        return json({month,days:rows.results});
+        // Exact historical costs take priority. Current provider prices are estimates only,
+        // calculated at read time and never persisted as actual charges.
+        const days=rows.results.map(r=>({...r,estimatedOrders:0,estimatedCostCent:0,estimatedSalesCent:0}));
+        let catalogAvailable=true;
+        if(days.some(r=>r.unknownOrders>0)){
+          try{
+            const [prices,local]=await Promise.all([evoProviderLimits(env,true),catalog(env.DB)]);
+            const products=new Map(local.map(p=>[p.id,p]));
+            const missing=(await env.DB.prepare("SELECT o.product_id,o.product_name,o.cents,COALESCE(aa.approved_at,ma.approved_at,o.submitted,o.created) AS paid_at,d.provider_id,d.quantity AS dispatch_qty,d.state,dd.provider_id AS diamond_provider,oq.quantity AS order_qty FROM yape_orders o LEFT JOIN yape_auto_audit aa ON aa.order_id=o.id LEFT JOIN yape_approval_audit ma ON ma.order_id=o.id LEFT JOIN order_supplier_costs sc ON sc.order_id=o.id LEFT JOIN ciru_dispatch d ON d.order_id=o.id LEFT JOIN ciru_diamond_orders dd ON dd.order_id=o.id LEFT JOIN yape_order_quantities oq ON oq.order_id=o.id WHERE o.product_id>0 AND o.status IN ('paid','delivered') AND sc.order_id IS NULL AND (d.state IS NULL OR d.state IN ('submitted','delivered')) AND COALESCE(aa.approved_at,ma.approved_at,o.submitted,o.created)>=? AND COALESCE(aa.approved_at,ma.approved_at,o.submitted,o.created)<?").bind(start,end).all()).results;
+            const byDay=new Map(days.map(r=>[r.day,r]));
+            for(const o of missing){
+              let p=null,qty=null,unit=null;
+              const localProduct=products.get(o.product_id);
+              if(o.provider_id){p=prices.get(o.provider_id);qty=o.dispatch_qty;unit=p?.porUnidad;}
+              else if(o.diamond_provider){p=prices.get(o.diamond_provider);qty=1;unit=false;}
+              else if(localProduct){
+                const sel=evoSelection({...localProduct,name:localProduct.unit?localProduct.name:o.product_name},o.order_qty);
+                if(sel){p=prices.get(sel.id);qty=sel.quantity;unit=sel.unit;}
+                else if(localProduct.category==='diamonds'){p=diamondProduct({...localProduct,name:o.product_name},prices);qty=1;unit=false;}
+              }
+              if(!p||p.porUnidad!==unit||!Number.isSafeInteger(qty)||qty<1||(!unit&&qty!==1))continue;
+              const cost=p.precioCent*(unit?qty:1);
+              if(!Number.isSafeInteger(cost)||cost<=0)continue;
+              const day=byDay.get(new Date(o.paid_at-18000000).toISOString().slice(0,10));
+              if(!day)continue;
+              day.estimatedOrders++;day.estimatedCostCent+=cost;day.estimatedSalesCent+=o.cents;
+            }
+          }catch{catalogAvailable=false;}
+        }
+        return json({month,days,catalogAvailable});
       }
       if(query.get('view')==='admin_history'){
         if(!owner)return json({error:'Solo el propietario puede consultar el historial general.'},403);
