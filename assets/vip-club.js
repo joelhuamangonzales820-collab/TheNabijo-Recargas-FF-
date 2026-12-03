@@ -23,7 +23,7 @@ function render(j){
   f.onsubmit=async e=>{e.preventDefault();if(save.disabled)return;save.disabled=true;try{const updated=await request({action:'vip_settings',enabled:check.checked,tiers:fields.map(([a,b])=>({minCent:Math.round(Number(a.value)*100),bps:Math.round(Number(b.value)*100)}))});render(updated);root.append(el('p','Configuración guardada.','vip-status'))}catch(e){status.textContent=e.message}finally{save.disabled=false}}
  }
 }
-async function load(){try{render(await request());root.hidden=false}catch(e){if(!root.closest('[hidden]')){root.hidden=false;root.replaceChildren(el('p','VIP no disponible: '+e.message))}}}
+async function load(){try{render(await request());root.hidden=false}catch(e){if(!document.getElementById('profile')?.hidden){root.hidden=false;root.replaceChildren(el('p','VIP no disponible: '+e.message))}}}
 const profile=document.getElementById('profile');if(profile){if(!profile.hidden)load();else{const observer=new MutationObserver(()=>{if(!profile.hidden){observer.disconnect();load()}});observer.observe(profile,{attributes:true,attributeFilter:['hidden']})}}
 window.addEventListener('pageshow',e=>{if(e.persisted&&!profile?.hidden)load()});
 })();
