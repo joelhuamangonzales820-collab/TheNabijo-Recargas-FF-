@@ -70,6 +70,26 @@ if((action==='customers'||action==='customer-avatar')&&r.method==='GET'){
  const customers=await Promise.all(rows.results.slice(0,50).map(async ({user_id,...rest})=>({...rest,...(owner?{user_id,rank:user_id===u.sub?'admin':rankForSpend(vip.tiers,rest.spentCent||0),spentCent:rest.spentCent||0}:{}),photo:Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',enc.encode(user_id))),x=>x.toString(16).padStart(2,'0')).join('')})));
  return json({customers,canManageWallet:owner,...(owner?{vipTiers:vip.tiers}:{}),total:totals.total,complete:totals.complete,next:rows.results.length>50?offset+50:null});
 }
+if(action==='birthday-correct'&&r.method==='POST'){
+ const u=await read(e,get(r,'session'));if(!isOwner(e,u))return json({error:'Solo el propietario puede corregir cumpleaños.'},403);
+ if(r.headers.get('Origin')!==origin)return json({error:'Origen inválido'},403);
+ const raw=await r.text();if(raw.length>2048)return json({error:'Solicitud demasiado extensa'},400);
+ let b;try{b=JSON.parse(raw)}catch{return json({error:'Solicitud inválida'},400)}
+ const today=new Date(Date.now()-18000000).toISOString().slice(0,10),date=b?.birthDate,reason=typeof b?.reason==='string'?b.reason.trim():'';
+ if(typeof b?.userId!=='string'||!b.userId||b.userId.length>200||typeof date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(date)||date<'1900-01-01'||date>today||!Number.isFinite(Date.parse(date+'T00:00:00Z'))||new Date(date+'T00:00:00Z').toISOString().slice(0,10)!==date||!reason||reason.length>250)return json({error:'Fecha o motivo inválidos.'},400);
+ await ensureBirthdays(e.DB);
+ const old=await e.DB.prepare('SELECT b.birth_date FROM birthday_profiles b JOIN customer_accounts a ON a.user_id=b.user_id WHERE b.user_id=?').bind(b.userId).first();
+ if(!old)return json({error:'El cliente no tiene fecha registrada.'},404);
+ if(old.birth_date!==b.previousDate)return json({error:'La fecha ya cambió. Actualiza la lista.'},409);
+ if(old.birth_date===date)return json({ok:true,birthDate:date});
+ await e.DB.prepare('CREATE TABLE IF NOT EXISTS birthday_corrections (id TEXT PRIMARY KEY,user_id TEXT NOT NULL,admin_id TEXT NOT NULL,previous_date TEXT NOT NULL,new_date TEXT NOT NULL,reason TEXT NOT NULL,changed_at INTEGER NOT NULL)').run();
+ const [result]=await e.DB.batch([
+ e.DB.prepare('UPDATE birthday_profiles SET birth_date=?,recorded_at=? WHERE user_id=? AND birth_date=? AND EXISTS(SELECT 1 FROM customer_accounts WHERE user_id=?)').bind(date,Date.now(),b.userId,old.birth_date,b.userId),
+ e.DB.prepare('INSERT INTO birthday_corrections(id,user_id,admin_id,previous_date,new_date,reason,changed_at) SELECT ?,?,?,?,?,?,? WHERE changes()=1').bind(crypto.randomUUID(),b.userId,u.sub,old.birth_date,date,reason,Date.now())
+ ]);
+ if(result.meta.changes!==1)return json({error:'La fecha ya cambió. Actualiza la lista.'},409);
+ return json({ok:true,birthDate:date});
+}
 if(action==='profile-sex'){
  const u=await read(e,get(r,'session'));if(!u||typeof u.sub!=='string'||!u.sub||typeof u.email!=='string')return json({error:'Inicia sesión con Google'},401);
  await ensureSexProfiles(e.DB);
