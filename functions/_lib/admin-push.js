@@ -22,29 +22,32 @@ async function keys(env,create=false){const db=env.DB;let row=await db.prepare('
  }return row}
 async function hkdf(secret,salt,info,length){const k=await crypto.subtle.importKey('raw',secret,'HKDF',false,['deriveBits']);return new Uint8Array(await crypto.subtle.deriveBits({name:'HKDF',hash:'SHA-256',salt,info},k,length*8))}
 async function send(env,sub,message,topic){
+ let stage='validación de suscripción';
+ try{
  if(!allowedEndpoint(sub.endpoint))return 410;
- const row=await keys(env);if(!row)throw Error('Push key missing');
+ stage='lectura de clave VAPID';const row=await keys(env);if(!row)throw Error('Push key missing');
  const jwk=JSON.parse(dec.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:un64(row.iv)},await wrappingKey(env),un64(row.encrypted_key))));
- const signing=await crypto.subtle.importKey('jwk',jwk,{name:'ECDSA',namedCurve:'P-256'},false,['sign']);
+ stage='firma VAPID';const signing=await crypto.subtle.importKey('jwk',jwk,{name:'ECDSA',namedCurve:'P-256'},false,['sign']);
  const jwt=b64(enc.encode(JSON.stringify({typ:'JWT',alg:'ES256'})))+'.'+b64(enc.encode(JSON.stringify({aud:new URL(sub.endpoint).origin,exp:Math.floor(Date.now()/1000)+3600,sub:'https://thenabijo.pages.dev'})));
  const signature=b64(await crypto.subtle.sign({name:'ECDSA',hash:'SHA-256'},signing,enc.encode(jwt)));
- const pair=await crypto.subtle.generateKey({name:'ECDH',namedCurve:'P-256'},true,['deriveBits']),server=new Uint8Array(await crypto.subtle.exportKey('raw',pair.publicKey)),client=un64(sub.p256dh),auth=un64(sub.auth),salt=rand(16);
+ stage='cifrado ECDH';const pair=await crypto.subtle.generateKey({name:'ECDH',namedCurve:'P-256'},true,['deriveBits']),server=new Uint8Array(await crypto.subtle.exportKey('raw',pair.publicKey)),client=un64(sub.p256dh),auth=un64(sub.auth),salt=rand(16);
  const remote=await crypto.subtle.importKey('raw',client,{name:'ECDH',namedCurve:'P-256'},false,[]);
  const secret=await crypto.subtle.deriveBits({name:'ECDH',public:remote},pair.privateKey,256);
- const ikm=await hkdf(secret,auth,concat(enc.encode('WebPush: info'),new Uint8Array([0]),client,server),32);
+ stage='derivación HKDF';const ikm=await hkdf(secret,auth,concat(enc.encode('WebPush: info'),new Uint8Array([0]),client,server),32);
  const cek=await hkdf(ikm,salt,concat(enc.encode('Content-Encoding: aes128gcm'),new Uint8Array([0])),16);
  const nonce=await hkdf(ikm,salt,concat(enc.encode('Content-Encoding: nonce'),new Uint8Array([0])),12);
- const encrypted=await crypto.subtle.encrypt({name:'AES-GCM',iv:nonce},await crypto.subtle.importKey('raw',cek,'AES-GCM',false,['encrypt']),concat(enc.encode(JSON.stringify(message)),new Uint8Array([2])));
+ stage='cifrado AES';const encrypted=await crypto.subtle.encrypt({name:'AES-GCM',iv:nonce},await crypto.subtle.importKey('raw',cek,'AES-GCM',false,['encrypt']),concat(enc.encode(JSON.stringify(message)),new Uint8Array([2])));
  const body=concat(salt,new Uint8Array([0,0,16,0,server.length]),server,new Uint8Array(encrypted));
- const response=await fetch(sub.endpoint,{method:'POST',redirect:'error',signal:AbortSignal.timeout(5000),headers:{Authorization:'vapid t='+jwt+'.'+signature+', k='+row.public_key,'Content-Encoding':'aes128gcm','Content-Type':'application/octet-stream',TTL:'86400',Urgency:'normal',Topic:topic},body});
- return response.status
+ stage='conexión HTTPS con el proveedor push';const response=await fetch(sub.endpoint,{method:'POST',redirect:'manual',signal:AbortSignal.timeout(12000),headers:{Authorization:'vapid t='+jwt+'.'+signature+', k='+row.public_key,'Content-Encoding':'aes128gcm','Content-Type':'application/octet-stream',TTL:'86400',Urgency:'normal',Topic:topic},body});
+ const status=response.status;try{await response.body?.cancel()}catch{}return status;
+ }catch(e){const safe=new Error('Fallo en '+stage+' ('+(/^[A-Za-z][A-Za-z0-9]{0,50}$/.test(e?.name||'')?e.name:'Error')+').');safe.name='PushDeliveryError';throw safe}
 }
 export async function revokePushDevice(env,token){if(!env.DB||!token)return;const exists=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='admin_push_devices'").first();if(exists)await env.DB.prepare('DELETE FROM admin_push_devices WHERE id=?').bind(await digest(token)).run()}
 export async function pushRoute(r,env,u,token){
  if(!isOwner(env,u))return json({error:'Solo el propietario puede activar avisos push'},403);
  if(!env.DB||!token||!env.SESSION_SECRET)return json({error:'Servicio no disponible'},503);
  await schema(env.DB);const db=env.DB,id=await digest(token);
- if(r.method==='GET'){const testId=new URL(r.url).searchParams.get('test');if(testId){if(!/^[a-f0-9-]{36}$/.test(testId))return json({error:'Prueba inválida'},400);const t=await db.prepare('SELECT received FROM admin_push_tests WHERE id=? AND device_id=? AND created>=?').bind(testId,id,Date.now()-600000).first();return t?json({received:!!t.received}):json({error:'Prueba no encontrada'},404)}const key=await keys(env,true);const row=await db.prepare('SELECT 1 FROM admin_push_devices WHERE id=? AND owner_id=?').bind(id,u.sub).first();return json({publicKey:key.public_key,enabled:!!row,version:3})}
+ if(r.method==='GET'){const testId=new URL(r.url).searchParams.get('test');if(testId){if(!/^[a-f0-9-]{36}$/.test(testId))return json({error:'Prueba inválida'},400);const t=await db.prepare('SELECT received FROM admin_push_tests WHERE id=? AND device_id=? AND created>=?').bind(testId,id,Date.now()-600000).first();return t?json({received:!!t.received}):json({error:'Prueba no encontrada'},404)}const key=await keys(env,true);const row=await db.prepare('SELECT 1 FROM admin_push_devices WHERE id=? AND owner_id=?').bind(id,u.sub).first();return json({publicKey:key.public_key,enabled:!!row,version:4})}
  if(r.method!=='POST'||r.headers.get('Origin')!=='https://thenabijo.pages.dev')return json({error:'Solicitud no autorizada'},403);
  const raw=await r.text();if(raw.length>4096)return json({error:'Solicitud demasiado grande'},400);let x;try{x=JSON.parse(raw)}catch{return json({error:'Solicitud inválida'},400)}
  if(x?.action==='disable'){await revokePushDevice(env,token);return json({ok:true})}
@@ -57,7 +60,7 @@ export async function pushRoute(r,env,u,token){
   const row=await db.prepare('SELECT * FROM admin_push_devices WHERE id=? AND owner_id=?').bind(id,u.sub).first();if(!row)return json({error:'Activa las notificaciones primero'},409);
   const claim=await db.prepare('UPDATE admin_push_devices SET last_test=? WHERE id=? AND last_test<=?').bind(Date.now(),id,Date.now()-30000).run();if(claim.meta.changes!==1)return json({error:'La prueba está limitada a una cada 30 segundos'},429);
   const testId=crypto.randomUUID();await db.batch([db.prepare('INSERT INTO admin_push_tests(id,device_id,created) VALUES(?,?,?)').bind(testId,id,Date.now()),db.prepare('DELETE FROM admin_push_tests WHERE created<?').bind(Date.now()-86400000)]);
-  let status;try{status=await send(env,row,{title:'TheNabijo Store',body:'¡Notificaciones activadas! Esta es una prueba.',kind:'test',tag:'tn-test',testId},'tn-test')}catch(e){console.error('Push test error',e?.name);return json({error:'No se pudo conectar con el servicio push. Prueba nuevamente.'},502)}
+  let status;try{status=await send(env,row,{title:'TheNabijo Store',body:'¡Notificaciones activadas! Esta es una prueba.',kind:'test',tag:'tn-test',testId},'tn-test')}catch(e){console.error('Push test error',e?.name);return json({error:e?.name==='PushDeliveryError'?e.message:'No se pudo enviar la prueba push.'},502)}
   if(status===404||status===410)await revokePushDevice(env,token);
   return status>=200&&status<300?json({ok:true,testId}):json({error:'El servicio push rechazó la prueba (HTTP '+status+'). Desactiva y vuelve a activar los avisos.'},502);
  }

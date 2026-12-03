@@ -69,10 +69,11 @@ export async function adminNotifications(r,db,u){
  }
  const local=[];let total=0,unseen=0;
  for(const q of queries){
- const c=await db.prepare("SELECT COUNT(*) AS total,COALESCE(SUM(unread),0) AS unread FROM ("+q.sql+") f").bind(...q.args).first();
- total+=Number(c.total);unseen+=Number(c.unread);
- const rows=await db.prepare(q.sql+" ORDER BY unread DESC,occurred DESC,id LIMIT 50").bind(...q.args).all();
- local.push(...rows.results.map(e=>({...e,category:key})));
+  try{
+   const rows=await db.prepare("SELECT f.*,COUNT(*) OVER() AS source_total,SUM(f.unread) OVER() AS source_unread FROM ("+q.sql+") f ORDER BY unread DESC,occurred DESC,id LIMIT 50").bind(...q.args).all();
+   if(rows.results.length){total+=Number(rows.results[0].source_total);unseen+=Number(rows.results[0].source_unread)}
+   local.push(...rows.results.map(({source_total,source_unread,...e})=>({...e,category:key})));
+  }catch(e){console.error('Notification source failed',key,e?.name);errors[key]='No se pudo cargar una fuente de esta categoría.'}
  }
  local.sort((a,b)=>b.unread-a.unread||b.occurred-a.occurred||a.id.localeCompare(b.id));events.push(...local.slice(0,50));counts[key]={total,unread:unseen};unread+=unseen;
  }catch(e){console.error('Notification category failed',key,String(e?.message||e));errors[key]='No se pudo cargar esta categoría. Reintenta.'}
