@@ -11,8 +11,9 @@ export async function campaignSchema(db){
 const live="enabled=1 AND starts<=? AND ends>?";
 const reserved="(o.payment_id IS NOT NULL OR o.status IN ('paid','delivered','review') OR (o.status='awaiting' AND o.expires>=?))";
 export async function publicCampaigns(db,now=Date.now()){
- await campaignSchema(db);
- const rows=(await db.prepare("SELECT id,title,product_id,bps,ends FROM sale_campaigns WHERE kind='flash' AND "+live+" ORDER BY bps DESC,id").bind(now,now).all()).results;
+ const exists=await db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='sale_campaigns'").first();
+ if(!exists)return {flash:[],coupons:false};
+ const rows=(await db.prepare("SELECT c.id,c.title,c.product_id,c.bps,c.ends,p.name AS product_name FROM sale_campaigns c JOIN catalog p ON p.id=c.product_id WHERE p.active=1 AND c.kind='flash' AND c.enabled=1 AND c.starts<=? AND c.ends>? AND (SELECT COUNT(*) FROM campaign_orders r JOIN yape_orders o ON o.id=r.order_id WHERE r.campaign_id=c.id AND "+reserved+")<c.max_uses ORDER BY c.bps DESC,c.id").bind(now,now,now).all()).results;
  const coupon=await db.prepare("SELECT 1 FROM sale_campaigns WHERE kind='coupon' AND "+live+" LIMIT 1").bind(now,now).first();
  return {flash:rows,coupons:!!coupon};
 }
