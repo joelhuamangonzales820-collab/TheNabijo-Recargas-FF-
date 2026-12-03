@@ -1,9 +1,9 @@
 
 /* Shared premium identity for customer pages. */
 .tn-wordmark{display:inline-flex;align-items:baseline;gap:.24em;line-height:1.22;white-space:nowrap;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;font-weight:900;letter-spacing:-.045em;font-size:clamp(20px,4.8vw,29px);filter:drop-shadow(0 2px 1px #7a4b12) drop-shadow(0 0 6px #f6d88935)}
-.tn-wordmark .tn-name,.tn-wordmark .tn-store{font:inherit;letter-spacing:inherit;color:#eec15c;background:linear-gradient(180deg,#fff0ad 0%,#f9d77e 30%,#e6b349 53%,#c98c2b 78%,#f6d17b 100%);background-clip:text;-webkit-background-clip:text;-webkit-text-fill-color:transparent;-webkit-text-stroke:.85px #f6fbff;paint-order:stroke fill;background-image:linear-gradient(112deg,transparent 36%,#fff9d9cc 47%,#fff 50%,#fff9d9cc 53%,transparent 64%),linear-gradient(180deg,#fff0ad 0%,#f9d77e 30%,#e6b349 53%,#c98c2b 78%,#f6d17b 100%);background-size:300% 100%,100% 100%;background-position:110% 0,0 0;background-repeat:no-repeat;animation:tn-gold-shine 5.8s ease-in-out infinite}
+.tn-wordmark .tn-name,.tn-wordmark .tn-store{font:inherit;letter-spacing:inherit;color:#eec15c;background:linear-gradient(180deg,#fff0ad 0%,#f9d77e 30%,#e6b349 53%,#c98c2b 78%,#f6d17b 100%);background-clip:text;-webkit-background-clip:text;-webkit-text-fill-color:transparent;-webkit-text-stroke:.85px #f6fbff;paint-order:stroke fill;background-image:linear-gradient(112deg,transparent 36%,#fff9d9cc 47%,#fff 50%,#fff9d9cc 53%,transparent 64%),linear-gradient(180deg,#fff0ad 0%,#f9d77e 30%,#e6b349 53%,#c98c2b 78%,#f6d17b 100%);background-size:300% 100%,100% 100%;background-position:110% 0,0 0;background-repeat:no-repeat;animation:tn-gold-shine 3.8s ease-in-out infinite}
 .tn-wordmark .tn-store{animation-delay:.18s}
-@keyframes tn-gold-shine{0%,18%{background-position:110% 0,0 0}42%,100%{background-position:-10% 0,0 0}}
+@keyframes tn-gold-shine{0%,18%{background-position:110% 0,0 0}55%,100%{background-position:-10% 0,0 0}}
 @media(prefers-reduced-motion:reduce){.tn-wordmark .tn-name,.tn-wordmark .tn-store{animation:none;background-position:110% 0,0 0}}
 .tn-wordmark .tn-store{font-size:1em;font-weight:inherit}
 .tn-customer-header{box-sizing:border-box;max-width:850px;margin:0 auto;padding:14px 16px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;background:linear-gradient(115deg,#0c1c33ed,#142d4be8 58%,#0b172bed);border:1px solid #b8a06155;border-top:0;border-radius:0 0 18px 18px;box-shadow:0 8px 26px #0003}
@@ -21,3 +21,14 @@
 @media(max-width:480px){.tn-customer-header{padding:11px 13px;gap:8px}.tn-customer-header .tn-wordmark{font-size:clamp(18px,5vw,22px)}.tn-customer-header .tn-customer-brand>img{width:32px;height:32px}.tn-customer-back{font-size:12px;min-height:40px;padding:8px 10px}.tn-customer-back svg{width:16px;height:16px}}
 @media(max-width:370px){.tn-customer-back{margin-left:auto}.tn-customer-header .tn-wordmark{font-size:18px}}
 @media(prefers-reduced-motion:reduce){.tn-customer-back,.tn-customer-link,.tn-customer-main #refresh,.tn-customer-main #more{transition:none}}
+
+/* Visible festive sparkles, even when motion is reduced. */
+.tn-wordmark{position:relative;isolation:isolate}
+.tn-wordmark::before,.tn-wordmark::after{content:"✦";position:absolute;pointer-events:none;z-index:1;color:#fff9db;font:900 11px/1 system-ui;text-shadow:0 0 4px #fff,0 0 9px #ffcf52;animation:tn-star-glint 3.2s ease-in-out infinite}
+.tn-wordmark::before{left:25%;top:-5px}
+.tn-wordmark::after{right:1%;bottom:-4px;font-size:10px;animation-delay:1.2s}
+@keyframes tn-star-glint{0%,100%{opacity:.65;transform:scale(.75)}45%{opacity:1;transform:scale(1.25)}}
+@media(prefers-reduced-motion:reduce){.tn-wordmark::before,.tn-wordmark::after{animation:none;opacity:1}}
+
+.tn-customer-header .tn-customer-back{border-color:#9ab9d980;background:linear-gradient(145deg,#2b5075,#142941);color:#fff;text-decoration:none;font-weight:750}
+@media(max-width:480px){.tn-customer-header .tn-customer-back{min-height:44px}}
