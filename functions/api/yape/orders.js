@@ -245,6 +245,29 @@ export async function onRequest({request,env,waitUntil}){
         const adjustments=await env.DB.prepare("SELECT w.id,w.user_id,a.alias,a.name,w.delta_cent,w.reason,w.created,w.before_cent,w.admin_id FROM wallet_adjustments w LEFT JOIN customer_accounts a ON a.user_id=w.user_id ORDER BY w.created DESC,w.id DESC LIMIT 50").all();
         return json({customers:rows.results.slice(0,50),next:rows.results.length>50?offset+50:null,adjustments:adjustments.results});
       }
+      if(query.get('view')==='track'){
+        const id=(query.get('orderId')||'').trim().toLowerCase();
+        if(!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(id))return json({error:'ID de pedido inválido'},400);
+        const order=await env.DB.prepare("SELECT id,product_name,player_id,nickname,cents,created,expires,CASE WHEN status='awaiting' AND expires<? THEN 'expired' ELSE status END AS status FROM yape_orders WHERE id=? AND user_id=? AND product_id>0").bind(Date.now(),id,u.sub).first();
+        if(!order)return json({error:'Pedido no encontrado en tu cuenta'},404);
+        return json({order});
+      }
+      if(query.get('view')==='wallet_movements'){
+        const administrative=query.get('admin')==='1';
+        if(administrative&&!owner)return json({error:'Acceso restringido'},403);
+        if(administrative)await ensureProfiles(env.DB);
+        const account=administrative?(query.get('account')||'').trim().slice(0,200):u.sub;
+        const kind=query.get('kind')||'all',offset=Number(query.get('offset')||0);
+        if(!['all','credit','debit','pending'].includes(kind)||!Number.isSafeInteger(offset)||offset<0)return json({error:'Filtros inválidos'},400);
+        const scope=administrative&&!account?null:account;
+        const cte="WITH movements AS (SELECT o.id,o.user_id,o.product_name,o.cents,o.created,o.expires,CASE WHEN o.status='awaiting' AND o.expires<? THEN 'expired' ELSE o.status END AS status,CASE WHEN o.product_id=0 THEN 'credit' ELSE 'debit' END AS kind,CASE WHEN o.product_id=0 AND o.status='paid' THEN o.cents WHEN o.product_id>0 AND o.status IN ('paid','delivered') AND o.payment_id LIKE 'wallet:%' THEN -o.cents ELSE 0 END AS deltaCent,NULL AS reason,NULL AS beforeCent FROM yape_orders o WHERE (? IS NULL OR o.user_id=?) AND (o.product_id=0 OR o.payment_id LIKE 'wallet:%') UNION ALL SELECT id,user_id,'Ajuste administrativo',ABS(delta_cent),created,NULL,'paid',CASE WHEN delta_cent>0 THEN 'adjust_credit' ELSE 'adjust_debit' END,delta_cent,reason,before_cent FROM wallet_adjustments WHERE (? IS NULL OR user_id=?)) ";
+        const filter=" WHERE (?='all' OR (?='credit' AND deltaCent>0) OR (?='debit' AND deltaCent<0) OR (?='pending' AND deltaCent=0))";
+        const args=[Date.now(),scope,scope,scope,scope,kind,kind,kind,kind];
+        const select=administrative?"SELECT m.*,a.alias,a.name FROM movements m LEFT JOIN customer_accounts a ON a.user_id=m.user_id":"SELECT id,product_name,cents,created,expires,status,kind,deltaCent,reason,beforeCent FROM movements";
+        const rows=await env.DB.prepare(cte+select+filter+(administrative?" ORDER BY m.created DESC,m.id DESC LIMIT 51 OFFSET ?":" ORDER BY created DESC,id DESC LIMIT 51 OFFSET ?")).bind(...args,offset).all();
+        const totals=await env.DB.prepare(cte+"SELECT COALESCE(SUM(CASE WHEN deltaCent>0 THEN deltaCent ELSE 0 END),0) AS credits,COALESCE(SUM(CASE WHEN deltaCent<0 THEN -deltaCent ELSE 0 END),0) AS debits FROM movements").bind(...args.slice(0,5)).first();
+        return json({movements:rows.results.slice(0,50),next:rows.results.length>50?offset+50:null,totals});
+      }
       if(query.get('view')==='wallet'){
         const rows=await env.DB.prepare("SELECT id,cents,created,expires,(SELECT reason FROM yape_cancel_audit WHERE order_id=yape_orders.id) AS cancel_reason,CASE WHEN status='awaiting' AND expires<? THEN 'expired' ELSE status END AS status,CASE WHEN product_id=0 THEN 'credit' ELSE 'debit' END AS kind FROM yape_orders WHERE user_id=? AND (product_id=0 OR payment_id LIKE 'wallet:%') ORDER BY created DESC LIMIT 100").bind(Date.now(),u.sub).all();
         const adjustments=await env.DB.prepare("SELECT id,ABS(delta_cent) AS cents,created,'paid' AS status,CASE WHEN delta_cent>0 THEN 'adjust_credit' ELSE 'adjust_debit' END AS kind,reason FROM wallet_adjustments WHERE user_id=? ORDER BY created DESC LIMIT 100").bind(u.sub).all();
