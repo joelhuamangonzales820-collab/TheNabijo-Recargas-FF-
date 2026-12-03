@@ -8,4 +8,4 @@ function card(c){const a=node('article');a.append(node('h2',c.alias||c.name||'Cl
  if(c.status==='approved'){const b=node('button','Marcar como entregado');b.onclick=()=>{if(confirm('¿Ya entregaste el regalo al cliente?'))act('deliver')};a.append(b)}return a}
 async function load(append=false){if(busy||append&&next===null)return;busy=true;$('#refresh').disabled=more.disabled=true;try{const j=await api(null,append?next:0);$('#private').hidden=false;if(!append)list.replaceChildren();for(const c of j.claims)list.append(card(c));next=j.next;more.hidden=next===null;status.textContent=list.children.length?list.children.length+' solicitudes mostradas':'Todavía no hay solicitudes de cumpleaños.'}catch(e){status.textContent=e.message}finally{busy=false;$('#refresh').disabled=more.disabled=false}}
 $('#refresh').onclick=()=>load();more.onclick=()=>load(true);load();
-</script><script src="/assets/admin-notifications.js?v=4"></script></html>
+</script><script src="/assets/admin-notifications.js?v=5"></script></html>
