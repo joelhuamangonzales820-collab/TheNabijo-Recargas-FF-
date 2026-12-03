@@ -37,3 +37,8 @@ body.tn-owner-admin p{color:#d9cdb8}
 .tn-owner-admin [hidden]{display:none!important}
 @media(max-width:550px){.tn-owner-admin .admin-nav{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.tn-owner-admin .admin-nav :is(a,button){font-size:12px;min-height:74px;gap:7px}.tn-owner-admin .admin-nav svg{width:20px;height:20px}.tn-owner-admin .owner-emblem{width:61px;height:61px}.tn-owner-admin .owner-hero{gap:9px;padding:14px 10px}}
 @media(prefers-reduced-motion:reduce){.tn-owner-admin *{transition:none!important}}
+
+/* Keep shortcut and notification contrast above generic button rules. */
+.tn-owner-admin .admin-nav button:not(:disabled){color:var(--ad-light);border-color:var(--ad-edge)!important;box-shadow:0 3px 0 #49351a,0 6px 14px #0005}
+.tn-owner-admin .owner-hero #admin-notifications-slot button:not(:disabled){background:linear-gradient(145deg,#45321a,#1b160f);color:var(--ad-light);border-color:var(--ad-edge);box-shadow:0 3px 0 #523a16}
+.tn-owner-admin .owner-emblem img{object-fit:contain;border-radius:12px}
