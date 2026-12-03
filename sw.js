@@ -1,0 +1,14 @@
+/* TheNabijo Store: no CacheStorage, no cached account or payment data. */
+self.addEventListener('install', () => {});
+self.addEventListener('activate', event => event.waitUntil(self.clients.claim()));
+self.addEventListener('fetch', event => {
+  const request = event.request;
+  const url = new URL(request.url);
+  // All APIs, account pages, third-party traffic and writes bypass this worker.
+  if (request.method !== 'GET' || request.mode !== 'navigate' ||
+      url.origin !== self.location.origin || url.pathname !== '/' || url.search) return;
+  event.respondWith(fetch(request).catch(() => new Response(
+    '<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sin conexión · TheNabijo Store</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#071225;color:#fff;font:16px system-ui;text-align:center}main{max-width:340px;padding:24px}a{display:inline-block;padding:13px 24px;border-radius:12px;background:#ffd044;color:#071225;font-weight:bold;text-decoration:none}h1{color:#ffd044}</style><main><h1>TheNabijo Store</h1><h2>Sin conexión a internet</h2><p>Conéctate para consultar tu saldo, comprar y seguir tus pedidos. No se procesan pagos sin conexión.</p><a href="/">Volver a intentar</a></main></html>',
+    {status:503,headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'}}
+  )));
+});
