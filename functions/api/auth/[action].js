@@ -3,7 +3,7 @@ import {readVipSettings,rankForSpend} from '../../_lib/vip.js';
 import {hasAdminAccess,isOwner,adminRolesRoute} from '../../_lib/admin-access.js';
 import {onRequestPost as verifyPlayer} from '../player.js';
 import {adminNotifications} from '../../_lib/admin-notifications.js';
-import {birthdayRoute,ensureBirthdays} from '../../_lib/birthdays.js';
+import {birthdayRoute,ensureBirthdays,correctBirthday} from '../../_lib/birthdays.js';
 import {ensureProfiles,getProfile,validAlias,registerAccount,normalizeAlias,aliasKey} from '../../_lib/customer-profile.js';
 const enc=new TextEncoder();
 const b64=b=>btoa(String.fromCharCode(...b)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
@@ -107,6 +107,11 @@ if(action==='notifications'){
  const u=await read(e,get(r,'session'));if(!await hasAdminAccess(e,u))return json({error:'Acceso restringido'},403);
  if(r.method==='POST'&&r.headers.get('Origin')!==origin)return json({error:'Origen inválido'},403);
  return await adminNotifications(r,e.DB,u);
+}
+if(action==='birthday-correction'&&r.method==='POST'){
+ const u=await read(e,get(r,'session'));if(!isOwner(e,u))return json({error:'Solo el propietario puede corregir fechas.'},403);
+ if(r.headers.get('Origin')!==origin)return json({error:'Origen inválido'},403);
+ return await correctBirthday(r,e.DB,u);
 }
 if(action==='birthday'||action==='birthday-admin'){
  const u=await read(e,get(r,'session'));if(!u||typeof u.sub!=='string'||!u.sub||typeof u.email!=='string')return json({error:'Inicia sesión con Google'},401);
