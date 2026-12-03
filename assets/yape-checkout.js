@@ -175,7 +175,7 @@ function walletOption(o,label='PAGAR CON SALDO DE MI BILLETERA'){
 }
 function render(o){
   show('Selecciona tu método de pago.');
-  const summary=node('div',undefined,'yp-summary');summary.append(node('p',o.product||document.querySelector('#producto')?.textContent||'Tu pedido'),node('p','Total a pagar'),node('strong','S/ '+(o.cents/100).toFixed(2)));section.append(summary);
+  const summary=node('div',undefined,'yp-summary');summary.append(node('p',o.product||document.querySelector('#producto')?.textContent||'Tu pedido'),node('p','Total a pagar'),node('strong','S/ '+(o.cents/100).toFixed(2)));if(o.discountCent>0)summary.append(node('p',(o.campaign||'Descuento')+' · Ahorro S/ '+(o.discountCent/100).toFixed(2)));section.append(summary);
   const timer=node('div',undefined,'yp-countdown'),clock=node('strong','15:00');timer.append(node('span','Tiempo para pagar'),clock);section.append(timer);
   const heading=node('h3','Método de pago','yp-choice-title'),methods=node('div',undefined,'yp-choice-grid');methods.setAttribute('role','group');methods.setAttribute('aria-label','Método de pago');
   const yape=node('button',undefined,'yp-choice'),wallet=node('button',undefined,'yp-choice'),balance=node('strong','Consultando…','yp-choice-balance');yape.type=wallet.type='button';yape.append(node('span','yape','yp-logo'));wallet.append(node('span','◈ Mi saldo'),balance);methods.append(yape,wallet);
@@ -242,7 +242,7 @@ pay.onclick=async()=>{
   }
   setBusy(true);show('Preparando pedido…');
   try{
-    const o=await call({action:'start',productId,quantity,playerId,mailboxEmpty:document.querySelector('#mailbox-empty')?.checked===true});
+    const o=await call({action:'start',productId,quantity,playerId,coupon:document.querySelector('#tn-coupon-code')?.value.trim()||'',mailboxEmpty:document.querySelector('#mailbox-empty')?.checked===true});
     o.productId=productId;o.playerId=playerId;o.quantity=quantity;remember(o);
     if(my!==epoch||!dialog.open)return;
     price.textContent='S/ '+(o.cents/100).toFixed(2);render(o);
