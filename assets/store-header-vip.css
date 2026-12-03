@@ -32,3 +32,19 @@ header .tn-head-actions>a:focus-visible,header .tn-head-tools button:focus-visib
 header .tn-head-actions>a:hover{filter:brightness(1.15)}
 @media(min-width:700px){header #cuentaGoogle[data-compact="1"]{flex-direction:row;align-items:center!important}header .tn-head-identity{flex:1}header .tn-head-actions{flex:0 1 46%}}
 @media(max-width:350px){header .tn-head-identity{padding:6px;gap:5px}header .tn-head-tools{gap:4px}header .tn-head-avatar{width:37px;height:37px}header .tn-head-avatar img{width:29px!important;height:29px!important}header .tn-head-alias{font-size:13px}header .tn-head-actions>a{font-size:11px;gap:5px}header .tn-head-actions svg{width:16px;height:16px}header .tn-head-arrow{display:none}}
+
+/* Owner-only: match the ADMIN profile, leave customer and guest palettes unchanged. */
+header[data-owner-theme="gold"]{--owner-gold:#ffe08a;--owner-edge:#bd9748;--owner-dark:#100e09;--owner-panel:#2a2114;background:repeating-linear-gradient(130deg,transparent 0 32px,#ffd66b08 33px 34px),radial-gradient(ellipse at top right,#d5a43d25,transparent 54%),linear-gradient(145deg,#2a2114,#100e09 60%,#19150e)!important;border-color:var(--owner-edge)!important;box-shadow:0 8px 26px #0006,0 0 18px #eac65a22}
+header[data-owner-theme="gold"] #menu-open{background:linear-gradient(145deg,#3a2c16,#17130d);color:var(--owner-gold);border-color:var(--owner-edge);box-shadow:inset 0 1px 0 #ffe1a633}
+header[data-owner-theme="gold"] .tn-head-identity{background:linear-gradient(125deg,#3b2c17,#17130e 60%);border-color:#bb945c;box-shadow:inset 0 1px 0 #ffe1a626}
+header[data-owner-theme="gold"] .tn-head-avatar{background:linear-gradient(135deg,#81551b,#f5d37a,#35240f);border-color:#ffdf87;box-shadow:0 0 12px #ffca5166}
+header[data-owner-theme="gold"] .tn-head-avatar img{border-color:#ffebac!important}
+header[data-owner-theme="gold"] .tn-head-alias{color:#fff4cf;text-shadow:0 0 10px #ffce4933}
+header[data-owner-theme="gold"] .tn-head-subtitle{color:#d8bd7d}
+header[data-owner-theme="gold"] .tn-head-rank[data-rank="admin"]{background:linear-gradient(145deg,#513a17,#1b160e);border-color:#f4cd72;color:#fff0b8;box-shadow:0 0 12px #e5b34a44}
+header[data-owner-theme="gold"] .tn-head-tools .tn-bell{background:linear-gradient(145deg,#3b2d16,#17130e)!important;border-color:#bd9748!important;color:var(--owner-gold)!important}
+header[data-owner-theme="gold"] #cuentaGoogle .tn-head-logout button{background:linear-gradient(145deg,#30251a,#17130e);border-color:#9c7c48;color:#f4d9a7}
+header[data-owner-theme="gold"] .tn-head-actions>a{background:linear-gradient(145deg,#352817,#17130e);border-color:#9e7b3c;color:#fff0c4}
+header[data-owner-theme="gold"] .tn-head-actions .tn-head-admin{background:linear-gradient(125deg,#634315,#2c2315 48%,#18140e);border-color:#e6bf66;color:#ffebaa;box-shadow:inset 0 1px 0 #ffe6a077,0 3px 12px #0006,0 0 12px #dca84525}
+header[data-owner-theme="gold"] .tn-head-admin-copy small{color:#f0cb81}
+header[data-owner-theme="gold"] .tn-head-arrow{color:#ffe08a}
