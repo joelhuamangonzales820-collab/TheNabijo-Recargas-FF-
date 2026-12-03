@@ -106,11 +106,15 @@ async function approvedResult(env,orderId,message){
  }}catch{return json({ok:true,status:'paid',dispatch:'needs_attention',message:'Pago aprobado. No se pudo comprobar el envío; consulta al propietario antes de repetir.'})}
  return json({ok:true,status:'paid',message:message||'Pago aprobado. Entrega manual pendiente.'});
 }
+// Historical unpaid security tests only. Never change payment state or security counters.
+const royalTestCandidates="SELECT o.id,o.product_name,o.created,o.cents FROM yape_orders o JOIN yape_cancel_audit c ON c.order_id=o.id WHERE o.user_id=? AND c.cancelled_at<=? AND o.status='cancelled' AND o.product_id>0 AND o.payment_id IS NULL AND o.bank_ref IS NULL AND (c.admin_id IN ('system:invalid-code','system:amount-mismatch') OR EXISTS(SELECT 1 FROM yape_fraud_cancel_audit f WHERE f.order_id=o.id)) AND NOT EXISTS(SELECT 1 FROM bank_payment_claims b WHERE b.order_id=o.id) AND NOT EXISTS(SELECT 1 FROM payment_receipts r WHERE r.order_id=o.id) AND NOT EXISTS(SELECT 1 FROM yape_approval_audit a WHERE a.order_id=o.id) AND NOT EXISTS(SELECT 1 FROM yape_delivery_audit d WHERE d.order_id=o.id) AND NOT EXISTS(SELECT 1 FROM ciru_dispatch d WHERE d.order_id=o.id) AND NOT EXISTS(SELECT 1 FROM royal_test_orders t WHERE t.order_id=o.id) ORDER BY o.created DESC";
 async function schema(db){
   await db.batch([
     db.prepare("CREATE TABLE IF NOT EXISTS yape_inbox (id TEXT PRIMARY KEY, cents INTEGER NOT NULL, code TEXT NOT NULL, received INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'review')"),
     db.prepare("CREATE TABLE IF NOT EXISTS yape_orders (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, product_id INTEGER NOT NULL, product_name TEXT NOT NULL, player_id TEXT NOT NULL, nickname TEXT NOT NULL, cents INTEGER NOT NULL, created INTEGER NOT NULL, expires INTEGER NOT NULL, code TEXT, submitted INTEGER, status TEXT NOT NULL DEFAULT 'awaiting', payment_id TEXT UNIQUE, bank_ref TEXT UNIQUE)"),
     db.prepare("CREATE TABLE IF NOT EXISTS ciru_diamond_orders (order_id TEXT PRIMARY KEY REFERENCES yape_orders(id), provider_id TEXT NOT NULL, diamond_amount INTEGER NOT NULL CHECK(diamond_amount>0), max_cost INTEGER NOT NULL CHECK(max_cost>0))"),
+    db.prepare("CREATE TABLE IF NOT EXISTS yape_fraud_cancel_audit (order_id TEXT PRIMARY KEY, admin_id TEXT NOT NULL, marked_at INTEGER NOT NULL)"),
+    db.prepare("CREATE TABLE IF NOT EXISTS royal_test_orders (order_id TEXT PRIMARY KEY REFERENCES yape_orders(id), user_id TEXT NOT NULL, archived_by TEXT NOT NULL, archived_at INTEGER NOT NULL, reason TEXT NOT NULL)"),
     db.prepare("CREATE TABLE IF NOT EXISTS admin_hidden_orders (order_id TEXT PRIMARY KEY REFERENCES yape_orders(id), user_id TEXT NOT NULL, hidden_at INTEGER NOT NULL)"),
     db.prepare("CREATE TABLE IF NOT EXISTS yape_approval_audit (order_id TEXT PRIMARY KEY, payment_id TEXT NOT NULL UNIQUE, bank_ref TEXT NOT NULL UNIQUE, admin_id TEXT NOT NULL, approved_at INTEGER NOT NULL)"),
     db.prepare("CREATE TABLE IF NOT EXISTS bank_payment_claims (order_id TEXT PRIMARY KEY REFERENCES yape_orders(id), method TEXT NOT NULL CHECK(method IN ('plin','bank')), sender TEXT NOT NULL, reference TEXT NOT NULL, bank_name TEXT NOT NULL)"),
@@ -223,6 +227,15 @@ export async function onRequest({request,env,waitUntil}){
         }
         return json({month,days,catalogAvailable});
       }
+      if(query.get('view')==='royal_tests'){
+        if(!owner)return json({error:'Acceso restringido'},403);
+        const uid=(query.get('account')||'').trim();if(!uid||uid.length>200)return json({error:'Cuenta inválida'},400);
+        await ensureProfiles(env.DB);
+        const identity=await env.DB.prepare('SELECT email FROM customer_emails WHERE user_id=?').bind(uid).first();
+        if(!await isQueenEmail(identity?.email))return json({error:'Solo disponible para la cuenta de Reina.'},403);
+        const rows=await env.DB.prepare(royalTestCandidates).bind(uid,1796331487000).all();
+        return json({orders:rows.results,count:rows.results.length});
+      }
       if(query.get('view')==='admin_history'){
         if(!owner)return json({error:'Solo el propietario puede consultar el historial general.'},403);
         await ensureProfiles(env.DB);
@@ -234,7 +247,7 @@ export async function onRequest({request,env,waitUntil}){
         let from,to;try{from=day(query.get('from'));to=day(query.get('to'));if(to!==null)to+=86400000;if(from!==null&&to!==null&&from>=to)throw Error()}catch{return json({error:'Rango de fechas inválido'},400)}
         const account=(query.get('account')||'').trim();if(account.length>200)return json({error:'Cuenta inválida'},400);
         const now=Date.now(),pattern='%'+q+'%';
-        const cte="WITH history AS (SELECT o.id,o.user_id,a.alias,a.name,o.product_id,o.product_name,o.player_id,o.nickname,o.cents,o.created,CASE WHEN o.status='awaiting' AND o.expires<? THEN 'expired' ELSE o.status END AS status,CASE WHEN o.payment_id LIKE 'wallet:%' THEN 'Billetera' WHEN b.method='plin' THEN 'Plin' WHEN b.method='bank' THEN 'Transferencia' WHEN o.payment_id IS NOT NULL THEN 'Yape' ELSE 'Sin confirmar' END AS method,COALESCE(aa.approved_at,ma.approved_at) AS approved_at FROM yape_orders o LEFT JOIN customer_accounts a ON a.user_id=o.user_id LEFT JOIN bank_payment_claims b ON b.order_id=o.id LEFT JOIN yape_auto_audit aa ON aa.order_id=o.id LEFT JOIN yape_approval_audit ma ON ma.order_id=o.id WHERE (?='' OR o.user_id=?) AND (? IS NULL OR o.created>=?) AND (? IS NULL OR o.created<?) AND (?='' OR COALESCE(a.alias,'') LIKE ? OR COALESCE(a.name,'') LIKE ? OR o.user_id LIKE ? OR o.player_id LIKE ? OR o.id LIKE ? OR o.product_name LIKE ? OR o.nickname LIKE ?)), filtered AS (SELECT * FROM history WHERE (?='all' OR (?='orders' AND product_id>0) OR (?='topups' AND product_id=0)) AND (?='all' OR (?='confirmed' AND status IN ('paid','delivered')) OR status=?)) ";
+        const cte="WITH history AS (SELECT o.id,o.user_id,a.alias,a.name,o.product_id,o.product_name,o.player_id,o.nickname,o.cents,o.created,CASE WHEN o.status='awaiting' AND o.expires<? THEN 'expired' ELSE o.status END AS status,CASE WHEN o.payment_id LIKE 'wallet:%' THEN 'Billetera' WHEN b.method='plin' THEN 'Plin' WHEN b.method='bank' THEN 'Transferencia' WHEN o.payment_id IS NOT NULL THEN 'Yape' ELSE 'Sin confirmar' END AS method,COALESCE(aa.approved_at,ma.approved_at) AS approved_at,EXISTS(SELECT 1 FROM royal_test_orders t WHERE t.order_id=o.id) AS is_test FROM yape_orders o LEFT JOIN customer_accounts a ON a.user_id=o.user_id LEFT JOIN bank_payment_claims b ON b.order_id=o.id LEFT JOIN yape_auto_audit aa ON aa.order_id=o.id LEFT JOIN yape_approval_audit ma ON ma.order_id=o.id WHERE (?='' OR o.user_id=?) AND (? IS NULL OR o.created>=?) AND (? IS NULL OR o.created<?) AND (?='' OR COALESCE(a.alias,'') LIKE ? OR COALESCE(a.name,'') LIKE ? OR o.user_id LIKE ? OR o.player_id LIKE ? OR o.id LIKE ? OR o.product_name LIKE ? OR o.nickname LIKE ?)), filtered AS (SELECT * FROM history WHERE (?='all' OR (?='orders' AND product_id>0) OR (?='topups' AND product_id=0)) AND (?='all' OR (?='confirmed' AND status IN ('paid','delivered')) OR status=?)) ";
         const args=[now,account,account,from,from,to,to,q,pattern,pattern,pattern,pattern,pattern,pattern,pattern,type,type,type,state,state,state];
         const [rows,summary]=await env.DB.batch([
           env.DB.prepare(cte+"SELECT * FROM filtered ORDER BY created DESC,id DESC LIMIT 41 OFFSET ?").bind(...args,offset),
@@ -262,14 +275,14 @@ export async function onRequest({request,env,waitUntil}){
         if(!/^\d{5,20}$/.test(player))return json({error:'ID de jugador inválido'},400);
         const before=cursor===null?null:Number(cursor);
         if((cursor===null)!==(cursorId===null)||before!==null&&(!Number.isSafeInteger(before)||before<0||!(/^[a-f0-9-]{36}$/i.test(cursorId))))return json({error:'Paginación inválida'},400);
-        const rows=await env.DB.prepare("SELECT o.id,o.product_name,o.player_id,o.nickname,o.cents,o.created,o.expires,CASE WHEN o.status='awaiting' AND o.expires<? THEN 'expired' ELSE o.status END AS status FROM yape_orders o WHERE o.user_id=? AND o.player_id=? AND o.product_id>0 AND (? IS NULL OR o.created<? OR (o.created=? AND o.id<?)) ORDER BY o.created DESC,o.id DESC LIMIT 31").bind(Date.now(),u.sub,player,before,before,before,cursorId).all();
+        const rows=await env.DB.prepare("SELECT o.id,o.product_name,o.player_id,o.nickname,o.cents,o.created,o.expires,CASE WHEN o.status='awaiting' AND o.expires<? THEN 'expired' ELSE o.status END AS status FROM yape_orders o WHERE o.user_id=? AND o.player_id=? AND o.product_id>0 AND NOT EXISTS(SELECT 1 FROM royal_test_orders t WHERE t.order_id=o.id AND t.user_id=o.user_id) AND (? IS NULL OR o.created<? OR (o.created=? AND o.id<?)) ORDER BY o.created DESC,o.id DESC LIMIT 31").bind(Date.now(),u.sub,player,before,before,before,cursorId).all();
         const orders=rows.results.slice(0,30),last=orders[orders.length-1];
         return json({orders,next:rows.results.length>30?{before:last.created,beforeId:last.id}:null});
       }
       if(query.get('view')==='track'){
         const id=(query.get('orderId')||'').trim().toLowerCase();
         if(!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(id))return json({error:'ID de pedido inválido'},400);
-        const order=await env.DB.prepare("SELECT id,product_name,player_id,nickname,cents,created,expires,CASE WHEN status='awaiting' AND expires<? THEN 'expired' ELSE status END AS status FROM yape_orders WHERE id=? AND user_id=? AND product_id>0").bind(Date.now(),id,u.sub).first();
+        const order=await env.DB.prepare("SELECT id,product_name,player_id,nickname,cents,created,expires,CASE WHEN status='awaiting' AND expires<? THEN 'expired' ELSE status END AS status FROM yape_orders WHERE id=? AND user_id=? AND product_id>0 AND NOT EXISTS(SELECT 1 FROM royal_test_orders t WHERE t.order_id=yape_orders.id AND t.user_id=yape_orders.user_id)").bind(Date.now(),id,u.sub).first();
         if(!order)return json({error:'Pedido no encontrado en tu cuenta'},404);
         return json({order});
       }
@@ -313,7 +326,7 @@ export async function onRequest({request,env,waitUntil}){
         const before=cursor===null?null:Number(cursor);
         if(before!==null&&(!Number.isSafeInteger(before)||before<0||!(/^[a-f0-9-]{36}$/i.test(cursorId))))return json({error:'Paginación inválida'},400);
         const now=Date.now();
-        const rows=await env.DB.prepare("SELECT id,product_id,product_name,player_id,nickname,cents,created,expires,submitted,(SELECT reason FROM yape_cancel_audit WHERE order_id=yape_orders.id) AS cancel_reason,CASE WHEN status='awaiting' AND expires<? THEN 'expired' ELSE status END AS status,(SELECT stars FROM order_ratings WHERE order_id=yape_orders.id) AS rating,(SELECT comment FROM order_ratings WHERE order_id=yape_orders.id) AS rating_comment FROM yape_orders WHERE user_id=? AND product_id>0 AND (?=0 OR NOT EXISTS(SELECT 1 FROM admin_hidden_orders h WHERE h.order_id=yape_orders.id AND h.user_id=yape_orders.user_id)) AND (? IS NULL OR created<? OR (created=? AND id<?)) ORDER BY created DESC,id DESC LIMIT 31").bind(now,u.sub,owner?1:0,before,before,before,cursorId).all();
+        const rows=await env.DB.prepare("SELECT id,product_id,product_name,player_id,nickname,cents,created,expires,submitted,(SELECT reason FROM yape_cancel_audit WHERE order_id=yape_orders.id) AS cancel_reason,CASE WHEN status='awaiting' AND expires<? THEN 'expired' ELSE status END AS status,(SELECT stars FROM order_ratings WHERE order_id=yape_orders.id) AS rating,(SELECT comment FROM order_ratings WHERE order_id=yape_orders.id) AS rating_comment FROM yape_orders WHERE user_id=? AND product_id>0 AND NOT EXISTS(SELECT 1 FROM royal_test_orders t WHERE t.order_id=yape_orders.id AND t.user_id=yape_orders.user_id) AND (?=0 OR NOT EXISTS(SELECT 1 FROM admin_hidden_orders h WHERE h.order_id=yape_orders.id AND h.user_id=yape_orders.user_id)) AND (? IS NULL OR created<? OR (created=? AND id<?)) ORDER BY created DESC,id DESC LIMIT 31").bind(now,u.sub,owner?1:0,before,before,before,cursorId).all();
         const items=rows.results.slice(0,30),last=items[items.length-1];
         return json({orders:items,canHideOwnOrders:owner,next:rows.results.length>30?{before:last.created,beforeId:last.id}:null});
       }
@@ -371,6 +384,17 @@ export async function onRequest({request,env,waitUntil}){
       if(limit.limited)return new Response(JSON.stringify({error:'Demasiadas solicitudes desde esta conexión. Espera unos minutos. Si ya pagaste, no vuelvas a pagar y contacta a soporte.',code:'NETWORK_RATE_LIMIT',retryAfter:limit.retryAfter}),{status:429,headers:{'Content-Type':'application/json','Cache-Control':'no-store','Retry-After':String(limit.retryAfter),'X-Content-Type-Options':'nosniff'}});
     }
     if(['start','wallet_topup','wallet_buy'].includes(body.action)&&!await getProfile(env.DB,u.sub))return json({error:'Crea tu alias en Perfil antes de comprar o recargar.',code:'ALIAS_REQUIRED'},403);
+    if(body.action==='archive_royal_tests'){
+      if(!owner)return json({error:'Acceso restringido'},403);
+      const uid=body.userId,ids=body.orderIds;
+      if(typeof uid!=='string'||!uid||uid.length>200||!Array.isArray(ids)||ids.length<1||ids.length>50||new Set(ids).size!==ids.length||ids.some(x=>typeof x!=='string'||!/^[a-f0-9-]{36}$/i.test(x))||body.confirmed!==true)return json({error:'Confirma las órdenes de prueba.'},400);
+      await ensureProfiles(env.DB);
+      const identity=await env.DB.prepare('SELECT email FROM customer_emails WHERE user_id=?').bind(uid).first();
+      if(!await isQueenEmail(identity?.email))return json({error:'Solo disponible para la cuenta de Reina.'},403);
+      const writes=ids.map(id=>env.DB.prepare("INSERT OR IGNORE INTO royal_test_orders(order_id,user_id,archived_by,archived_at,reason) SELECT candidate.id,?,?,?,? FROM ("+royalTestCandidates+") candidate WHERE candidate.id=?").bind(uid,u.sub,now,'Prueba histórica de la tienda confirmada por el propietario',uid,1796331487000,id));
+      const saved=await env.DB.batch(writes);
+      return json({ok:true,archived:saved.reduce((n,x)=>n+Number(x.meta.changes||0),0)});
+    }
     if(body.action==='hide_own_order'){
       if(!owner)return json({error:'Acceso restringido'},403);
       if(typeof body.orderId!=='string'||!/^[a-f0-9-]{36}$/i.test(body.orderId)||body.confirmed!==true)return json({error:'Confirma el pedido que deseas quitar de tu historial.'},400);
