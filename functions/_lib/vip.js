@@ -42,3 +42,10 @@ export async function readVipSettings(db){
  return {enabled:!!s?.enabled,tiers};
 }
 export function rankForSpend(tiers,spentCent){return tiers.reduce((rank,t,i)=>spentCent>=t.minCent?i:rank,0)}
+
+// Presentation-only royal distinction, never used for permissions or cashback.
+export async function isQueenEmail(email){
+ if(typeof email!=='string'||!email.trim())return false;
+ const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('tn-royal-v1:'+email.trim().toLowerCase()));
+ return Array.from(new Uint8Array(digest),x=>x.toString(16).padStart(2,'0')).join('')==='3aba78122596c2baa0f2fbd29486af0fc362e03cb099990dc806df06320f5fc7';
+}

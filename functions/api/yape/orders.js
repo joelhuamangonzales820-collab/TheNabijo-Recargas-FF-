@@ -5,7 +5,7 @@ import {dispatchPaidOrder,syncDelivery,checkEvoCheckout,diamondCheckout,supplier
 import {autoSchema,autoDiagnostics,tryAutoApprove,rejectAmountMismatch,sweepUnmatchedReviews} from '../../_lib/yape-auto.js';
 
 import {campaignSchema,campaignAdmin,createCampaign,setCampaign,setPrizes,chooseCampaign,campaignGuard,monthlyWinners} from '../../_lib/campaigns.js';
-import {vipSchema,vipProfile,saveVip} from '../../_lib/vip.js';
+import {vipSchema,vipProfile,saveVip,isQueenEmail} from '../../_lib/vip.js';
 
 const ORIGIN='https://thenabijo.pages.dev';
 const TTL=15*60*1000;
@@ -150,7 +150,7 @@ export async function onRequest({request,env,waitUntil}){
  if(query.get('view')==='campaign_winners'){try{return json(await monthlyWinners(env.DB,query.get('month'),u.sub))}catch{return json({error:'No se pudo consultar ese mes.'},400)}}
  return json({...await campaignAdmin(env.DB),products:(await catalog(env.DB)).filter(p=>p.active===1&&(p.category==='diamonds'||evoSelection(p,1))).map(p=>({id:p.id,name:p.name,cents:p.cents}))});
  }
- if(query.get('view')==='vip')return json(await vipProfile(env.DB,u.sub,owner));
+ if(query.get('view')==='vip')return json({...await vipProfile(env.DB,u.sub,owner),...(!owner&&await isQueenEmail(u.email)?{specialRank:'queen'}:{})});
       if(query.get('view')==='automation_status'){
         if(!owner)return json({error:'Acceso restringido'},403);
         const db=env.DB;

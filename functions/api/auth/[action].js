@@ -1,5 +1,5 @@
 import {isClosed,closeCustomer} from '../../_lib/account-closure.js';
-import {readVipSettings,rankForSpend} from '../../_lib/vip.js';
+import {readVipSettings,rankForSpend,isQueenEmail} from '../../_lib/vip.js';
 import {hasAdminAccess,isOwner,adminRolesRoute} from '../../_lib/admin-access.js';
 import {onRequestPost as verifyPlayer} from '../player.js';
 import {adminNotifications} from '../../_lib/admin-notifications.js';
@@ -67,7 +67,7 @@ if((action==='customers'||action==='customer-avatar')&&r.method==='GET'){
  const rows=await e.DB.prepare("SELECT a.user_id,a.alias,a.name,a.registered_at,b.birth_date,g.player_id,g.nickname AS game_nickname,"+(owner?"em.email":"NULL")+" AS email,"+(owner?"s.sex":"NULL")+" AS sex,"+counts+" AS orders,"+completed+" AS delivered,"+spent+" AS spentCent FROM customer_accounts a LEFT JOIN birthday_profiles b ON b.user_id=a.user_id LEFT JOIN customer_game_ids g ON g.user_id=a.user_id"+(owner?" LEFT JOIN customer_sex s ON s.user_id=a.user_id LEFT JOIN customer_emails em ON em.user_id=a.user_id":"")+where+" ORDER BY a.registered_at DESC,a.user_id LIMIT 51 OFFSET ?").bind(search,search,search,search,...(owner?[search]:[]),offset).all();
  const totals=await e.DB.prepare('SELECT COUNT(*) AS total,COUNT(alias) AS complete FROM customer_accounts').first();
  const vip=owner?await readVipSettings(e.DB):null;
- const customers=await Promise.all(rows.results.slice(0,50).map(async ({user_id,...rest})=>({...rest,...(owner?{user_id,rank:user_id===u.sub?'admin':rankForSpend(vip.tiers,rest.spentCent||0),spentCent:rest.spentCent||0}:{}),photo:Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',enc.encode(user_id))),x=>x.toString(16).padStart(2,'0')).join('')})));
+ const customers=await Promise.all(rows.results.slice(0,50).map(async ({user_id,...rest})=>({...rest,...(owner?{user_id,rank:user_id===u.sub?'admin':await isQueenEmail(rest.email)?'queen':rankForSpend(vip.tiers,rest.spentCent||0),spentCent:rest.spentCent||0}:{}),photo:Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',enc.encode(user_id))),x=>x.toString(16).padStart(2,'0')).join('')})));
  return json({customers,canManageWallet:owner,...(owner?{vipTiers:vip.tiers}:{}),total:totals.total,complete:totals.complete,next:rows.results.length>50?offset+50:null});
 }
 if(action==='profile-sex'){

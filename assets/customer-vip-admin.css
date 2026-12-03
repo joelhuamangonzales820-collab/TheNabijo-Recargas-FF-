@@ -76,3 +76,5 @@ body[data-owner-directory="gold"] .tn-clients #photo-dialog{background:#21180e;b
 .tn-clients #list article[data-vip-rank] .pic{width:52px;height:52px;position:absolute;inset:4px;border:1px solid var(--rank-dark);box-shadow:none}
 .tn-clients #list article[data-vip-rank="3"] .photo-wrap{border-radius:17px}
 .tn-clients #list article[data-vip-rank="4"] .photo-wrap,.tn-clients #list article[data-vip-rank="admin"] .photo-wrap{border-radius:16px;box-shadow:0 0 16px color-mix(in srgb,var(--rank),transparent 35%)}
+
+.tn-clients [data-vip-rank="queen"]{--rank:#e4a5ff;--rank-light:#f9e5ff;--rank-edge:#bb73ef;--rank-panel:#3d185c;--rank-dark:#1b0a2e}.tn-clients #list article[data-vip-rank="queen"] .photo-wrap{border-radius:16px;box-shadow:0 0 17px #c274ff88}

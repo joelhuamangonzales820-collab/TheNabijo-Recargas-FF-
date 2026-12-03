@@ -114,3 +114,5 @@ header #cuentaGoogle button.tn-head-rank:focus-visible{outline:2px solid var(--h
 #tn-vip-ranks button:focus-visible{outline:2px solid var(--vs-light,#ffe08a);outline-offset:3px}
 #tn-vip-ranks .tn-vip-retry{padding:11px;background:var(--vs-light,#ffe08a);color:#17130e;border-radius:9px}
 @media(max-width:350px){#tn-vip-ranks{padding:12px}#tn-vip-ranks .vip-insignia--modal-hero{width:65px;height:65px}#tn-vip-ranks .vip-insignia--modal-tier{width:43px;height:43px}}
+
+header[data-profile-rank="queen"]{--head-dark:#1b0a2f;--head-panel:#3e1760;--head-edge:#b66bf1;--head-light:#fae6ff;--head-mid:#d798ff;--head-deep:#602b99}header[data-profile-rank="queen"] .tn-head-avatar{box-shadow:0 0 18px #bd67ff88}header #cuentaGoogle button.tn-head-rank[data-rank="queen"]{background:linear-gradient(135deg,#5c237c,#1e092f);border-color:#e2a4ff;color:#f5d4ff;box-shadow:0 0 14px #b75dff55}header .tn-head-rank[data-rank="queen"] .vip-insignia--header{width:35px;height:35px}
