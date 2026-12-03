@@ -1,4 +1,4 @@
-import {ensureProfiles,getProfile,registerAccount} from './customer-profile.js';
+import {ensureProfiles,getProfile,registerAccount,normalizeAlias,aliasKey,validAlias} from './customer-profile.js';
 import {isOwner} from './admin-access.js';
 const json=(o,status=200)=>Response.json(o,{status,headers:{'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
 export const REFERRAL_MIN_CENT=1000,REFERRAL_REWARD_CENT=50;
@@ -11,6 +11,14 @@ async function schema(db){
   db.prepare("CREATE INDEX IF NOT EXISTS referrals_referrer ON referrals(referrer_id,joined_at)"),
   db.prepare("CREATE TABLE IF NOT EXISTS referral_awards (invitee_id TEXT PRIMARY KEY,referrer_id TEXT NOT NULL,order_id TEXT NOT NULL UNIQUE,player_id TEXT NOT NULL UNIQUE,amount_cent INTEGER NOT NULL CHECK(amount_cent>0),approved_by TEXT NOT NULL,approved_at INTEGER NOT NULL)")
  ]);
+}
+// Confirm the alias against the owner of the opaque, unique code before OAuth.
+export async function confirmReferralAlias(db,code,value){
+ const alias=normalizeAlias(value);
+ if(!validReferral(code)||!validAlias(alias))return false;
+ await schema(db);
+ const row=await db.prepare("SELECT c.user_id FROM referral_codes c JOIN customer_accounts a ON a.user_id=c.user_id WHERE c.code=? AND a.alias_key=? AND a.alias IS NOT NULL").bind(code,aliasKey(alias)).first();
+ return !!row;
 }
 export async function registerReferralAccount(db,u,code){
  if(!validReferral(code))return registerAccount(db,u,true);
@@ -83,5 +91,6 @@ export async function referralsRoute(r,env,u){
  const total=await db.prepare("SELECT COUNT(*) AS total FROM referrals WHERE referrer_id=?").bind(u.sub).first();
  const paid=await db.prepare("SELECT COUNT(*) AS paid,COALESCE(SUM(amount_cent),0) AS earnedCent FROM referral_awards WHERE referrer_id=?").bind(u.sub).first();
  const ready=q?await db.prepare("SELECT COUNT(*) AS total FROM ("+q.sql+") e WHERE e.pos=1 AND e.referrer_id=? AND NOT EXISTS(SELECT 1 FROM referral_awards w WHERE w.invitee_id=e.invitee_id)").bind(u.sub).first():{total:0};
- return json({code:own.code,registered:total.total,paid:paid.paid,earnedCent:paid.earnedCent,pending:ready.total,minCent:REFERRAL_MIN_CENT,rewardCent:REFERRAL_REWARD_CENT,owner});
+ const invitedBy=await db.prepare("SELECT a.alias FROM referrals r JOIN customer_accounts a ON a.user_id=r.referrer_id WHERE r.invitee_id=?").bind(u.sub).first();
+ return json({code:own.code,alias:(await getProfile(db,u.sub))?.alias||'',invitedBy:invitedBy?.alias||null,registered:total.total,paid:paid.paid,earnedCent:paid.earnedCent,pending:ready.total,minCent:REFERRAL_MIN_CENT,rewardCent:REFERRAL_REWARD_CENT,owner});
 }
