@@ -169,7 +169,9 @@ export async function onRequest({request,env}){
    await recoverySchema(env.DB);
    const paid=exists?(await env.DB.prepare("SELECT o.id,o.product_id,o.product_name,o.player_id,o.cents,d.state,d.remote_id,d.reference,r.error AS dispatch_error,r.attempted AS last_attempt FROM yape_orders o LEFT JOIN ciru_dispatch d ON d.order_id=o.id LEFT JOIN ciru_recovery r ON r.order_id=o.id WHERE o.status='paid' AND o.product_id>0 ORDER BY o.created DESC LIMIT 100").all()).results:[];
    const emergency=await emergencyPaused(env.DB);
-   return json({message:MESSAGE,emergencyPaused:emergency,live:enabled(env)&&!emergency,messageConfigured:messageConfigured(),eligible:eligible.map(({id,name,cents,category,unit,min_qty,max_qty,sku})=>({id,name,cents,category,unit,min_qty,max_qty,sku,bundleQty:/^evo-max-[1-6]-7$/.test(sku||'')?min_qty:null})),mappings,paid});
+   const syncTable=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='ciru_sync_health'").first();
+   const syncHealth=syncTable?await env.DB.prepare('SELECT started,finished,checked,delivered,errors FROM ciru_sync_health WHERE id=1').first():null;
+   return json({syncConfigured:typeof env.CIRU_SYNC_SECRET==='string'&&env.CIRU_SYNC_SECRET.length>=32,syncHealth,message:MESSAGE,emergencyPaused:emergency,live:enabled(env)&&!emergency,messageConfigured:messageConfigured(),eligible:eligible.map(({id,name,cents,category,unit,min_qty,max_qty,sku})=>({id,name,cents,category,unit,min_qty,max_qty,sku,bundleQty:/^evo-max-[1-6]-7$/.test(sku||'')?min_qty:null})),mappings,paid});
   }
   if(request.method!=='POST'||request.headers.get('Origin')!==ORIGIN)return json({error:'Solicitud no autorizada'},403);
   const raw=await request.text();if(raw.length>4000)return json({error:'Solicitud demasiado larga'},400);
@@ -239,14 +241,19 @@ export async function recoverPendingOrders(env){
  for(const row of rows)await recoverPaidOrder(env,row.order_id);
 }
 // Server-side authenticated heartbeat; never sends an order with a previous provider claim.
-export async function processSupplierQueue(env){
- if(!env.DB||!env.CIRU_API_KEY)return;
+export async function processSupplierQueue(env,{reconcileOnly=false}={}){
+ if(!env.DB||!env.CIRU_API_KEY)throw Error('Proveedor no configurado');
  await recoverySchema(env.DB);
  // A stopped invocation after the unique claim is ambiguous: never resend it.
  await env.DB.prepare("UPDATE ciru_dispatch SET state='needs_review',updated=? WHERE state='sending' AND remote_id IS NULL AND updated<=?").bind(Date.now(),Date.now()-120000).run();
  // Read-only delivery reconciliation is safe even if new sales have been disabled.
- const pending=(await env.DB.prepare("SELECT d.order_id FROM ciru_dispatch d JOIN yape_orders o ON o.id=d.order_id WHERE o.status='paid' AND d.remote_id IS NOT NULL AND d.state='submitted' AND d.updated<=? ORDER BY d.updated LIMIT 2").bind(Date.now()-20000).all()).results;
- await Promise.allSettled([recoverPendingOrders(env),...pending.map(row=>syncDelivery(env,row.order_id))]);
+ const pending=(await env.DB.prepare("SELECT d.order_id FROM ciru_dispatch d JOIN yape_orders o ON o.id=d.order_id WHERE o.status='paid' AND o.payment_id IS NOT NULL AND d.remote_id IS NOT NULL AND d.state='submitted' AND d.updated<=? ORDER BY d.updated,d.order_id LIMIT 8").bind(Date.now()-20000).all()).results;
+ const recovery=reconcileOnly?Promise.resolve():recoverPendingOrders(env).catch(e=>console.error('Ciru recovery failed',e?.name));
+ const results=[];
+ for(let i=0;i<pending.length;i+=4)results.push(...await Promise.allSettled(pending.slice(i,i+4).map(row=>syncDelivery(env,row.order_id))));
+ await recovery;
+ const summary={queued:pending.length,checked:results.filter(x=>x.status==='fulfilled'&&x.value.checked).length,delivered:results.filter(x=>x.status==='fulfilled'&&x.value.checked&&x.value.state==='delivered').length,errors:results.filter(x=>x.status==='rejected').length};
+ return summary;
 }
 async function dispatchPaidOrderCore(env,orderId){
  if(!env.DB||!env.CIRU_API_KEY||!enabled(env))return json({error:'Envíos CiruStore deshabilitados o sin configurar.'},409);
@@ -353,15 +360,16 @@ export async function syncDelivery(env,orderId){
  const now=Date.now();
  const lease=await env.DB.prepare('UPDATE ciru_dispatch SET updated=? WHERE order_id=? AND updated<=? AND state=? AND remote_id=?').bind(now,orderId,now-20000,row.state,row.remote_id).run();
  if(lease.meta.changes!==1)return result();
- const data=await ciru(env,'/pedidos/'+encodeURIComponent(row.remote_id));
+ const data=await ciru(env,'/pedidos/'+encodeURIComponent(row.remote_id),undefined,8000);
  const p=data.pedido&&typeof data.pedido==='object'?data.pedido:data;
  if(p.id!=null&&String(p.id)!==row.remote_id)throw Error('Identificador de pedido no coincide');
+ if(p.referencia!=null&&String(p.referencia)!==row.reference)throw Error('Referencia de pedido no coincide');
  const remote=p.estado;
  if(!['procesando','enviado','fallido','cancelado'].includes(remote))return result();
  const refunded=p.reembolsado===true||data.reembolsado===true;
  // Failed deliveries never credit a customer's wallet automatically.
  // Only an exact provider confirmation can transition a submitted order to delivered.
- const next=row.state==='needs_review'?'needs_review':remote==='enviado'?'delivered':remote==='fallido'?(refunded?'failed':'submitted'):remote==='cancelado'?(refunded?'cancelled':'submitted'):'submitted';
+ const next=row.state==='needs_review'?'needs_review':remote==='enviado'&&!refunded?'delivered':remote==='fallido'?(refunded?'failed':'submitted'):remote==='cancelado'?(refunded?'cancelled':'submitted'):'submitted';
  await env.DB.batch([
   env.DB.prepare('UPDATE ciru_dispatch SET state=?,remote_state=?,updated=? WHERE order_id=? AND remote_id=? AND updated=?').bind(next,remote,Date.now(),orderId,row.remote_id,now),
   env.DB.prepare("UPDATE yape_orders SET status='delivered' WHERE id=? AND status='paid' AND payment_id IS NOT NULL AND EXISTS(SELECT 1 FROM ciru_dispatch WHERE order_id=? AND state='delivered' AND remote_id=?)").bind(orderId,orderId,row.remote_id)

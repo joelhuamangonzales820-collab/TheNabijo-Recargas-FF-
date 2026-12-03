@@ -7,7 +7,7 @@ export async function onRequest(context){
  const {request,env,next}=context;
  const path=new URL(request.url).pathname,method=request.method;
  // Preserve only the login flow, the public logo, and authenticated payment notifications.
- if((method==='GET'&&['/api/auth/login','/api/auth/callback','/assets/thenabijo-christmas-icon.png'].includes(path))||(method==='POST'&&['/api/auth/logout','/api/yape/webhook'].includes(path)))return next();
+ if((method==='GET'&&['/api/auth/login','/api/auth/callback','/assets/thenabijo-christmas-icon.png'].includes(path))||(method==='POST'&&['/api/auth/logout','/api/yape/webhook','/api/ciru-sync'].includes(path)))return next();
  if(path.startsWith('/api/')&&path!=='/api/auth/delete-account'){
   try{if(await closedSession(request,env))return Response.json(path==='/api/auth/me'?{authenticated:false}:{error:'Esta cuenta fue eliminada.'},{status:path==='/api/auth/me'?200:401,headers:{'Cache-Control':'no-store'}})}
   catch{return Response.json({error:'No se pudo comprobar la sesión.'},{status:503,headers:{'Cache-Control':'no-store'}})}

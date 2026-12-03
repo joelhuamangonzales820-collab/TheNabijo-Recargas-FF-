@@ -1,0 +1,17 @@
+import {processSupplierQueue} from './ciru.js';
+// Separate credential: permits read-only delivery reconciliation, not payment registration or new dispatches.
+export async function onRequestPost({request,env}){
+ const reply=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
+ if(!env.DB||typeof env.CIRU_SYNC_SECRET!=='string'||env.CIRU_SYNC_SECRET.length<32)return reply({error:'Temporizador no configurado'},503);
+ const enc=new TextEncoder(),hash=async x=>new Uint8Array(await crypto.subtle.digest('SHA-256',enc.encode(x)));
+ const a=await hash(request.headers.get('X-Ciru-Sync-Secret')||''),b=await hash(env.CIRU_SYNC_SECRET);let diff=0;for(let i=0;i<a.length;i++)diff|=a[i]^b[i];if(diff)return reply({error:'No autorizado'},401);
+ const started=Date.now();
+ try{
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS ciru_sync_health(id INTEGER PRIMARY KEY CHECK(id=1),started INTEGER NOT NULL,finished INTEGER NOT NULL DEFAULT 0,checked INTEGER NOT NULL DEFAULT 0,delivered INTEGER NOT NULL DEFAULT 0,errors INTEGER NOT NULL DEFAULT 0)").run();
+  const claim=await env.DB.prepare("INSERT INTO ciru_sync_health(id,started) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET started=excluded.started WHERE ciru_sync_health.started<=?").bind(started,started-45000).run();
+  if(claim.meta.changes!==1)return reply({ok:true,skipped:true});
+  let result;try{result=await processSupplierQueue(env,{reconcileOnly:true})}catch(e){console.error('Ciru scheduled reconciliation failed',e?.name);result={queued:0,checked:0,delivered:0,errors:1}}
+  await env.DB.prepare("UPDATE ciru_sync_health SET finished=?,checked=?,delivered=?,errors=? WHERE id=1 AND started=?").bind(Date.now(),result.checked,result.delivered,result.errors,started).run();
+  return reply({ok:result.errors===0,...result},result.errors?503:200);
+ }catch(e){console.error('Ciru sync health failed',e?.name);return reply({error:'No se pudo sincronizar'},503)}
+}

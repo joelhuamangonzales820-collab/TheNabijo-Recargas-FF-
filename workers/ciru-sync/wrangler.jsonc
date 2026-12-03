@@ -1,0 +1,17 @@
+{
+  "name": "thenabijo-ciru-sync",
+  "main": "index.js",
+  "compatibility_date": "2026-12-03",
+  "workers_dev": false,
+  "preview_urls": false,
+  "triggers": {
+    "crons": [
+      "* * * * *"
+    ]
+  },
+  "secrets": {
+    "required": [
+      "CIRU_SYNC_SECRET"
+    ]
+  }
+}

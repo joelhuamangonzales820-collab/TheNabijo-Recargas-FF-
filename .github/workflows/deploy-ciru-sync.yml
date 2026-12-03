@@ -1,0 +1,32 @@
+name: Activar temporizador CiruStore
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ciru-sync-deploy
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Deploy independent cron Worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CIRU_SYNC_SECRET: ${{ secrets.CIRU_SYNC_SECRET }}
+        run: |
+          set -eu
+          if [ "${#CIRU_SYNC_SECRET}" -lt 32 ]; then
+            echo 'Falta el secreto CIRU_SYNC_SECRET en GitHub y Pages.'
+            exit 1
+          fi
+          umask 077
+          tmp="$(mktemp)"
+          trap 'rm -f "$tmp"' EXIT
+          node -e 'require("fs").writeFileSync(process.argv[1],JSON.stringify({CIRU_SYNC_SECRET:process.env.CIRU_SYNC_SECRET}))' "$tmp"
+          npx --yes wrangler@4 deploy --config workers/ciru-sync/wrangler.jsonc --secrets-file "$tmp"
