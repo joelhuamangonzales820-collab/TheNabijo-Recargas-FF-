@@ -18,6 +18,31 @@ function draw(){if(!data)return;count.textContent=data.unread>99?'99+':String(da
  if(selected==='fraud')list.append(node('p','Alertas de seguridad, no pruebas concluyentes de estafa. Las cancelaciones normales no aparecen aquí.'));
  for(const e of items){const type=types[e.kind];if(!type)continue;const a=node('a');a.href=type[1];a.dataset.unread=String(e.unread);a.dataset.kind=e.kind;const name=node('strong',type[0]+(e.unread?' •':''));const desc=node('p',e.customer+(e.detail&&e.kind!=='birthday'?' · '+e.detail:'')+(e.cents!==null?' · S/ '+(e.cents/100).toFixed(2):''));const time=node('small',e.kind==='birthday'?e.detail.split('-').reverse().join('/'):new Date(e.occurred).toLocaleString('es-PE',{timeZone:'America/Lima'}));a.append(name,desc,time);list.append(a)}if(!items.length)list.append(node('p','No hay avisos en esta categoría.'));
 }
-async function refresh(readCategory){if(busy)return;busy=true;mark.disabled=true;try{const opts=readCategory?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({all:true,category:readCategory}),cache:'no-store'}:{cache:'no-store'};const r=await fetch('/api/auth/notifications',opts);if(r.status===401||r.status===403){slot.hidden=true;if(dialog.open)dialog.close();if(timer)clearInterval(timer);timer=null;data=null;return}if(!r.ok)throw Error('No se pudieron cargar los avisos');data=await r.json();slot.hidden=false;draw();if(!timer)timer=setInterval(()=>{if(!document.hidden)refresh()},25000)}catch(e){if(data)draw();if(dialog.open)status.textContent=e.message;return}finally{busy=false;if(data)mark.disabled=!(data.counts?.[selected]?.unread||0)}}
-mark.onclick=()=>refresh(selected);bell.onclick=()=>{if(!dialog.open)dialog.showModal();draw();refresh()};close.onclick=()=>dialog.close();document.addEventListener('visibilitychange',()=>{if(!document.hidden&&data)refresh()});refresh();
+// Verify permission separately so a temporary feed failure cannot hide the bell.
+let authorized=false,checking=false;
+const retry=node('button','Reintentar');retry.type='button';retry.hidden=true;retry.onclick=()=>refresh();actions.append(retry);
+function clearFeed(message){data=null;count.hidden=true;count.textContent='';mark.disabled=true;list.replaceChildren();status.textContent=message;for(const [key,{b,badge}] of tabButtons){b.setAttribute('aria-pressed',String(key===selected));badge.textContent='—'}}
+async function verifyAccess(){
+ if(checking)return;checking=true;
+ try{const r=await fetch('/api/auth/me',{cache:'no-store'});if(!r.ok)throw Error('No se pudo verificar la sesión.');const u=await r.json();authorized=u.authenticated===true&&(u.admin===true||u.owner===true);slot.hidden=!authorized;
+ if(!authorized){clearFeed('Acceso restringido.');if(dialog.open)dialog.close();return}
+ await refresh();
+ }catch(e){if(authorized){clearFeed('No se pudo verificar la sesión. Vuelve a intentar.');retry.hidden=false}else slot.hidden=true}
+ finally{checking=false}
+}
+async function refresh(readCategory){
+ if(!authorized){await verifyAccess();return}if(busy)return;busy=true;mark.disabled=true;retry.hidden=true;
+ try{const opts=readCategory?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({all:true,category:readCategory}),cache:'no-store'}:{cache:'no-store'};const r=await fetch('/api/auth/notifications',opts);
+ if(r.status===401||r.status===403){clearFeed('No se pudo confirmar el acceso a los avisos.');authorized=false;slot.hidden=true;if(dialog.open)dialog.close();return}
+ if(!r.ok)throw Error('No se pudieron cargar los avisos. Puedes reintentar.');
+ const j=await r.json();if(!Array.isArray(j.events)||typeof j.unread!=='number')throw Error('Respuesta de notificaciones no disponible.');data=j;slot.hidden=false;draw();
+ }catch(e){clearFeed(e.message);retry.hidden=false;slot.hidden=!authorized}
+ finally{busy=false;if(data)mark.disabled=!(data.counts?.[selected]?.unread||0)}
+}
+mark.disabled=true;mark.onclick=()=>refresh(selected);
+bell.onclick=()=>{if(!authorized)return;if(!dialog.open)dialog.showModal();if(data)draw();else status.textContent='Consultando avisos…';refresh()};
+close.onclick=()=>dialog.close();clearFeed('Consultando avisos…');
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)verifyAccess()});
+window.addEventListener('pageshow',e=>{if(e.persisted){authorized=false;slot.hidden=true;clearFeed('Consultando avisos…');verifyAccess()}});
+timer=setInterval(()=>{if(!document.hidden){if(authorized)refresh();else verifyAccess()}},25000);verifyAccess();
 })();
