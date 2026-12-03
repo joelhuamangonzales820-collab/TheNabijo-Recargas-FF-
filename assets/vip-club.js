@@ -26,9 +26,40 @@ function insignia(rank,size='hero'){
 
 const perks=['Insignia de miembro','Marco plateado · promociones exclusivas','Marco dorado · atención prioritaria','Aura azul · cupones y acceso anticipado','Aura legendaria · atención VIP y promociones especiales'];
 function el(tag,txt,cls){const n=document.createElement(tag);if(txt!==undefined)n.textContent=txt;if(cls)n.className=cls;return n}
+
+function applyProfileTheme(rank,color,label){
+ const profile=document.getElementById('profile'),wrap=profile?.querySelector('.avatar-wrap'),img=document.getElementById('avatar'),placeholder=document.getElementById('avatar-placeholder');
+ if(!profile||!wrap||!img||!placeholder)return;
+ document.body.dataset.profileRank=rank;
+ document.body.style.setProperty('--profile-accent',color);
+ profile.dataset.profileRank=rank;
+ let shell=document.getElementById('vip-avatar-shell');
+ if(!shell){
+  shell=el('div',undefined,'vip-avatar-shell');shell.id='vip-avatar-shell';
+  wrap.insertBefore(shell,placeholder);shell.append(placeholder,img);
+  const ring=el('div',undefined,'vip-frame-ornaments');ring.setAttribute('aria-hidden','true');
+  for(let k=0;k<4;k++)ring.append(el('i'));
+  shell.append(ring);
+ }
+ shell.dataset.vipRank=rank;
+ let emblem=shell.querySelector('.vip-frame-emblem');
+ if(!emblem){emblem=el('div',undefined,'vip-frame-emblem');shell.append(emblem)}
+ emblem.replaceChildren(insignia(rank,'mini'));
+ let banner=profile.querySelector('.vip-profile-banner');
+ if(!banner){banner=el('div',undefined,'vip-profile-banner');profile.prepend(banner)}
+ const copy=el('div');copy.append(el('span','THENABIJO STORE · VIP PROFILE','vip-banner-kicker'),el('strong',rank==='admin'?'RANGO SUPREMO':label.toUpperCase(),'vip-banner-title'),el('span',rank==='admin'?'PROPIETARIO OFICIAL':'MIEMBRO DEL CLUB VIP','vip-banner-subtitle'));
+ banner.replaceChildren(copy,insignia(rank,'row'));
+ let tag=wrap.querySelector('.vip-customer-rank-tag');
+ if(rank==='admin'){tag?.remove()}else{
+  if(!tag){tag=el('span',undefined,'vip-customer-rank-tag');wrap.querySelector('#name')?.after(tag)}
+  tag.replaceChildren(insignia(rank,'mini'),el('span',label));
+ }
+}
+
 async function request(body){const r=await fetch('/api/yape/orders?view=vip',body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),cache:'no-store'}:{cache:'no-store'});const j=await r.json();if(!r.ok)throw Error(j.error||'No se pudo cargar VIP');return j}
 function render(j){
  const owner=j.canManage===true,t=j.tiers[j.rank],next=owner?null:j.tiers[j.rank+1],old=root.dataset.rank,displayRank=owner?'admin':String(j.rank),color=owner?'#ffe08a':colors[j.rank];root.dataset.rank=displayRank;root.style.setProperty('--vip-color',color);
+ applyProfileTheme(displayRank,color,owner?'ADMIN':t.name);
  const hero=el('div',undefined,'vip-emblem-hero');hero.append(insignia(displayRank),el('h2',owner?'ADMIN':t.name,'vip-title'));root.replaceChildren(el('small','THE NABIJO · VIP CLUB','vip-eyebrow'),hero);
  const avatar=document.querySelector('.avatar-wrap');if(avatar){avatar.style.setProperty('--vip-color',color);avatar.classList.add('vip-avatar');avatar.dataset.vipRank=displayRank;const name=avatar.querySelector('#name');if(name){let badge=avatar.querySelector('.vip-owner-badge');if(owner&&!badge){badge=el('span',undefined,'vip-owner-badge');badge.append(insignia('admin','mini'),el('span','ADMIN · PROPIETARIO'));name.after(badge)}else if(!owner&&badge)badge.remove()}}
  const stats=el('div',undefined,'vip-stats');for(const [k,v] of [['Compras entregadas',money(j.spentCent)],['Cashback acumulado',money(j.cashbackCent)],['Cashback por compra elegible',percent(t.bps)]]){const a=el('div');a.append(el('small',k),el('strong',v));stats.append(a)}root.append(stats);
