@@ -288,6 +288,7 @@ async function dispatchPaidOrderCore(env,orderId){
    const cost=p.porUnidad?p.precioCent*m.quantity:p.precioCent;
    if(!Number.isSafeInteger(cost)||cost<=0||cost>m.max_cost||cost>=o.cents)return json({error:'El costo actual supera el límite autorizado.'},409);
    if(!Number.isSafeInteger(account.saldoCent)||account.saldoCent<cost||account.plan?.activo!==true)return json({error:'Saldo insuficiente o plan de CiruStore no activo.'},409);
+   await env.DB.prepare("CREATE TABLE IF NOT EXISTS order_supplier_costs (order_id TEXT PRIMARY KEY, cost_cent INTEGER NOT NULL CHECK(cost_cent>0), recorded_at INTEGER NOT NULL)").run();
    const reference='thenabijo-'+o.id;
    // Persist a unique claim before contacting the provider. Never auto-retry an ambiguous request.
    const claim=await env.DB.prepare("INSERT OR IGNORE INTO ciru_dispatch(order_id,reference,provider_id,quantity,state,updated) SELECT id,?,?,?,'sending',? FROM yape_orders WHERE id=? AND status='paid' AND NOT EXISTS(SELECT 1 FROM ciru_emergency_pause WHERE id=1 AND paused=1)").bind(reference,m.provider_id,m.quantity,Date.now(),o.id).run();
@@ -299,6 +300,7 @@ async function dispatchPaidOrderCore(env,orderId){
     const state=Number.isSafeInteger(response.totalCent)&&response.totalCent===cost?(response.estado==='enviado'?'delivered':'submitted'):'needs_review';
     await env.DB.batch([
       env.DB.prepare('UPDATE ciru_dispatch SET state=?,remote_id=?,remote_state=?,updated=? WHERE order_id=?').bind(state,response.id,response.estado.slice(0,100),Date.now(),o.id),
+      env.DB.prepare("INSERT OR IGNORE INTO order_supplier_costs(order_id,cost_cent,recorded_at) SELECT ?,?,? WHERE ?=1").bind(o.id,cost,Date.now(),state==='needs_review'?0:1),
       env.DB.prepare("UPDATE yape_orders SET status='delivered' WHERE id=? AND status='paid' AND payment_id IS NOT NULL AND EXISTS(SELECT 1 FROM ciru_dispatch WHERE order_id=? AND state='delivered' AND remote_id=?)").bind(o.id,o.id,response.id)
     ]);
     return json({ok:true,state,id:response.id,estado:response.estado,totalCent:response.totalCent,saldoCent:response.saldoCent,reference});
