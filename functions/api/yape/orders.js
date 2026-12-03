@@ -171,6 +171,24 @@ export async function onRequest({request,env,waitUntil}){
         const audit=await env.DB.prepare("SELECT x.user_id,x.reason,x.created,x.previous_until,x.failures,a.alias,a.name FROM yape_security_unlock_audit x LEFT JOIN customer_accounts a ON a.user_id=x.user_id ORDER BY x.created DESC LIMIT 20").all();
         return json({locks:rows.results.slice(0,50),next:rows.results.length>50?offset+50:null,audit:audit.results});
       }
+      if(query.get('view')==='admin_history'){
+        if(!owner)return json({error:'Solo el propietario puede consultar el historial general.'},403);
+        await ensureProfiles(env.DB);
+        const type=query.get('type')||'all',state=query.get('state')||'all';
+        if(!['all','orders','topups'].includes(type)||!['all','confirmed','awaiting','review','paid','delivered','expired','cancelled'].includes(state))return json({error:'Filtro inválido'},400);
+        const q=(query.get('q')||'').trim().slice(0,100),offset=Number(query.get('offset')||0);
+        if(!Number.isSafeInteger(offset)||offset<0)return json({error:'Paginación inválida'},400);
+        function day(value){if(!value)return null;if(!/^\d{4}-\d{2}-\d{2}$/.test(value))throw Error('Fecha inválida');const t=Date.parse(value+'T00:00:00-05:00');if(!Number.isFinite(t)||new Date(t-18000000).toISOString().slice(0,10)!==value)throw Error('Fecha inválida');return t}
+        let from,to;try{from=day(query.get('from'));to=day(query.get('to'));if(to!==null)to+=86400000;if(from!==null&&to!==null&&from>=to)throw Error()}catch{return json({error:'Rango de fechas inválido'},400)}
+        const now=Date.now(),pattern='%'+q+'%';
+        const cte="WITH history AS (SELECT o.id,o.user_id,a.alias,a.name,o.product_id,o.product_name,o.player_id,o.nickname,o.cents,o.created,CASE WHEN o.status='awaiting' AND o.expires<? THEN 'expired' ELSE o.status END AS status,CASE WHEN o.payment_id LIKE 'wallet:%' THEN 'Billetera' WHEN b.method='plin' THEN 'Plin' WHEN b.method='bank' THEN 'Transferencia' WHEN o.payment_id IS NOT NULL THEN 'Yape' ELSE 'Sin confirmar' END AS method,COALESCE(aa.approved_at,ma.approved_at) AS approved_at FROM yape_orders o LEFT JOIN customer_accounts a ON a.user_id=o.user_id LEFT JOIN bank_payment_claims b ON b.order_id=o.id LEFT JOIN yape_auto_audit aa ON aa.order_id=o.id LEFT JOIN yape_approval_audit ma ON ma.order_id=o.id WHERE (? IS NULL OR o.created>=?) AND (? IS NULL OR o.created<?) AND (?='' OR COALESCE(a.alias,'') LIKE ? OR COALESCE(a.name,'') LIKE ? OR o.user_id LIKE ? OR o.player_id LIKE ? OR o.id LIKE ? OR o.product_name LIKE ? OR o.nickname LIKE ?)), filtered AS (SELECT * FROM history WHERE (?='all' OR (?='orders' AND product_id>0) OR (?='topups' AND product_id=0)) AND (?='all' OR (?='confirmed' AND status IN ('paid','delivered')) OR status=?)) ";
+        const args=[now,from,from,to,to,q,pattern,pattern,pattern,pattern,pattern,pattern,pattern,type,type,type,state,state,state];
+        const [rows,summary]=await env.DB.batch([
+          env.DB.prepare(cte+"SELECT * FROM filtered ORDER BY created DESC,id DESC LIMIT 41 OFFSET ?").bind(...args,offset),
+          env.DB.prepare(cte+"SELECT COUNT(*) AS total,COALESCE(SUM(CASE WHEN product_id>0 AND status IN ('paid','delivered') THEN cents ELSE 0 END),0) AS purchaseCent,COALESCE(SUM(CASE WHEN product_id=0 AND status='paid' THEN cents ELSE 0 END),0) AS topupCent,COALESCE(SUM(CASE WHEN status IN ('awaiting','review') THEN 1 ELSE 0 END),0) AS pending FROM filtered").bind(...args)
+        ]);
+        return json({items:rows.results.slice(0,40),next:rows.results.length>40?offset+40:null,summary:summary.results[0]});
+      }
       if(query.get('view')==='admin_wallet'){
         if(!owner)return json({error:'Acceso restringido'},403);
         await ensureProfiles(env.DB);
