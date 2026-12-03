@@ -24,6 +24,20 @@ export function notificationQueries(names,uid,now){
  return groups;
 }
 function feed(q,uid){return {sql:"SELECT e.*,CASE WHEN rr.event_id IS NULL THEN 1 ELSE 0 END AS unread FROM ("+q.sql+") e LEFT JOIN admin_notification_reads rr ON rr.admin_id=? AND rr.event_id=e.id WHERE NOT EXISTS (SELECT 1 FROM admin_notification_dismissals d WHERE d.admin_id=? AND d.event_id=e.id)",args:[...q.args,uid,uid]}}
+// Independent fast write; no feed queries or birthday schema required.
+export async function dismissAdminNotification(r,db,u){
+ if(!db)return json({error:'Base de datos no disponible'},503);
+ if(r.method!=='POST')return json({error:'Método no permitido'},405);
+ let x;try{const raw=await r.text();if(raw.length>1024)throw Error();x=JSON.parse(raw)}catch{return json({error:'Solicitud inválida'},400)}
+ const id=x?.id;
+ if(typeof id!=='string'||id.length>300||! /^(customer|birthday|claim|review|purchase|fraud):.+$/.test(id))return json({error:'Aviso inválido'},400);
+ try{
+ await db.prepare('CREATE TABLE IF NOT EXISTS admin_notification_dismissals (admin_id TEXT NOT NULL,event_id TEXT NOT NULL,dismissed_at INTEGER NOT NULL,PRIMARY KEY(admin_id,event_id))').run();
+ await db.prepare('INSERT OR IGNORE INTO admin_notification_dismissals(admin_id,event_id,dismissed_at) VALUES(?,?,?)').bind(u.sub,id,Date.now()).run();
+ const saved=await db.prepare('SELECT 1 AS saved FROM admin_notification_dismissals WHERE admin_id=? AND event_id=?').bind(u.sub,id).first();
+ return saved?json({ok:true,dismissed:id}):json({error:'No se confirmó la eliminación'},503);
+ }catch(e){console.error('Dismiss notification failed',e?.name);return json({error:'No se pudo guardar la eliminación'},503)}
+}
 export async function adminNotifications(r,db,u){
  if(!db)return json({error:'Base de datos no disponible'},503);
  if(!['GET','POST'].includes(r.method))return json({error:'Método no permitido'},405);

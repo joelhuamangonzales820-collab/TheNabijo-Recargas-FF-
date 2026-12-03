@@ -5,7 +5,7 @@ import {readVipSettings,rankForSpend,isQueenEmail} from '../../_lib/vip.js';
 import {hasAdminAccess,isOwner,adminRolesRoute} from '../../_lib/admin-access.js';
 import {onRequestPost as verifyPlayer} from '../player.js';
 import {pushRoute,revokePushDevice} from '../../_lib/admin-push.js';
-import {adminNotifications} from '../../_lib/admin-notifications.js';
+import {adminNotifications,dismissAdminNotification} from '../../_lib/admin-notifications.js';
 import {birthdayRoute,ensureBirthdays,correctBirthday} from '../../_lib/birthdays.js';
 import {ensureProfiles,getProfile,validAlias,registerAccount,normalizeAlias,aliasKey} from '../../_lib/customer-profile.js';
 const enc=new TextEncoder();
@@ -116,6 +116,11 @@ if(action==='push'){
  const old=get(r,'tn_push_device'),token=typeof old==='string'&&/^[A-Za-z0-9_-]{43}$/.test(old)?old:random();
  if(r.method!=='GET'&&token!==old)return json({error:'Vuelve a abrir la configuración de notificaciones'},409);
  const result=await pushRoute(r,e,u,token);if(r.method==='GET'&&result.ok&&token!==old)result.headers.append('Set-Cookie',cookie('tn_push_device',token,31536000));return result;
+}
+if(action==='notification-dismiss'){
+ const u=await read(e,get(r,'session'));if(!await hasAdminAccess(e,u))return json({error:'Acceso restringido'},403);
+ if(r.headers.get('Origin')!==origin)return json({error:'Origen inválido'},403);
+ return await dismissAdminNotification(r,e.DB,u);
 }
 if(action==='notifications'){
  const u=await read(e,get(r,'session'));if(!await hasAdminAccess(e,u))return json({error:'Acceso restringido'},403);

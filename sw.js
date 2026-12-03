@@ -25,4 +25,4 @@ self.addEventListener('notificationclick',event=>{
  event.notification.close();event.waitUntil((async()=>{const url=new URL('/',self.location.origin).href;const windows=await self.clients.matchAll({type:'window',includeUncontrolled:true});for(const w of windows)if(w.url===url){await w.focus();return}await self.clients.openWindow(url)})());
 });
 
-self.addEventListener('message',event=>{if(event.data?.type==='TN_PUSH_VERSION')event.ports[0]?.postMessage({version:2})});
+self.addEventListener('message',event=>{if(event.data?.type==='TN_PUSH_VERSION')event.ports[0]?.postMessage({version:3})});
