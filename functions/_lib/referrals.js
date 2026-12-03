@@ -1,5 +1,6 @@
 import {ensureProfiles,getProfile,registerAccount,normalizeAlias,aliasKey,validAlias} from './customer-profile.js';
 import {isOwner} from './admin-access.js';
+import {riskSchema,recordReferralSignal,refreshReferralRisk,riskGate} from './referral-risk.js';
 const json=(o,status=200)=>Response.json(o,{status,headers:{'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
 export const REFERRAL_MIN_CENT=1000,REFERRAL_REWARD_CENT=50;
 export const validReferral=value=>typeof value==='string'&&/^[a-f0-9]{24}$/.test(value);
@@ -20,17 +21,22 @@ export async function confirmReferralAlias(db,code,value){
  const row=await db.prepare("SELECT c.user_id FROM referral_codes c JOIN customer_accounts a ON a.user_id=c.user_id WHERE c.code=? AND a.alias_key=? AND a.alias IS NOT NULL").bind(code,aliasKey(alias)).first();
  return !!row;
 }
-export async function registerReferralAccount(db,u,code){
+export async function registerReferralAccount(db,u,code,signal){
+ // Record verified logins even if they do not use a referral link.
+ if(signal?.device)await recordReferralSignal(db,u.sub,signal);
  if(!validReferral(code))return registerAccount(db,u,true);
  await schema(db);
+ await riskSchema(db);
  const now=Date.now();
  // The first verified Google registration and its invitation are committed together.
  // Existing customers cannot acquire or change their referrer.
  await db.batch([
+  db.prepare("INSERT INTO referral_attempts(id,invitee_id,referrer_id,outcome,created) SELECT ?,?,c.user_id,CASE WHEN c.user_id IS NULL OR a.alias IS NULL THEN 'invalid' WHEN c.user_id=? THEN 'self' WHEN EXISTS(SELECT 1 FROM customer_accounts old WHERE old.user_id=?) THEN 'existing' ELSE 'registered' END,? FROM (SELECT 1) z LEFT JOIN referral_codes c ON c.code=? LEFT JOIN customer_accounts a ON a.user_id=c.user_id").bind(crypto.randomUUID(),u.sub,u.sub,u.sub,now,code),
   db.prepare("INSERT OR IGNORE INTO referrals(invitee_id,referrer_id,joined_at) SELECT ?,c.user_id,? FROM referral_codes c JOIN customer_accounts a ON a.user_id=c.user_id WHERE c.code=? AND c.user_id<>? AND a.alias IS NOT NULL AND NOT EXISTS(SELECT 1 FROM customer_accounts old WHERE old.user_id=?)").bind(u.sub,now,code,u.sub,u.sub),
   db.prepare("INSERT OR IGNORE INTO customer_accounts(user_id,name,registered_at) VALUES(?,?,?)").bind(u.sub,String(u.name||'').slice(0,160),now)
  ]);
  await registerAccount(db,u,true);
+ await refreshReferralRisk(db);
 }
 async function eligible(db){
  const names=new Set((await db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all()).results.map(x=>x.name));
@@ -52,8 +58,9 @@ export async function settleReferralRewards(db,orderId=null){
  try{
   // Avoid creating referral tables on ordinary checkout traffic before the first invitation.
   if(!await db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='referrals'").first())return 0;
+  await refreshReferralRisk(db);
   const q=await eligible(db);if(!q?.wallet)return 0;
-  const filter="e.pos=1 AND e.margin>=? AND NOT EXISTS(SELECT 1 FROM referral_awards w WHERE w.invitee_id=e.invitee_id)";
+  const filter="e.pos=1 AND e.margin>=? AND NOT EXISTS(SELECT 1 FROM referral_awards w WHERE w.invitee_id=e.invitee_id) AND "+riskGate;
   const candidates=(await db.prepare("SELECT e.invitee_id,e.order_id FROM ("+q.sql+") e WHERE "+filter+(orderId?" AND e.order_id=?":"")+" ORDER BY e.order_id LIMIT 20").bind(REFERRAL_REWARD_CENT,...(orderId?[orderId]:[])).all()).results;
   let settled=0;
   for(const x of candidates){
@@ -73,16 +80,35 @@ export async function referralsRoute(r,env,u){
  await schema(db);
  if(!await getProfile(db,u.sub))return json({error:'Completa tu alias antes de usar referidos.'},403);
  const owner=isOwner(env,u),q=await eligible(db);
- if(r.method==='POST')return json({error:'El premio de S/ 0.50 se abona automáticamente; no admite importes manuales.'},405);
+ await riskSchema(db);
+ if(r.method==='POST'){
+  if(!owner||r.headers.get('Origin')!=='https://thenabijo.pages.dev')return json({error:'Acceso restringido al propietario'},403);
+  const raw=await r.text();if(raw.length>1200)return json({error:'Solicitud inválida'},400);
+  let x;try{x=JSON.parse(raw)}catch{return json({error:'Solicitud inválida'},400)}
+  if(x?.confirmed!==true||!['approve','reject'].includes(x.decision)||typeof x.inviteeId!=='string'||x.inviteeId.length>100||typeof x.reason!=='string'||x.reason.trim().length<5||x.reason.length>300)return json({error:'Indica una decisión y un motivo de 5 a 300 caracteres'},400);
+  await refreshReferralRisk(db);
+  const result=await db.prepare("INSERT OR IGNORE INTO referral_decisions(invitee_id,decision,reason,owner_id,decided_at) SELECT r.invitee_id,?,?,?,? FROM referrals r WHERE r.invitee_id=? AND NOT EXISTS(SELECT 1 FROM referral_awards w WHERE w.invitee_id=r.invitee_id) AND EXISTS(SELECT 1 FROM referral_flags f WHERE f.invitee_id=r.invitee_id AND f.kind IN ('shared_device','network_cluster')) AND (?='reject' OR NOT EXISTS(SELECT 1 FROM referral_flags f WHERE f.invitee_id=r.invitee_id AND f.kind='shared_player'))").bind(x.decision,x.reason.trim(),u.sub,Date.now(),x.inviteeId,x.decision).run();
+  if(result.meta.changes!==1)return json({error:'No hay una revisión pendiente que admita esta decisión'},409);
+  if(x.decision==='approve')await settleReferralRewards(db);
+  return json({ok:true});
+ }
  if(r.method!=='GET')return json({error:'Método no permitido'},405);
  const url=new URL(r.url);
+ if(url.searchParams.get('view')==='attempts'){
+  if(!owner)return json({error:'Acceso restringido'},403);
+  const offset=Number(url.searchParams.get('offset')||0);if(!Number.isSafeInteger(offset)||offset<0||offset>1000000)return json({error:'Página inválida'},400);
+  const rows=await db.prepare("SELECT t.created,t.outcome,t.invitee_id,t.referrer_id,COALESCE(a.alias,a.name,'Cuenta no disponible') AS invitee,COALESCE(b.alias,b.name,'Enlace no disponible') AS referrer,ae.email AS invitee_email,be.email AS referrer_email FROM referral_attempts t LEFT JOIN customer_accounts a ON a.user_id=t.invitee_id LEFT JOIN customer_accounts b ON b.user_id=t.referrer_id LEFT JOIN customer_emails ae ON ae.user_id=t.invitee_id LEFT JOIN customer_emails be ON be.user_id=t.referrer_id ORDER BY t.created DESC,t.id LIMIT 51 OFFSET ?").bind(offset).all();
+  return json({rows:rows.results.slice(0,50),next:rows.results.length>50?offset+50:null});
+ }
  if(url.searchParams.get('view')==='admin'){
   if(!owner)return json({error:'Acceso restringido'},403);
   const offset=Number(url.searchParams.get('offset')||0);if(!Number.isSafeInteger(offset)||offset<0||offset>1000000)return json({error:'Página inválida'},400);
+  await refreshReferralRisk(db);
   const extra=q?" LEFT JOIN ("+q.sql+") e ON e.invitee_id=r.invitee_id AND e.pos=1":"";
   const columns=q?"e.order_id,e.cents,e.margin":"NULL AS order_id,NULL AS cents,NULL AS margin";
-  const rows=await db.prepare("SELECT r.invitee_id,r.joined_at,COALESCE(a.alias,a.name,'Cuenta cerrada') AS invitee,COALESCE(b.alias,b.name,'Cuenta cerrada') AS referrer,"+columns+",w.amount_cent,w.approved_at FROM referrals r LEFT JOIN customer_accounts a ON a.user_id=r.invitee_id LEFT JOIN customer_accounts b ON b.user_id=r.referrer_id LEFT JOIN referral_awards w ON w.invitee_id=r.invitee_id"+extra+" ORDER BY r.joined_at DESC,r.invitee_id LIMIT 51 OFFSET ?").bind(offset).all();
-  return json({rows:rows.results.slice(0,50),next:rows.results.length>50?offset+50:null});
+  const rows=await db.prepare("SELECT r.invitee_id,r.joined_at,COALESCE(a.alias,a.name,'Cuenta cerrada') AS invitee,COALESCE(b.alias,b.name,'Cuenta cerrada') AS referrer,"+columns+",w.amount_cent,w.approved_at,ae.email AS invitee_email,be.email AS referrer_email,(SELECT GROUP_CONCAT(f.kind) FROM referral_flags f WHERE f.invitee_id=r.invitee_id) AS flags,d.decision,d.reason,d.decided_at FROM referrals r LEFT JOIN customer_accounts a ON a.user_id=r.invitee_id LEFT JOIN customer_accounts b ON b.user_id=r.referrer_id LEFT JOIN referral_awards w ON w.invitee_id=r.invitee_id LEFT JOIN customer_emails ae ON ae.user_id=r.invitee_id LEFT JOIN customer_emails be ON be.user_id=r.referrer_id LEFT JOIN referral_decisions d ON d.invitee_id=r.invitee_id"+extra+" ORDER BY r.joined_at DESC,r.invitee_id LIMIT 51 OFFSET ?").bind(offset).all();
+  const summary=await db.prepare("SELECT COUNT(*) AS registered,COALESCE(SUM(CASE WHEN w.invitee_id IS NOT NULL THEN 1 ELSE 0 END),0) AS rewarded,COALESCE(SUM(w.amount_cent),0) AS paidCent,COALESCE(SUM(CASE WHEN w.invitee_id IS NULL AND d.invitee_id IS NULL AND EXISTS(SELECT 1 FROM referral_flags f WHERE f.invitee_id=r.invitee_id AND f.kind IN ('shared_device','network_cluster','shared_player')) THEN 1 ELSE 0 END),0) AS flagged FROM referrals r LEFT JOIN referral_awards w ON w.invitee_id=r.invitee_id LEFT JOIN referral_decisions d ON d.invitee_id=r.invitee_id").first();
+  return json({rows:rows.results.slice(0,50),next:rows.results.length>50?offset+50:null,summary});
  }
  const code=Array.from(crypto.getRandomValues(new Uint8Array(12)),v=>v.toString(16).padStart(2,'0')).join('');
  await db.prepare("INSERT OR IGNORE INTO referral_codes(user_id,code) VALUES(?,?)").bind(u.sub,code).run();
