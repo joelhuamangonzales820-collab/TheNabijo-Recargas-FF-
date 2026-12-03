@@ -9,4 +9,4 @@ async function load(){const data=await api();panel.hidden=false;$('#owner').text
 async function change(action,address,button){if(busy)return;if(!confirm(action==='grant'?'¿Conceder permisos administrativos a '+address+'? Podrá gestionar pagos, pedidos y clientes, pero no modificar saldos.':'¿Retirar el acceso administrativo de '+address+'?'))return;busy=true;button.disabled=true;try{await api({action,email:address,confirmed:true});if(action==='grant')email.value='';await load();status.textContent=action==='grant'?'Acceso concedido.':'Acceso retirado.'}catch(e){status.textContent=e.message}finally{busy=false;button.disabled=false}}
 form.onsubmit=e=>{e.preventDefault();change('grant',email.value.trim(),form.querySelector('button'))};
 load().then(()=>status.textContent='').catch(e=>{panel.hidden=true;status.textContent=e.message});
-</script></html>
+</script><link rel="stylesheet" href="/assets/admin-tools-gold.css?v=1"><script src="/assets/vip-emblems.js?v=1" defer></script><script src="/assets/admin-tools-gold.js?v=1" defer></script></html>
