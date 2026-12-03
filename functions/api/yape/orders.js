@@ -4,6 +4,8 @@ import {catalog,productGroup,stockState} from '../catalog.js';
 import {dispatchPaidOrder,syncDelivery,checkEvoCheckout,diamondCheckout,supplierSalesOpen,recoverPaidOrder,reconcileSupplierCosts,evoProviderLimits,diamondProduct,evoSelection} from '../ciru.js';
 import {autoSchema,autoDiagnostics,tryAutoApprove,rejectAmountMismatch,sweepUnmatchedReviews} from '../../_lib/yape-auto.js';
 
+import {vipSchema,vipProfile,saveVip} from '../../_lib/vip.js';
+
 const ORIGIN='https://thenabijo.pages.dev';
 const TTL=15*60*1000;
 // Security decisions and counters are committed atomically in D1.
@@ -136,10 +138,12 @@ export async function onRequest({request,env,waitUntil}){
   const admin=await hasAdminAccess(env,u),owner=isOwner(env,u);
   try{
     await schema(env.DB);
+    await vipSchema(env.DB);
     await autoSchema(env.DB);
     await securitySchema(env.DB);
     if(request.method==='GET'){
       const query=new URL(request.url).searchParams;
+      if(query.get('view')==='vip')return json(await vipProfile(env.DB,u.sub,owner));
       if(query.get('view')==='automation_status'){
         if(!owner)return json({error:'Acceso restringido'},403);
         const db=env.DB;
@@ -180,7 +184,7 @@ export async function onRequest({request,env,waitUntil}){
         const month=query.get('month')||new Date(Date.now()-18000000).toISOString().slice(0,7);
         if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)||Number(month.slice(0,4))<2000||Number(month.slice(0,4))>2099)return json({error:'Mes inválido'},400);
         const start=Date.parse(month+'-01T00:00:00-05:00'),endDate=new Date(start-18000000);endDate.setUTCMonth(endDate.getUTCMonth()+1);const end=endDate.getTime()+18000000;
-        const rows=await env.DB.prepare("WITH paid AS (SELECT o.product_id,o.cents,COALESCE(aa.approved_at,ma.approved_at,o.submitted,o.created) AS paid_at,CASE WHEN aa.approved_at IS NULL AND ma.approved_at IS NULL THEN 1 ELSE 0 END AS approximate_date,CASE WHEN d.state NOT IN ('failed','cancelled','needs_review') THEN sc.cost_cent ELSE NULL END AS confirmed_cost FROM yape_orders o LEFT JOIN yape_auto_audit aa ON aa.order_id=o.id LEFT JOIN yape_approval_audit ma ON ma.order_id=o.id LEFT JOIN order_supplier_costs sc ON sc.order_id=o.id LEFT JOIN ciru_dispatch d ON d.order_id=o.id WHERE o.status IN ('paid','delivered')), daily AS (SELECT strftime('%Y-%m-%d',paid_at/1000,'unixepoch','-5 hours') AS day,* FROM paid WHERE paid_at>=? AND paid_at<?) SELECT day,COUNT(CASE WHEN product_id>0 THEN 1 END) AS orders,COALESCE(SUM(CASE WHEN product_id>0 THEN cents ELSE 0 END),0) AS salesCent,COALESCE(SUM(CASE WHEN product_id=0 THEN cents ELSE 0 END),0) AS topupCent,COALESCE(SUM(CASE WHEN product_id>0 AND confirmed_cost IS NOT NULL THEN cents ELSE 0 END),0) AS verifiedSalesCent,COALESCE(SUM(CASE WHEN product_id>0 AND confirmed_cost IS NOT NULL THEN confirmed_cost ELSE 0 END),0) AS supplierCostCent,COALESCE(SUM(CASE WHEN product_id>0 AND confirmed_cost IS NOT NULL THEN cents-confirmed_cost ELSE 0 END),0) AS confirmedProfitCent,COUNT(CASE WHEN product_id>0 AND confirmed_cost IS NULL THEN 1 END) AS unknownOrders,COUNT(CASE WHEN product_id>0 AND approximate_date=1 THEN 1 END) AS approximateDates FROM daily GROUP BY day ORDER BY day").bind(start,end).all();
+        const rows=await env.DB.prepare("WITH paid AS (SELECT o.product_id,o.cents,COALESCE(aa.approved_at,ma.approved_at,o.submitted,o.created) AS paid_at,CASE WHEN aa.approved_at IS NULL AND ma.approved_at IS NULL THEN 1 ELSE 0 END AS approximate_date,CASE WHEN d.state NOT IN ('failed','cancelled','needs_review') THEN sc.cost_cent ELSE NULL END AS confirmed_cost,COALESCE((SELECT delta_cent FROM wallet_adjustments WHERE id='cashback:'||o.id AND admin_id='system:vip'),0) AS cashback FROM yape_orders o LEFT JOIN yape_auto_audit aa ON aa.order_id=o.id LEFT JOIN yape_approval_audit ma ON ma.order_id=o.id LEFT JOIN order_supplier_costs sc ON sc.order_id=o.id LEFT JOIN ciru_dispatch d ON d.order_id=o.id WHERE o.status IN ('paid','delivered')), daily AS (SELECT strftime('%Y-%m-%d',paid_at/1000,'unixepoch','-5 hours') AS day,* FROM paid WHERE paid_at>=? AND paid_at<?) SELECT day,COUNT(CASE WHEN product_id>0 THEN 1 END) AS orders,COALESCE(SUM(CASE WHEN product_id>0 THEN cents ELSE 0 END),0) AS salesCent,COALESCE(SUM(CASE WHEN product_id=0 THEN cents ELSE 0 END),0) AS topupCent,COALESCE(SUM(CASE WHEN product_id>0 AND confirmed_cost IS NOT NULL THEN cents ELSE 0 END),0) AS verifiedSalesCent,COALESCE(SUM(CASE WHEN product_id>0 AND confirmed_cost IS NOT NULL THEN confirmed_cost ELSE 0 END),0) AS supplierCostCent,COALESCE(SUM(CASE WHEN product_id>0 AND confirmed_cost IS NOT NULL THEN cents-confirmed_cost-cashback ELSE 0 END),0) AS confirmedProfitCent,COALESCE(SUM(cashback),0) AS cashbackCent,COUNT(CASE WHEN product_id>0 AND confirmed_cost IS NULL THEN 1 END) AS unknownOrders,COUNT(CASE WHEN product_id>0 AND approximate_date=1 THEN 1 END) AS approximateDates FROM daily GROUP BY day ORDER BY day").bind(start,end).all();
         // Exact historical costs take priority. Current provider prices are estimates only,
         // calculated at read time and never persisted as actual charges.
         const days=rows.results.map(r=>({...r,estimatedOrders:0,estimatedCostCent:0,estimatedSalesCent:0}));
@@ -270,7 +274,7 @@ export async function onRequest({request,env,waitUntil}){
         const kind=query.get('kind')||'all',offset=Number(query.get('offset')||0);
         if(!['all','credit','debit','pending'].includes(kind)||!Number.isSafeInteger(offset)||offset<0)return json({error:'Filtros inválidos'},400);
         const scope=administrative&&!account?null:account;
-        const cte="WITH movements AS (SELECT o.id,o.user_id,o.product_name,o.cents,o.created,o.expires,CASE WHEN o.status='awaiting' AND o.expires<? THEN 'expired' ELSE o.status END AS status,CASE WHEN o.product_id=0 THEN 'credit' ELSE 'debit' END AS kind,CASE WHEN o.product_id=0 AND o.status='paid' THEN o.cents WHEN o.product_id>0 AND o.status IN ('paid','delivered') AND o.payment_id LIKE 'wallet:%' THEN -o.cents ELSE 0 END AS deltaCent,NULL AS reason,NULL AS beforeCent FROM yape_orders o WHERE (? IS NULL OR o.user_id=?) AND (o.product_id=0 OR o.payment_id LIKE 'wallet:%') UNION ALL SELECT id,user_id,'Ajuste administrativo',ABS(delta_cent),created,NULL,'paid',CASE WHEN delta_cent>0 THEN 'adjust_credit' ELSE 'adjust_debit' END,delta_cent,reason,before_cent FROM wallet_adjustments WHERE (? IS NULL OR user_id=?)) ";
+        const cte="WITH movements AS (SELECT o.id,o.user_id,o.product_name,o.cents,o.created,o.expires,CASE WHEN o.status='awaiting' AND o.expires<? THEN 'expired' ELSE o.status END AS status,CASE WHEN o.product_id=0 THEN 'credit' ELSE 'debit' END AS kind,CASE WHEN o.product_id=0 AND o.status='paid' THEN o.cents WHEN o.product_id>0 AND o.status IN ('paid','delivered') AND o.payment_id LIKE 'wallet:%' THEN -o.cents ELSE 0 END AS deltaCent,NULL AS reason,NULL AS beforeCent FROM yape_orders o WHERE (? IS NULL OR o.user_id=?) AND (o.product_id=0 OR o.payment_id LIKE 'wallet:%') UNION ALL SELECT id,user_id,CASE WHEN admin_id='system:vip' THEN 'Cashback VIP' ELSE 'Ajuste administrativo' END,ABS(delta_cent),created,NULL,'paid',CASE WHEN admin_id='system:vip' THEN 'cashback' WHEN delta_cent>0 THEN 'adjust_credit' ELSE 'adjust_debit' END,delta_cent,reason,before_cent FROM wallet_adjustments WHERE (? IS NULL OR user_id=?)) ";
         const filter=" WHERE (?='all' OR (?='credit' AND deltaCent>0) OR (?='debit' AND deltaCent<0) OR (?='pending' AND deltaCent=0))";
         const args=[Date.now(),scope,scope,scope,scope,kind,kind,kind,kind];
         const select=administrative?"SELECT m.*,a.alias,a.name FROM movements m LEFT JOIN customer_accounts a ON a.user_id=m.user_id":"SELECT id,product_name,cents,created,expires,status,kind,deltaCent,reason,beforeCent FROM movements";
@@ -280,7 +284,7 @@ export async function onRequest({request,env,waitUntil}){
       }
       if(query.get('view')==='wallet'){
         const rows=await env.DB.prepare("SELECT id,product_name,cents,created,expires,(SELECT reason FROM yape_cancel_audit WHERE order_id=yape_orders.id) AS cancel_reason,CASE WHEN status='awaiting' AND expires<? THEN 'expired' ELSE status END AS status,CASE WHEN product_id=0 THEN 'credit' ELSE 'debit' END AS kind FROM yape_orders WHERE user_id=? AND (product_id=0 OR payment_id LIKE 'wallet:%') ORDER BY created DESC LIMIT 100").bind(Date.now(),u.sub).all();
-        const adjustments=await env.DB.prepare("SELECT id,ABS(delta_cent) AS cents,created,'paid' AS status,CASE WHEN delta_cent>0 THEN 'adjust_credit' ELSE 'adjust_debit' END AS kind,reason FROM wallet_adjustments WHERE user_id=? ORDER BY created DESC LIMIT 100").bind(u.sub).all();
+        const adjustments=await env.DB.prepare("SELECT id,ABS(delta_cent) AS cents,created,'paid' AS status,CASE WHEN admin_id='system:vip' THEN 'cashback' WHEN delta_cent>0 THEN 'adjust_credit' ELSE 'adjust_debit' END AS kind,reason FROM wallet_adjustments WHERE user_id=? ORDER BY created DESC LIMIT 100").bind(u.sub).all();
         return json({balanceCent:await balance(env.DB,u.sub),movements:[...rows.results,...adjustments.results].sort((a,b)=>b.created-a.created).slice(0,100)});
       }
       if(query.get('view')==='delivery_status'){
@@ -319,6 +323,11 @@ export async function onRequest({request,env,waitUntil}){
     if(!body||typeof body!=='object')return json({error:'Solicitud inválida'},400);
     if(raw.length>8000&&body.action!=='submit_bank')return json({error:'Solicitud demasiado larga'},400);
     const now=Date.now();
+    if(body.action==='vip_settings'){
+      if(!owner)return json({error:'Solo el propietario puede administrar VIP.'},403);
+      if(!await saveVip(env.DB,body))return json({error:'Montos o porcentajes inválidos. Máximo 1% y rangos ascendentes.'},400);
+      return json(await vipProfile(env.DB,u.sub,true));
+    }
     if(body.action==='reconcile_profit_costs'){
       if(!owner)return json({error:'Acceso restringido'},403);
       const month=body.month,cursor=body.cursor||'';
