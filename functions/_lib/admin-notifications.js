@@ -23,17 +23,25 @@ export function notificationQueries(names,uid,now){
  }
  return groups;
 }
-function feed(q,uid){return {sql:"SELECT e.*,CASE WHEN rr.event_id IS NULL THEN 1 ELSE 0 END AS unread FROM ("+q.sql+") e LEFT JOIN admin_notification_reads rr ON rr.admin_id=? AND rr.event_id=e.id",args:[...q.args,uid]}}
+function feed(q,uid){return {sql:"SELECT e.*,CASE WHEN rr.event_id IS NULL THEN 1 ELSE 0 END AS unread FROM ("+q.sql+") e LEFT JOIN admin_notification_reads rr ON rr.admin_id=? AND rr.event_id=e.id WHERE NOT EXISTS (SELECT 1 FROM admin_notification_dismissals d WHERE d.admin_id=? AND d.event_id=e.id)",args:[...q.args,uid,uid]}}
 export async function adminNotifications(r,db,u){
  if(!db)return json({error:'Base de datos no disponible'},503);
  if(!['GET','POST'].includes(r.method))return json({error:'Método no permitido'},405);
  await ensureProfiles(db);await ensureBirthdays(db);
  await db.prepare('CREATE TABLE IF NOT EXISTS admin_notification_reads (admin_id TEXT NOT NULL,event_id TEXT NOT NULL,read_at INTEGER NOT NULL,PRIMARY KEY(admin_id,event_id))').run();
+ await db.prepare('CREATE TABLE IF NOT EXISTS admin_notification_dismissals (admin_id TEXT NOT NULL,event_id TEXT NOT NULL,dismissed_at INTEGER NOT NULL,PRIMARY KEY(admin_id,event_id))').run();
  const now=Date.now(),names=new Set((await db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all()).results.map(x=>x.name)),groups=notificationQueries(names,u.sub,now);
  let request=null;
  if(r.method==='POST'){
  try{const raw=await r.text();if(raw.length>20000)throw Error();request=JSON.parse(raw)}catch{return json({error:'Solicitud inválida'},400)}
- if(request?.all!==true||request.category!==undefined&&!categories.includes(request.category))return json({error:'Categoría inválida'},400);
+ if(request?.dismiss!==undefined){
+ if(typeof request.dismiss!=='string'||request.dismiss.length>300||! /^(customer|birthday|claim|review|purchase|fraud):.+$/.test(request.dismiss)||request.all!==undefined||request.category!==undefined)return json({error:'Aviso inválido'},400);
+ // Only dismiss a matching event for the authenticated administrator, never its source record.
+ try{
+ const writes=Object.values(groups).flat().map(q=>db.prepare("INSERT OR IGNORE INTO admin_notification_dismissals(admin_id,event_id,dismissed_at) SELECT ?,e.id,? FROM ("+q.sql+") e WHERE e.id=?").bind(u.sub,now,...q.args,request.dismiss));
+ if(writes.length)await db.batch(writes);
+ }catch(e){console.error('Notification dismissal failed',String(e?.message||e));return json({error:'No se pudo eliminar el aviso'},503)}
+ }else if(request?.all!==true||request.category!==undefined&&!categories.includes(request.category))return json({error:'Categoría inválida'},400);
  }
  const counts={},events=[],errors={};let unread=0;
  for(const key of categories){
