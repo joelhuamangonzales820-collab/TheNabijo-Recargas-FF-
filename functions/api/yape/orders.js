@@ -120,6 +120,8 @@ async function schema(db){
     db.prepare("CREATE TABLE IF NOT EXISTS review_identity (order_id TEXT PRIMARY KEY REFERENCES order_ratings(order_id), public_id TEXT NOT NULL UNIQUE, alias TEXT NOT NULL)"),
     db.prepare("CREATE TABLE IF NOT EXISTS order_supplier_costs (order_id TEXT PRIMARY KEY, cost_cent INTEGER NOT NULL CHECK(cost_cent>0), recorded_at INTEGER NOT NULL)"),
     db.prepare("CREATE TABLE IF NOT EXISTS wallet_adjustments (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, admin_id TEXT NOT NULL, delta_cent INTEGER NOT NULL CHECK(delta_cent<>0), reason TEXT NOT NULL, created INTEGER NOT NULL, before_cent INTEGER NOT NULL)"),
+    db.prepare("CREATE TABLE IF NOT EXISTS yape_manual_claims (payment_id TEXT PRIMARY KEY, bank_ref TEXT NOT NULL UNIQUE, admin_id TEXT NOT NULL, created INTEGER NOT NULL, note TEXT NOT NULL)"),
+    db.prepare("CREATE INDEX IF NOT EXISTS yape_manual_claims_created ON yape_manual_claims(created)"),
     db.prepare("CREATE INDEX IF NOT EXISTS wallet_adjustments_user ON wallet_adjustments(user_id,created)"),
     db.prepare("CREATE INDEX IF NOT EXISTS yape_orders_user_created ON yape_orders(user_id,created)"),
     db.prepare("CREATE INDEX IF NOT EXISTS yape_inbox_match ON yape_inbox(cents,code,received)")
@@ -228,6 +230,11 @@ export async function onRequest({request,env,waitUntil}){
         ]);
         return json({items:rows.results.slice(0,40),next:rows.results.length>40?offset+40:null,summary:summary.results[0]});
       }
+      if(query.get('view')==='manual_yape_claims'){
+        if(!owner)return json({error:'Acceso restringido'},403);
+        const rows=await env.DB.prepare("SELECT c.bank_ref,c.created,c.note,p.cents,p.code,p.received FROM yape_manual_claims c JOIN yape_inbox p ON p.id=c.payment_id ORDER BY c.created DESC LIMIT 50").all();
+        return json({ok:true,claims:rows.results});
+      }
       if(query.get('view')==='admin_wallet'){
         if(!owner)return json({error:'Acceso restringido'},403);
         await ensureProfiles(env.DB);
@@ -313,6 +320,25 @@ export async function onRequest({request,env,waitUntil}){
       ]);
       if(result[0].meta.changes!==1||result[1].meta.changes!==1)return json({error:'El bloqueo venció o cambió. Actualiza la lista.'},409);
       return json({ok:true,message:'Cuenta desbloqueada. El contador de intentos se reinició.'});
+    }
+    if(body.action==='manual_yape_lookup'){
+      if(!owner)return json({error:'Acceso restringido'},403);
+      const {code,cents}=body;
+      if(typeof code!=='string'||!/^\d{3}$/.test(code)||!Number.isSafeInteger(cents)||cents<=0||cents>999999999)return json({error:'Ingresa el código de tres cifras y el importe exacto.'},400);
+      const rows=await env.DB.prepare("SELECT p.id,p.cents,p.code,p.received,CASE WHEN EXISTS(SELECT 1 FROM yape_manual_claims c WHERE c.payment_id=p.id) OR EXISTS(SELECT 1 FROM yape_orders o WHERE o.payment_id=p.id) OR p.status<>'review' THEN 'used' ELSE 'review' END AS status FROM yape_inbox p WHERE p.code=? AND p.cents=? ORDER BY p.received DESC LIMIT 30").bind(code,cents).all();
+      return json({ok:true,payments:rows.results});
+    }
+    if(body.action==='manual_yape_consume'){
+      if(!owner)return json({error:'Acceso restringido'},403);
+      const {paymentId,code,cents}=body,ref=typeof body.bankRef==='string'?body.bankRef.trim().toUpperCase().replace(/[\s-]/g,''):'',note=typeof body.note==='string'?body.note.trim():'';
+      if(body.confirmed!==true||typeof paymentId!=='string'||!/^[a-f0-9]{64}$/.test(paymentId)||typeof code!=='string'||!/^\d{3}$/.test(code)||!Number.isSafeInteger(cents)||cents<=0||cents>999999999||! /^[A-Z0-9]{6,64}$/.test(ref)||note.length>300)return json({error:'Confirma el movimiento real e ingresa su número de operación completo.'},400);
+      // D1 batch is transactional: a payment may be consumed either here or by checkout, never both.
+      const out=await env.DB.batch([
+        env.DB.prepare("INSERT OR IGNORE INTO yape_manual_claims(payment_id,bank_ref,admin_id,created,note) SELECT p.id,?,?,?,? FROM yape_inbox p WHERE p.id=? AND p.code=? AND p.cents=? AND p.status='review' AND NOT EXISTS(SELECT 1 FROM yape_orders o WHERE o.payment_id=p.id OR o.bank_ref=?) AND NOT EXISTS(SELECT 1 FROM yape_approval_audit a WHERE a.payment_id=p.id OR a.bank_ref=?)").bind(ref,u.sub,now,note,paymentId,code,cents,ref,ref),
+        env.DB.prepare("UPDATE yape_inbox SET status='used' WHERE id=? AND status='review' AND EXISTS(SELECT 1 FROM yape_manual_claims c WHERE c.payment_id=yape_inbox.id AND c.bank_ref=?)").bind(paymentId,ref)
+      ]);
+      if(out[0].meta.changes!==1||out[1].meta.changes!==1)return json({error:'El pago ya fue utilizado, el número de operación está registrado o la notificación cambió. No vuelvas a acreditar saldo.'},409);
+      return json({ok:true,message:'Pago marcado como utilizado. No se modificó ningún saldo.'});
     }
     if(body.action==='wallet_adjust'){
       if(!owner)return json({error:'Acceso restringido'},403);
@@ -415,7 +441,7 @@ export async function onRequest({request,env,waitUntil}){
       if(bankClaim){
         // Administrator must verify the incoming transfer in the recipient account, never the customer's assertion alone.
         const saved=await env.DB.batch([
-          env.DB.prepare("UPDATE OR IGNORE yape_orders SET status='paid',bank_ref=?,payment_id=? WHERE id=? AND status='review' AND payment_id IS NULL AND EXISTS(SELECT 1 FROM bank_payment_claims WHERE order_id=yape_orders.id)").bind(ref,'bank:'+ref,body.orderId),
+          env.DB.prepare("UPDATE OR IGNORE yape_orders SET status='paid',bank_ref=?,payment_id=? WHERE id=? AND status='review' AND payment_id IS NULL AND EXISTS(SELECT 1 FROM bank_payment_claims WHERE order_id=yape_orders.id) AND NOT EXISTS(SELECT 1 FROM yape_manual_claims c WHERE c.bank_ref=?)").bind(ref,'bank:'+ref,body.orderId,ref),
           env.DB.prepare("INSERT OR IGNORE INTO yape_approval_audit(order_id,payment_id,bank_ref,admin_id,approved_at) SELECT id,payment_id,bank_ref,?,? FROM yape_orders WHERE id=? AND status='paid' AND bank_ref=? AND changes()=1").bind(u.sub,now,body.orderId,ref)
         ]);
         if(saved[0].meta.changes!==1)return json({error:'Operación ya utilizada o pedido no disponible. Revisa el movimiento real.'},409);
@@ -425,7 +451,7 @@ export async function onRequest({request,env,waitUntil}){
       // Unique payment_id and bank_ref prevent double allocation, including concurrent approvals.
       const available="p.cents=yape_orders.cents AND p.code=yape_orders.code AND p.received BETWEEN yape_orders.created AND yape_orders.expires AND p.status='review' AND NOT EXISTS(SELECT 1 FROM yape_orders used WHERE used.payment_id=p.id)";
       const result=await env.DB.batch([
-        env.DB.prepare("UPDATE OR IGNORE yape_orders SET status='paid',bank_ref=?,payment_id=(SELECT p.id FROM yape_inbox p WHERE "+available+") WHERE id=? AND status='review' AND (SELECT COUNT(*) FROM yape_inbox p WHERE "+available+")=1 AND NOT EXISTS(SELECT 1 FROM yape_orders other WHERE other.id<>yape_orders.id AND other.status='review' AND other.cents=yape_orders.cents AND other.code=yape_orders.code AND other.created<=yape_orders.expires AND other.expires>=yape_orders.created)").bind(ref,body.orderId),
+        env.DB.prepare("UPDATE OR IGNORE yape_orders SET status='paid',bank_ref=?,payment_id=(SELECT p.id FROM yape_inbox p WHERE "+available+") WHERE id=? AND status='review' AND (SELECT COUNT(*) FROM yape_inbox p WHERE "+available+")=1 AND NOT EXISTS(SELECT 1 FROM yape_orders other WHERE other.id<>yape_orders.id AND other.status='review' AND other.cents=yape_orders.cents AND other.code=yape_orders.code AND other.created<=yape_orders.expires AND other.expires>=yape_orders.created) AND NOT EXISTS(SELECT 1 FROM yape_manual_claims c WHERE c.bank_ref=?)").bind(ref,body.orderId,ref),
         env.DB.prepare("INSERT OR IGNORE INTO yape_approval_audit(order_id,payment_id,bank_ref,admin_id,approved_at) SELECT id,payment_id,bank_ref,?,? FROM yape_orders WHERE id=? AND status='paid' AND bank_ref=?").bind(u.sub,now,body.orderId,ref)
       ]);
       if(result[0].meta.changes!==1)return json({error:'No se aprobó: el pedido cambió, el pago ya se usó o no existe una coincidencia única. Actualiza y revisa manualmente.'},409);
