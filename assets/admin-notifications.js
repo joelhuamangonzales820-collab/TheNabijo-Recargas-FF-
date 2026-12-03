@@ -12,9 +12,9 @@ let data=null,busy=false,timer=null,selected='accounts';const types={customer:['
 const category=e=>e.category||(e.kind==='fraud'?'fraud':['customer','birthday','claim'].includes(e.kind)?'accounts':'purchases');
 const tabButtons=new Map();
 for(const [key,label] of categories){const b=node('button'),name=node('span',label),badge=node('span','0');b.type='button';b.append(name,badge);b.onclick=()=>{selected=key;draw();refresh()};tabs.append(b);tabButtons.set(key,{b,badge})}
-function draw(){if(!data)return;count.textContent=data.unread>99?'99+':String(data.unread);count.hidden=!data.unread;bell.setAttribute('aria-label','Notificaciones de administrador: '+data.unread+' sin leer');
- for(const [key,{b,badge}] of tabButtons){const unread=data.counts?.[key]?.unread||0;b.setAttribute('aria-pressed',String(key===selected));badge.textContent=String(unread)+' sin leer'}
- const items=data.events.filter(e=>category(e)===selected),stats=data.counts?.[selected]||{total:items.length,unread:items.filter(e=>e.unread).length};status.textContent=stats.unread+' sin leer · '+stats.total+' avisos en los últimos 30 días'+(stats.total>50?' · 50 más recientes/priorizados':'');mark.disabled=busy||!stats.unread;list.replaceChildren();
+function draw(){if(!data)return;count.textContent=data.unread>99?'99+':String(data.unread);const partial=Object.keys(data.errors||{}).length>0;count.hidden=!data.unread;bell.setAttribute('aria-label','Notificaciones de administrador: '+data.unread+' sin leer'+(partial?' · algunas categorías no disponibles':''));
+ for(const [key,{b,badge}] of tabButtons){const unread=data.counts?.[key]?.unread||0;b.setAttribute('aria-pressed',String(key===selected));badge.textContent=data.errors?.[key]?'—':String(unread)+' sin leer'}
+ const items=data.events.filter(e=>category(e)===selected),stats=data.counts?.[selected]||{total:items.length,unread:items.filter(e=>e.unread).length};status.textContent=stats.unread+' sin leer · '+stats.total+' avisos en los últimos 30 días'+(stats.total>50?' · 50 más recientes/priorizados':'');mark.disabled=busy||!stats.unread;list.replaceChildren();retry.hidden=!data.errors?.[selected];if(data.errors?.[selected]){status.textContent=data.errors[selected];mark.disabled=true;return}
  if(selected==='fraud')list.append(node('p','Alertas de seguridad, no pruebas concluyentes de estafa. Las cancelaciones normales no aparecen aquí.'));
  for(const e of items){const type=types[e.kind];if(!type)continue;const a=node('a');a.href=type[1];a.dataset.unread=String(e.unread);a.dataset.kind=e.kind;const name=node('strong',type[0]+(e.unread?' •':''));const desc=node('p',e.customer+(e.detail&&e.kind!=='birthday'?' · '+e.detail:'')+(e.cents!==null?' · S/ '+(e.cents/100).toFixed(2):''));const time=node('small',e.kind==='birthday'?e.detail.split('-').reverse().join('/'):new Date(e.occurred).toLocaleString('es-PE',{timeZone:'America/Lima'}));a.append(name,desc,time);list.append(a)}if(!items.length)list.append(node('p','No hay avisos en esta categoría.'));
 }
@@ -37,7 +37,7 @@ async function refresh(readCategory){
  if(!r.ok)throw Error('No se pudieron cargar los avisos. Puedes reintentar.');
  const j=await r.json();if(!Array.isArray(j.events)||typeof j.unread!=='number')throw Error('Respuesta de notificaciones no disponible.');data=j;slot.hidden=false;draw();
  }catch(e){clearFeed(e.message);retry.hidden=false;slot.hidden=!authorized}
- finally{busy=false;if(data)mark.disabled=!(data.counts?.[selected]?.unread||0)}
+ finally{busy=false;if(data)mark.disabled=!!data.errors?.[selected]||!(data.counts?.[selected]?.unread||0)}
 }
 mark.disabled=true;mark.onclick=()=>refresh(selected);
 bell.onclick=()=>{if(!authorized)return;if(!dialog.open)dialog.showModal();if(data)draw();else status.textContent='Consultando avisos…';refresh()};
