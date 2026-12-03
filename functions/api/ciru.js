@@ -300,7 +300,7 @@ async function dispatchPaidOrderCore(env,orderId){
     const state=Number.isSafeInteger(response.totalCent)&&response.totalCent===cost?(response.estado==='enviado'?'delivered':'submitted'):'needs_review';
     await env.DB.batch([
       env.DB.prepare('UPDATE ciru_dispatch SET state=?,remote_id=?,remote_state=?,updated=? WHERE order_id=?').bind(state,response.id,response.estado.slice(0,100),Date.now(),o.id),
-      env.DB.prepare("INSERT OR IGNORE INTO order_supplier_costs(order_id,cost_cent,recorded_at) SELECT ?,?,? WHERE ?=1").bind(o.id,cost,Date.now(),state==='needs_review'?0:1),
+      env.DB.prepare("INSERT OR IGNORE INTO order_supplier_costs(order_id,cost_cent,recorded_at) SELECT ?,?,? WHERE ?=1").bind(o.id,Number.isSafeInteger(response.totalCent)&&response.totalCent>0?response.totalCent:0,Date.now(),state==='needs_review'?0:1),
       env.DB.prepare("UPDATE yape_orders SET status='delivered' WHERE id=? AND status='paid' AND payment_id IS NOT NULL AND EXISTS(SELECT 1 FROM ciru_dispatch WHERE order_id=? AND state='delivered' AND remote_id=?)").bind(o.id,o.id,response.id)
     ]);
     return json({ok:true,state,id:response.id,estado:response.estado,totalCent:response.totalCent,saldoCent:response.saldoCent,reference});
@@ -309,6 +309,25 @@ async function dispatchPaidOrderCore(env,orderId){
     return json({error:'Resultado incierto. Revisa CiruStore con esta referencia antes de cualquier otro envío.',reference},502);
    }
  }catch(e){return json({error:'No se pudo completar la operación de CiruStore. Consulta el estado antes de repetir.'},502)}
+}
+
+// Historical cost reconciliation: GET only, never sends or repeats a supplier order.
+export async function reconcileSupplierCosts(env,start,end,cursor){
+ if(!env.CIRU_API_KEY)throw Error('CiruStore no está configurado.');
+ const rows=(await env.DB.prepare("SELECT o.id,d.remote_id,d.reference FROM yape_orders o JOIN ciru_dispatch d ON d.order_id=o.id LEFT JOIN order_supplier_costs c ON c.order_id=o.id LEFT JOIN yape_auto_audit aa ON aa.order_id=o.id LEFT JOIN yape_approval_audit ma ON ma.order_id=o.id WHERE o.product_id>0 AND o.status IN ('paid','delivered') AND d.remote_id IS NOT NULL AND c.order_id IS NULL AND COALESCE(aa.approved_at,ma.approved_at,o.submitted,o.created)>=? AND COALESCE(aa.approved_at,ma.approved_at,o.submitted,o.created)<? AND o.id>? ORDER BY o.id LIMIT 6").bind(start,end,cursor).all()).results;
+ const batch=rows.slice(0,5);
+ const results=await Promise.allSettled(batch.map(async r=>{
+  const data=await ciru(env,'/pedidos/'+encodeURIComponent(r.remote_id),undefined,5000);
+  const p=data.pedido&&typeof data.pedido==='object'?data.pedido:data;
+  if(p.id!=null&&String(p.id)!==r.remote_id)return false;
+  if(p.referencia!=null&&String(p.referencia)!==r.reference)return false;
+  if(p.estado!=='enviado'||p.reembolsado===true||data.reembolsado===true)return false;
+  const cost=p.totalCent??data.totalCent;
+  if(!Number.isSafeInteger(cost)||cost<=0)return false;
+  await env.DB.prepare("INSERT OR IGNORE INTO order_supplier_costs(order_id,cost_cent,recorded_at) VALUES(?,?,?)").bind(r.id,cost,Date.now()).run();
+  return true;
+ }));
+ return {checked:batch.length,recovered:results.filter(x=>x.status==='fulfilled'&&x.value===true).length,next:rows.length>5?batch[batch.length-1].id:null};
 }
 
 // Read-only provider lookup; no new purchase or refund is initiated here.

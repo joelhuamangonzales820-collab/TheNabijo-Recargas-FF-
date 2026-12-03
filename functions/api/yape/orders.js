@@ -1,7 +1,7 @@
 import {hasAdminAccess,isOwner} from '../../_lib/admin-access.js';
 import {getProfile,ensureProfiles} from '../../_lib/customer-profile.js';
 import {catalog,productGroup,stockState} from '../catalog.js';
-import {dispatchPaidOrder,syncDelivery,checkEvoCheckout,diamondCheckout,supplierSalesOpen,recoverPaidOrder} from '../ciru.js';
+import {dispatchPaidOrder,syncDelivery,checkEvoCheckout,diamondCheckout,supplierSalesOpen,recoverPaidOrder,reconcileSupplierCosts} from '../ciru.js';
 import {autoSchema,autoDiagnostics,tryAutoApprove,rejectAmountMismatch,sweepUnmatchedReviews} from '../../_lib/yape-auto.js';
 
 const ORIGIN='https://thenabijo.pages.dev';
@@ -177,8 +177,7 @@ export async function onRequest({request,env,waitUntil}){
         const month=query.get('month')||new Date(Date.now()-18000000).toISOString().slice(0,7);
         if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)||Number(month.slice(0,4))<2000||Number(month.slice(0,4))>2099)return json({error:'Mes inválido'},400);
         const start=Date.parse(month+'-01T00:00:00-05:00'),endDate=new Date(start-18000000);endDate.setUTCMonth(endDate.getUTCMonth()+1);const end=endDate.getTime()+18000000;
-        await catalog(env.DB);
-        const rows=await env.DB.prepare("WITH paid AS (SELECT o.product_id,o.cents,COALESCE(aa.approved_at,ma.approved_at,o.submitted,o.created) AS paid_at,CASE WHEN aa.approved_at IS NULL AND ma.approved_at IS NULL THEN 1 ELSE 0 END AS approximate_date,sc.cost_cent AS confirmed_cost,CASE WHEN c.cost>0 AND (cu.sku IS NULL OR cu.sku NOT IN ('evo-token','evo-crate') OR oq.quantity IS NOT NULL) THEN c.cost*COALESCE(oq.quantity,1) ELSE NULL END AS catalog_cost FROM yape_orders o LEFT JOIN yape_auto_audit aa ON aa.order_id=o.id LEFT JOIN yape_approval_audit ma ON ma.order_id=o.id LEFT JOIN order_supplier_costs sc ON sc.order_id=o.id LEFT JOIN catalog c ON c.id=o.product_id LEFT JOIN catalog_units cu ON cu.product_id=c.id LEFT JOIN yape_order_quantities oq ON oq.order_id=o.id WHERE o.status IN ('paid','delivered')), daily AS (SELECT strftime('%Y-%m-%d',paid_at/1000,'unixepoch','-5 hours') AS day,* FROM paid WHERE paid_at>=? AND paid_at<?) SELECT day,COUNT(CASE WHEN product_id>0 THEN 1 END) AS orders,COALESCE(SUM(CASE WHEN product_id>0 THEN cents ELSE 0 END),0) AS salesCent,COALESCE(SUM(CASE WHEN product_id=0 THEN cents ELSE 0 END),0) AS topupCent,COALESCE(SUM(CASE WHEN product_id>0 AND confirmed_cost IS NOT NULL THEN cents-confirmed_cost ELSE 0 END),0) AS confirmedProfitCent,COALESCE(SUM(CASE WHEN product_id>0 AND COALESCE(confirmed_cost,catalog_cost) IS NOT NULL THEN cents-COALESCE(confirmed_cost,catalog_cost) ELSE 0 END),0) AS calculableProfitCent,COUNT(CASE WHEN product_id>0 AND confirmed_cost IS NULL AND catalog_cost IS NOT NULL THEN 1 END) AS estimatedOrders,COUNT(CASE WHEN product_id>0 AND confirmed_cost IS NULL AND catalog_cost IS NULL THEN 1 END) AS unknownOrders,COUNT(CASE WHEN product_id>0 AND approximate_date=1 THEN 1 END) AS approximateDates FROM daily GROUP BY day ORDER BY day").bind(start,end).all();
+        const rows=await env.DB.prepare("WITH paid AS (SELECT o.product_id,o.cents,COALESCE(aa.approved_at,ma.approved_at,o.submitted,o.created) AS paid_at,CASE WHEN aa.approved_at IS NULL AND ma.approved_at IS NULL THEN 1 ELSE 0 END AS approximate_date,CASE WHEN d.state NOT IN ('failed','cancelled','needs_review') THEN sc.cost_cent ELSE NULL END AS confirmed_cost FROM yape_orders o LEFT JOIN yape_auto_audit aa ON aa.order_id=o.id LEFT JOIN yape_approval_audit ma ON ma.order_id=o.id LEFT JOIN order_supplier_costs sc ON sc.order_id=o.id LEFT JOIN ciru_dispatch d ON d.order_id=o.id WHERE o.status IN ('paid','delivered')), daily AS (SELECT strftime('%Y-%m-%d',paid_at/1000,'unixepoch','-5 hours') AS day,* FROM paid WHERE paid_at>=? AND paid_at<?) SELECT day,COUNT(CASE WHEN product_id>0 THEN 1 END) AS orders,COALESCE(SUM(CASE WHEN product_id>0 THEN cents ELSE 0 END),0) AS salesCent,COALESCE(SUM(CASE WHEN product_id=0 THEN cents ELSE 0 END),0) AS topupCent,COALESCE(SUM(CASE WHEN product_id>0 AND confirmed_cost IS NOT NULL THEN cents ELSE 0 END),0) AS verifiedSalesCent,COALESCE(SUM(CASE WHEN product_id>0 AND confirmed_cost IS NOT NULL THEN confirmed_cost ELSE 0 END),0) AS supplierCostCent,COALESCE(SUM(CASE WHEN product_id>0 AND confirmed_cost IS NOT NULL THEN cents-confirmed_cost ELSE 0 END),0) AS confirmedProfitCent,COUNT(CASE WHEN product_id>0 AND confirmed_cost IS NULL THEN 1 END) AS unknownOrders,COUNT(CASE WHEN product_id>0 AND approximate_date=1 THEN 1 END) AS approximateDates FROM daily GROUP BY day ORDER BY day").bind(start,end).all();
         return json({month,days:rows.results});
       }
       if(query.get('view')==='admin_history'){
@@ -251,6 +250,13 @@ export async function onRequest({request,env,waitUntil}){
     if(!body||typeof body!=='object')return json({error:'Solicitud inválida'},400);
     if(raw.length>8000&&body.action!=='submit_bank')return json({error:'Solicitud demasiado larga'},400);
     const now=Date.now();
+    if(body.action==='reconcile_profit_costs'){
+      if(!owner)return json({error:'Acceso restringido'},403);
+      const month=body.month,cursor=body.cursor||'';
+      if(typeof month!=='string'||!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)||Number(month.slice(0,4))<2000||Number(month.slice(0,4))>2099||typeof cursor!=='string'||(cursor&&!/^[a-f0-9-]{36}$/i.test(cursor)))return json({error:'Filtros inválidos'},400);
+      const start=Date.parse(month+'-01T00:00:00-05:00'),d=new Date(start-18000000);d.setUTCMonth(d.getUTCMonth()+1);
+      return json(await reconcileSupplierCosts(env,start,d.getTime()+18000000,cursor));
+    }
     const blockedReply=until=>json({error:'Cuenta temporalmente bloqueada por seguridad. Podrás comprar o verificar nuevamente en '+Math.max(1,Math.ceil((until-Date.now())/60000))+' min. Comunícate con el administrador si necesitas ayuda. No realices nuevos pagos.',code:'SECURITY_LOCK',blockedUntil:until},429);
     if(['start','wallet_topup','wallet_buy','submit'].includes(body.action)){const until=await securityLock(env.DB,u.sub);if(until)return blockedReply(until);}
     // Network-wide limits complement, but never reset, the per-account antifraud counter.
