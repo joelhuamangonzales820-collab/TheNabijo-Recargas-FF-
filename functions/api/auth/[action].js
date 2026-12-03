@@ -1,3 +1,4 @@
+import {isClosed,closeCustomer} from '../../_lib/account-closure.js';
 import {readVipSettings,rankForSpend} from '../../_lib/vip.js';
 import {hasAdminAccess,isOwner,adminRolesRoute} from '../../_lib/admin-access.js';
 import {onRequestPost as verifyPlayer} from '../player.js';
@@ -23,7 +24,7 @@ const action=params.action; if(!e.SESSION_SECRET||e.SESSION_SECRET.length<32||!e
 if(new URL(r.url).origin!==origin)return json({error:'Origen no autorizado'},403);
 try{
 if(action==='login'&&r.method==='GET'){const state=random(),verifier=random();const challenge=b64(new Uint8Array(await crypto.subtle.digest('SHA-256',enc.encode(verifier))));const u=new URL('https://accounts.google.com/o/oauth2/v2/auth');u.search=new URLSearchParams({client_id:e.GOOGLE_CLIENT_ID,redirect_uri:callback,response_type:'code',scope:'openid email profile',state,code_challenge:challenge,code_challenge_method:'S256',prompt:'select_account'});return redirect(u.toString(),[cookie('oauth_state',await seal(e,{state,verifier,exp:Date.now()+600000}),600)])}
-if(action==='callback'&&r.method==='GET'){const q=new URL(r.url).searchParams,s=await read(e,get(r,'oauth_state'));if(!s||s.state!==q.get('state')||!q.get('code'))return json({error:'Inicio de sesión inválido. Regresa a la tienda.'},400);const t=await fetch('https://oauth2.googleapis.com/token',{method:'POST',body:new URLSearchParams({code:q.get('code'),client_id:e.GOOGLE_CLIENT_ID,client_secret:e.GOOGLE_CLIENT_SECRET,redirect_uri:callback,grant_type:'authorization_code',code_verifier:s.verifier})});if(!t.ok)return json({error:'Google rechazó la autenticación'},401);const token=await t.json();const p=await fetch('https://openidconnect.googleapis.com/v1/userinfo',{headers:{Authorization:'Bearer '+token.access_token}});if(!p.ok)return json({error:'No se pudo verificar la cuenta'},401);const u=await p.json();if(u.email_verified!==true||!u.sub||!u.email)return json({error:'Correo no verificado'},403);await registerAccount(e.DB,u);const profile=await getProfile(e.DB,u.sub);return redirect(profile?'/':'/perfil.html?setup=1',[cookie('session',await seal(e,{sub:u.sub,email:u.email,name:u.name||'',exp:Date.now()+28800000}),28800),cookie('oauth_state','',0)])}
+if(action==='callback'&&r.method==='GET'){const q=new URL(r.url).searchParams,s=await read(e,get(r,'oauth_state'));if(!s||s.state!==q.get('state')||!q.get('code'))return json({error:'Inicio de sesión inválido. Regresa a la tienda.'},400);const t=await fetch('https://oauth2.googleapis.com/token',{method:'POST',body:new URLSearchParams({code:q.get('code'),client_id:e.GOOGLE_CLIENT_ID,client_secret:e.GOOGLE_CLIENT_SECRET,redirect_uri:callback,grant_type:'authorization_code',code_verifier:s.verifier})});if(!t.ok)return json({error:'Google rechazó la autenticación'},401);const token=await t.json();const p=await fetch('https://openidconnect.googleapis.com/v1/userinfo',{headers:{Authorization:'Bearer '+token.access_token}});if(!p.ok)return json({error:'No se pudo verificar la cuenta'},401);const u=await p.json();if(u.email_verified!==true||!u.sub||!u.email)return json({error:'Correo no verificado'},403);if(await isClosed(e.DB,u.sub))return new Response('Esta cuenta de TheNabijo Store fue eliminada. Contacta a soporte si necesitas ayuda con un pago anterior.',{status:403,headers:{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store','Set-Cookie':cookie('session','',0)}});await registerAccount(e.DB,u);const profile=await getProfile(e.DB,u.sub);return redirect(profile?'/':'/perfil.html?setup=1',[cookie('session',await seal(e,{sub:u.sub,email:u.email,name:u.name||'',exp:Date.now()+28800000}),28800),cookie('oauth_state','',0)])}
 if(action==='logout'&&r.method==='POST'){if(r.headers.get('Origin')!==origin)return json({error:'Origen inválido'},403);return redirect('/',[cookie('session','',0)])}
 if(action==='me'&&r.method==='GET'){const u=await read(e,get(r,'session'));if(!u||typeof u.sub!=='string'||typeof u.email!=='string')return json({authenticated:false});await registerAccount(e.DB,u);const profile=await getProfile(e.DB,u.sub);await ensureBirthdays(e.DB);const birthday=await e.DB.prepare('SELECT 1 AS registered FROM birthday_profiles WHERE user_id=?').bind(u.sub).first();return json({authenticated:true,name:u.name,email:u.email,alias:profile?.alias||null,birthdayRegistered:!!birthday,admin:await hasAdminAccess(e,u),owner:isOwner(e,u)})}
 if(action==='admin-roles'){const u=await read(e,get(r,'session'));return await adminRolesRoute(r,e,u);}
@@ -137,6 +138,20 @@ if(action==='avatar'){
  await e.IMAGES.put(path,bytes,{httpMetadata:{contentType:'image/jpeg'}});
  return json({ok:true});
 }
+if(action==='delete-account'&&r.method==='POST'){
+ if(r.headers.get('Origin')!==origin)return json({error:'Origen inválido'},403);
+ const u=await read(e,get(r,'session'));if(!u||typeof u.sub!=='string'||!u.sub||typeof u.email!=='string')return json({error:'Inicia sesión con Google'},401);
+ if(isOwner(e,u)||await hasAdminAccess(e,u))return json({error:'Las cuentas administrativas están protegidas. No se pueden eliminar.'},403);
+ const raw=await r.text();if(raw.length>256)return json({error:'Solicitud inválida'},400);
+ let b;try{b=JSON.parse(raw)}catch{return json({error:'Solicitud inválida'},400)}
+ if(b?.confirmation!=='ELIMINAR')return json({error:'Escribe ELIMINAR para confirmar.'},400);
+ if(!e.DB||!e.IMAGES)return json({error:'El servicio de eliminación no está disponible.'},503);
+ if(!await closeCustomer(e.DB,u.sub))return json({error:'No puedes eliminar tu cuenta mientras tengas saldo distinto de cero, pedidos pendientes o premios de cumpleaños en proceso. Contacta a soporte para resolverlos.'},409);
+ const digest=await crypto.subtle.digest('SHA-256',enc.encode(u.sub));
+ const photo='profiles/'+Array.from(new Uint8Array(digest),x=>x.toString(16).padStart(2,'0')).join('')+'.jpg';
+ try{await e.IMAGES.delete(photo)}catch{return json({error:'La cuenta ya está cerrada, pero no se pudo retirar la foto. Reintenta para completar la eliminación.'},503)}
+ return Response.json({ok:true},{headers:{'Cache-Control':'no-store','Set-Cookie':cookie('session','',0)}});
+}
 if(action==='alias'&&r.method==='POST'){
  if(r.headers.get('Origin')!==origin)return json({error:'Origen inválido'},403);
  const u=await read(e,get(r,'session'));if(!u||typeof u.sub!=='string'||!u.sub||typeof u.email!=='string'||!u.email)return json({error:'Inicia sesión con Google'},401);
@@ -145,8 +160,9 @@ if(action==='alias'&&r.method==='POST'){
  const alias=normalizeAlias(body?.alias);
  if(!validAlias(alias))return json({error:'Escribe un alias de 1 a 60 caracteres visibles.'},400);
  await registerAccount(e.DB,u);
- const saved=await e.DB.prepare('UPDATE OR IGNORE customer_accounts SET alias=?,alias_key=? WHERE user_id=? AND alias IS NULL').bind(alias,aliasKey(alias),u.sub).run();
- if(saved.meta.changes!==1){const existing=await getProfile(e.DB,u.sub);if(existing)return json({ok:true,alias:existing.alias});return json({error:'Ese alias ya está en uso. Elige otro.'},409)}
+ if(await isClosed(e.DB,u.sub))return json({error:'Esta cuenta fue eliminada.'},403);
+ const saved=await e.DB.prepare('UPDATE OR IGNORE customer_accounts SET alias=?,alias_key=? WHERE user_id=?').bind(alias,aliasKey(alias),u.sub).run();
+ if(saved.meta.changes!==1){const existing=await getProfile(e.DB,u.sub);if(existing?.alias===alias)return json({ok:true,alias});return json({error:'Ese alias ya está en uso o la cuenta no está disponible. Elige otro.'},409)}
  return json({ok:true,alias});
 }
 return json({error:'Ruta no disponible'},404)
