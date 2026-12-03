@@ -1,3 +1,4 @@
+import {closedSession} from './_lib/account-closure.js';
 import {maintenanceEnabled} from './_lib/maintenance.js';
 import {ownerSession} from './api/ciru.js';
 const headers={'Cache-Control':'private, no-store, max-age=0','X-Content-Type-Options':'nosniff','Retry-After':'300','X-Robots-Tag':'noindex, nofollow'};
@@ -7,6 +8,10 @@ export async function onRequest(context){
  const path=new URL(request.url).pathname,method=request.method;
  // Preserve only the login flow, the public logo, and authenticated payment notifications.
  if((method==='GET'&&['/api/auth/login','/api/auth/callback','/assets/thenabijo-christmas-icon.png'].includes(path))||(method==='POST'&&['/api/auth/logout','/api/yape/webhook'].includes(path)))return next();
+ if(path.startsWith('/api/')&&path!=='/api/auth/delete-account'){
+  try{if(await closedSession(request,env))return Response.json(path==='/api/auth/me'?{authenticated:false}:{error:'Esta cuenta fue eliminada.'},{status:path==='/api/auth/me'?200:401,headers:{'Cache-Control':'no-store'}})}
+  catch{return Response.json({error:'No se pudo comprobar la sesión.'},{status:503,headers:{'Cache-Control':'no-store'}})}
+ }
  let active;
  try{active=await maintenanceEnabled(env.DB)}catch{active=true;}
  if(!active||await ownerSession(request,env)){
