@@ -31,7 +31,7 @@ export async function closeCustomer(db,uid){
  // Prevent an old in-flight login from restoring the account and checkout from opening a new order.
  if(tables.has('customer_accounts'))writes.push(db.prepare("CREATE TRIGGER IF NOT EXISTS closed_customer_no_register BEFORE INSERT ON customer_accounts WHEN EXISTS(SELECT 1 FROM closed_customer_accounts c WHERE c.user_id=NEW.user_id) BEGIN SELECT RAISE(IGNORE); END"));
  if(orders)writes.push(db.prepare("CREATE TRIGGER IF NOT EXISTS closed_customer_no_order BEFORE INSERT ON yape_orders WHEN EXISTS(SELECT 1 FROM closed_customer_accounts c WHERE c.user_id=NEW.user_id) BEGIN SELECT RAISE(IGNORE); END"));
- for(const t of ['customer_profiles','customer_accounts','customer_sex','customer_game_ids','birthday_profiles','birthday_claims'])if(tables.has(t))writes.push(db.prepare("DELETE FROM "+t+" WHERE user_id=? AND EXISTS(SELECT 1 FROM closed_customer_accounts WHERE user_id=?)").bind(uid,uid));
+ for(const t of ['customer_emails','customer_profiles','customer_accounts','customer_sex','customer_game_ids','birthday_profiles','birthday_claims'])if(tables.has(t))writes.push(db.prepare("DELETE FROM "+t+" WHERE user_id=? AND EXISTS(SELECT 1 FROM closed_customer_accounts WHERE user_id=?)").bind(uid,uid));
  await db.batch(writes);
  return isClosed(db,uid);
 }
