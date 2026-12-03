@@ -475,9 +475,11 @@ export async function onRequest({request,env,waitUntil}){
       const reason=typeof body.reason==='string'?body.reason.trim():'';
       if(body.confirmed!==true||typeof body.orderId!=='string'||!/^[a-f0-9-]{36}$/i.test(body.orderId)||reason.length<5||reason.length>300)return json({error:'Confirma la cancelación e indica un motivo de 5 a 300 caracteres.'},400);
       // Cancel only orders not credited or sent. No refund or balance modification is implied.
+      await env.DB.prepare("CREATE TABLE IF NOT EXISTS yape_fraud_cancel_audit (order_id TEXT PRIMARY KEY, admin_id TEXT NOT NULL, marked_at INTEGER NOT NULL)").run();
       const saved=await env.DB.batch([
         env.DB.prepare("UPDATE yape_orders SET status='cancelled' WHERE id=? AND status IN ('awaiting','review','expired') AND payment_id IS NULL AND bank_ref IS NULL").bind(body.orderId),
-        env.DB.prepare("INSERT INTO yape_cancel_audit(order_id,admin_id,reason,cancelled_at) SELECT id,?,?,? FROM yape_orders WHERE id=? AND status='cancelled' AND changes()=1").bind(u.sub,reason,now,body.orderId)
+        env.DB.prepare("INSERT INTO yape_cancel_audit(order_id,admin_id,reason,cancelled_at) SELECT id,?,?,? FROM yape_orders WHERE id=? AND status='cancelled' AND changes()=1").bind(u.sub,reason,now,body.orderId),
+        env.DB.prepare("INSERT OR IGNORE INTO yape_fraud_cancel_audit(order_id,admin_id,marked_at) SELECT order_id,admin_id,cancelled_at FROM yape_cancel_audit WHERE order_id=? AND changes()=1 AND ?=1").bind(body.orderId,body.fraud===true?1:0)
       ]);
       if(saved[0].meta.changes!==1)return json({error:'El pedido ya fue procesado, cancelado o no existe. Actualiza el panel. Los pagos aprobados requieren un procedimiento separado.'},409);
       return json({ok:true,status:'cancelled',message:'Pedido cancelado. No se ha realizado ningún reembolso ni envío.'});
