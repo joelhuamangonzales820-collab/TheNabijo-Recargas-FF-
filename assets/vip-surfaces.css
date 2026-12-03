@@ -45,3 +45,10 @@ body[data-vip-surface] .tag.delivered,body[data-vip-surface] .tag.paid{backgroun
 body[data-vip-surface] .tag.cancelled,body[data-vip-surface] .tag.expired{background:#432936;color:#ffd5de}
 body[data-vip-surface] .tag.review{background:#4b3b17;color:#ffe29a}
 @media(max-width:380px){#nav-drawer .tn-surface-emblem{gap:4px;font-size:10px}#nav-drawer .tn-surface-emblem .vip-insignia{width:34px;height:34px}}
+
+/* Verified Free Fire avatar: display with or without a signed-in VIP theme. */
+#track-player .tracking-player-icon{position:relative;overflow:hidden;width:64px;height:64px;border:1px solid var(--vs-edge,#d5ad5888);border-radius:15px;box-shadow:0 3px 12px #0004}
+#track-player .tracking-player-avatar{display:block;width:100%;height:100%;object-fit:contain;grid-area:1/1}
+#track-player .tracking-player-icon>svg{grid-area:1/1}
+#track-player .tracking-player-avatar[hidden],#track-player .tracking-player-icon>svg[hidden]{display:none!important}
+#track-player .tracking-player-icon.has-avatar{background:var(--vs-dark,#10243c);box-shadow:0 0 0 2px var(--vs-edge,#d5ad5855),0 3px 12px #0005}
