@@ -1,0 +1,34 @@
+/* Compact account header. Existing login, navigation and notification handlers stay intact. */
+header #cuentaGoogle[data-compact="1"]{display:flex!important;flex:1 1 100%;width:100%;min-width:0;margin:0;flex-direction:column;align-items:stretch!important;gap:8px!important}
+header .tn-head-identity{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0;padding:7px 9px;border:1px solid #739bc33b;border-radius:14px;background:linear-gradient(125deg,#1b365690,#0a192e90)}
+header .tn-head-profile{display:flex;align-items:center;gap:9px;min-width:0;flex:1}
+header .tn-head-avatar{display:grid;place-items:center;flex:none;width:42px;height:42px;border:1px solid var(--header-rank,#d6bb68);padding:3px;border-radius:13px;background:#101d30;box-shadow:0 0 10px color-mix(in srgb,var(--header-rank,#d6bb68),transparent 80%);text-decoration:none}
+header .tn-head-avatar img{width:34px!important;height:34px!important;border-color:var(--header-rank,#d6bb68)!important}
+header .tn-head-namebox{min-width:0;flex:1}
+header .tn-head-nameline{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}
+header .tn-head-alias{font-size:14px;color:#f7f9ff;font-weight:800;overflow-wrap:anywhere;max-width:100%}
+header .tn-head-subtitle{display:block;font-size:10px;font-weight:600;color:#afc1d8;line-height:1.35;margin-top:2px}
+header .tn-head-rank{display:inline-flex;align-items:center;gap:4px;border:1px solid color-mix(in srgb,var(--header-rank),transparent 25%);color:var(--header-rank);background:color-mix(in srgb,var(--header-rank) 13%,#111d2c);border-radius:6px;padding:3px 6px;font-size:10px;line-height:1.1;font-weight:900;letter-spacing:.045em;white-space:nowrap}
+header .tn-head-rank::before{content:"";width:7px;height:7px;transform:rotate(45deg);background:linear-gradient(135deg,#fff,var(--header-rank) 45%,#1e2634);border:1px solid var(--header-rank);box-shadow:0 0 5px var(--header-rank)}
+header .tn-head-rank[data-rank="admin"]{background:linear-gradient(135deg,#3b2910,#151315);color:#ffe08a;border-color:#e5bf66;box-shadow:0 0 10px #dcb34b30}
+header .tn-head-rank[data-rank="admin"]::before{width:11px;height:10px;transform:none;clip-path:polygon(0 20%,25% 50%,50% 0,75% 50%,100% 20%,83% 100%,17% 100%);background:#ffe08a}
+header .tn-head-setup{display:inline-block;font-size:11px;color:#ffd86b;text-decoration:underline;margin-top:3px}
+header .tn-head-tools{display:flex;align-items:center;gap:6px;flex:none}
+header .tn-head-tools #admin-notifications-slot{display:inline-flex;flex:none}
+header .tn-head-tools .tn-bell{width:40px!important;height:40px!important;padding:0!important;display:grid!important;place-items:center;font-size:18px!important;border-radius:11px!important}
+header #cuentaGoogle .tn-head-logout{margin:0;flex:none}
+header #cuentaGoogle .tn-head-logout button{width:40px!important;height:40px!important;min-height:40px!important;display:grid!important;place-items:center;padding:0!important;border-radius:11px;background:#312337;border:1px solid #b0778b66;color:#ffc1ce;box-shadow:none}
+header #cuentaGoogle .tn-head-logout button::before{display:none!important;content:none!important}
+header .tn-head-tools svg,header .tn-head-actions svg{width:19px;height:19px;flex:none}
+header .tn-head-actions{display:grid;grid-template-columns:1fr;gap:8px;min-width:0}
+header .tn-head-actions.has-admin{grid-template-columns:minmax(0,.85fr) minmax(0,1.3fr)}
+header .tn-head-actions>a{display:flex;align-items:center;justify-content:center;gap:7px;min-height:46px;padding:8px;border:1px solid #7297bb66;border-radius:12px;background:linear-gradient(135deg,#203e60,#12273f);color:#f2f7ff;font-size:12px;font-weight:750;line-height:1.25;text-decoration:none;min-width:0;box-shadow:0 3px 9px #0003}
+header .tn-head-actions .tn-head-admin{justify-content:flex-start;border-color:#d5ae60;background:linear-gradient(125deg,#302719,#1b1d25 48%,#142841);box-shadow:inset 0 1px 0 #ffdf9840,0 3px 9px #0005;color:#ffe3a1}
+header .tn-head-admin-copy{display:flex;flex-direction:column;gap:3px;min-width:0}
+header .tn-head-admin-copy small{font-size:8px;font-weight:800;color:#d5bb81;letter-spacing:.075em;line-height:1}
+header .tn-head-admin-copy>span{font-weight:850;overflow-wrap:anywhere}
+header .tn-head-arrow{margin-left:auto;font-size:21px;color:#e6c378}
+header .tn-head-actions>a:focus-visible,header .tn-head-tools button:focus-visible{outline:2px solid #ffe5a0;outline-offset:2px}
+header .tn-head-actions>a:hover{filter:brightness(1.15)}
+@media(min-width:700px){header #cuentaGoogle[data-compact="1"]{flex-direction:row;align-items:center!important}header .tn-head-identity{flex:1}header .tn-head-actions{flex:0 1 46%}}
+@media(max-width:350px){header .tn-head-identity{padding:6px;gap:5px}header .tn-head-tools{gap:4px}header .tn-head-avatar{width:37px;height:37px}header .tn-head-avatar img{width:29px!important;height:29px!important}header .tn-head-alias{font-size:13px}header .tn-head-actions>a{font-size:11px;gap:5px}header .tn-head-actions svg{width:16px;height:16px}header .tn-head-arrow{display:none}}
