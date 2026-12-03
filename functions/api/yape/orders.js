@@ -4,6 +4,7 @@ import {catalog,productGroup,stockState} from '../catalog.js';
 import {dispatchPaidOrder,syncDelivery,checkEvoCheckout,diamondCheckout,supplierSalesOpen,recoverPaidOrder,reconcileSupplierCosts,evoProviderLimits,diamondProduct,evoSelection} from '../ciru.js';
 import {autoSchema,autoDiagnostics,tryAutoApprove,rejectAmountMismatch,sweepUnmatchedReviews} from '../../_lib/yape-auto.js';
 
+import {campaignSchema,campaignAdmin,createCampaign,setCampaign,setPrizes,chooseCampaign,campaignGuard,monthlyWinners} from '../../_lib/campaigns.js';
 import {vipSchema,vipProfile,saveVip} from '../../_lib/vip.js';
 
 const ORIGIN='https://thenabijo.pages.dev';
@@ -143,7 +144,13 @@ export async function onRequest({request,env,waitUntil}){
     await securitySchema(env.DB);
     if(request.method==='GET'){
       const query=new URL(request.url).searchParams;
-      if(query.get('view')==='vip')return json(await vipProfile(env.DB,u.sub,owner));
+      if(query.get('view')==='campaign_admin'||query.get('view')==='campaign_winners'){
+ if(!owner)return json({error:'Solo el propietario puede gestionar campañas.'},403);
+ await campaignSchema(env.DB);await ensureProfiles(env.DB);
+ if(query.get('view')==='campaign_winners'){try{return json(await monthlyWinners(env.DB,query.get('month'),u.sub))}catch{return json({error:'No se pudo consultar ese mes.'},400)}}
+ return json({...await campaignAdmin(env.DB),products:(await catalog(env.DB)).filter(p=>p.active===1&&(p.category==='diamonds'||evoSelection(p,1))).map(p=>({id:p.id,name:p.name,cents:p.cents}))});
+ }
+ if(query.get('view')==='vip')return json(await vipProfile(env.DB,u.sub,owner));
       if(query.get('view')==='automation_status'){
         if(!owner)return json({error:'Acceso restringido'},403);
         const db=env.DB;
@@ -323,7 +330,27 @@ export async function onRequest({request,env,waitUntil}){
     if(!body||typeof body!=='object')return json({error:'Solicitud inválida'},400);
     if(raw.length>8000&&body.action!=='submit_bank')return json({error:'Solicitud demasiado larga'},400);
     const now=Date.now();
-    if(body.action==='vip_settings'){
+    if(['campaign_create','campaign_toggle','campaign_prizes','campaign_award'].includes(body.action)){
+ if(!owner)return json({error:'Solo el propietario puede gestionar campañas.'},403);
+ await campaignSchema(env.DB);
+ if(body.action==='campaign_award'){
+  if(body.confirmed!==true||!Number.isInteger(body.position)||body.position<1||body.position>3)return json({error:'Confirma el premio.'},400);
+  await ensureProfiles(env.DB);
+  let ranking;try{ranking=await monthlyWinners(env.DB,body.month,u.sub)}catch{return json({error:'Mes inválido o no disponible.'},400)}
+  const settings=(await campaignAdmin(env.DB)).prizes,winner=ranking.winners[body.position-1],field=['first_cent','second_cent','third_cent'][body.position-1],amount=settings[field];
+  if(!settings.enabled||!ranking.closed||!winner||winner.user_id!==body.userId||!amount||amount!==body.expectedCents||winner.award)return json({error:'Premio desactivado, mes abierto, premio ya otorgado o clasificación modificada. Actualiza.'},409);
+  const prefix='monthly-prize:'+body.month+':',awardId=prefix+body.position;
+  const result=await env.DB.prepare("INSERT OR IGNORE INTO wallet_adjustments(id,user_id,admin_id,delta_cent,reason,created,before_cent) SELECT ?,?,?,?,?,?,("+accountBalanceSQL+") WHERE EXISTS(SELECT 1 FROM monthly_prize_settings WHERE id=1 AND enabled=1 AND "+field+"=?) AND NOT EXISTS(SELECT 1 FROM wallet_adjustments WHERE user_id=? AND id LIKE ?)").bind(awardId,winner.user_id,u.sub,amount,'Premio ranking mensual '+body.month+' · Puesto '+body.position,now,winner.user_id,winner.user_id,amount,winner.user_id,prefix+'%').run();
+  if(result.meta.changes!==1)return json({error:'El premio ya fue otorgado o la configuración cambió.'},409);
+  return json({ok:true,message:'Premio acreditado en la billetera del ganador.'});
+ }
+ let ok=false;
+ if(body.action==='campaign_create')ok=await createCampaign(env.DB,body,(await catalog(env.DB)).filter(p=>p.category==='diamonds'||evoSelection(p,1)));
+ if(body.action==='campaign_toggle')ok=await setCampaign(env.DB,body);
+ if(body.action==='campaign_prizes')ok=await setPrizes(env.DB,body);
+ return ok?json({ok:true}):json({error:'Configuración inválida, vencida o código ya existente.'},400);
+ }
+ if(body.action==='vip_settings'){
       if(!owner)return json({error:'Solo el propietario puede administrar VIP.'},403);
       if(!await saveVip(env.DB,body))return json({error:'Montos o porcentajes inválidos. Máximo 1% y rangos ascendentes.'},400);
       return json(await vipProfile(env.DB,u.sub,true));
@@ -520,7 +547,9 @@ export async function onRequest({request,env,waitUntil}){
       const p=(await catalog(env.DB)).find(x=>x.id===o.product_id&&x.active===1);
       const units=await env.DB.prepare("SELECT quantity FROM yape_order_quantities WHERE order_id=?").bind(id).first();
       const qty=units?.quantity||1;
-      if(!p||(p.unit&&(!units||!Number.isSafeInteger(qty)||qty<1))||(!p.unit&&units)||p.cents*qty!==o.cents)return json({error:'El producto o precio cambió. Actualiza la tienda.'},409);
+      const campaignTable=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='campaign_orders'").first();
+ const campaign=campaignTable?await env.DB.prepare("SELECT base_cent,discount_cent FROM campaign_orders WHERE order_id=? AND user_id=?").bind(id,u.sub).first():null;
+ if(!p||(p.unit&&(!units||!Number.isSafeInteger(qty)||qty<1))||(!p.unit&&units)||(campaign?(p.cents*qty!==campaign.base_cent||campaign.base_cent-campaign.discount_cent!==o.cents):p.cents*qty!==o.cents))return json({error:'El producto o precio cambió. Actualiza la tienda.'},409);
       if(p.category==='cards')return json({error:'Próximamente disponible.'},409);
       if((await stockState(env.DB)).has(productGroup(p)))return json({error:'Producto sin stock. No se descontó saldo.'},409);
       if(p.category==='diamonds'){
@@ -559,19 +588,25 @@ export async function onRequest({request,env,waitUntil}){
       if(player?.valido!==true)return json({error:'Verifica nuevamente tu ID de Free Fire'},409);
       const qty=body.quantity===undefined?1:body.quantity;
       if(!Number.isSafeInteger(qty)||(p.unit?qty<1:qty!==1))return json({error:'Cantidad inválida'},400);
-      const total=p.cents*qty,productName=p.unit?p.name+' × '+qty:p.name;
-      if(!Number.isSafeInteger(total)||total<=0)return json({error:'Importe inválido'},400);
+      const base=p.cents*qty,productName=p.unit?p.name+' × '+qty:p.name;
+ if(!Number.isSafeInteger(base)||base<=0)return json({error:'Importe inválido'},400);
+ if(body.coupon!==undefined&&typeof body.coupon!=='string')return json({error:'Cupón inválido'},400);
+ await campaignSchema(env.DB);
+ const discount=(p.category==='diamonds'||evoSelection(p,qty))?await chooseCampaign(env.DB,p,base,body.coupon,u.sub,now):body.coupon?.trim()?{error:'Producto no elegible para cupones.'}:{total:base,discount:0,campaign:null};
+ if(discount.error)return json({error:discount.error},409);
+ const total=discount.total,guard=discount.campaign?campaignGuard(discount.campaign,u.sub,now):{sql:'',args:[]};
       const diamond=p.category==='diamonds'?await diamondCheckout(env,p,total):null;
       if(p.category==='diamonds'&&!diamond)return json({error:'Paquete temporalmente no disponible. No realices pagos todavía.'},409);
       const supplierError=await checkEvoCheckout(env,p,qty,total);if(supplierError)return json({error:supplierError},409);
       const id=crypto.randomUUID(),expires=now+TTL;
       // One atomic statement bounds new orders even for simultaneous requests.
-      const statements=[env.DB.prepare("INSERT INTO yape_orders(id,user_id,product_id,product_name,player_id,nickname,cents,created,expires) SELECT ?,?,?,?,?,?,?,?,? WHERE (SELECT COUNT(*) FROM yape_orders WHERE user_id=? AND created>?)<5 AND NOT EXISTS(SELECT 1 FROM store_stock WHERE stock_group=? AND paused=1) AND "+amountFree+" AND "+unlockedSQL).bind(id,u.sub,p.id,productName,body.playerId,String(player.nickname||'').slice(0,120),total,now,expires,u.sub,now-TTL,productGroup(p),total,now,now,u.sub,Date.now())];
+      const statements=[env.DB.prepare("INSERT INTO yape_orders(id,user_id,product_id,product_name,player_id,nickname,cents,created,expires) SELECT ?,?,?,?,?,?,?,?,? WHERE (SELECT COUNT(*) FROM yape_orders WHERE user_id=? AND created>?)<5 AND NOT EXISTS(SELECT 1 FROM store_stock WHERE stock_group=? AND paused=1) AND "+amountFree+" AND "+unlockedSQL+guard.sql).bind(id,u.sub,p.id,productName,body.playerId,String(player.nickname||'').slice(0,120),total,now,expires,u.sub,now-TTL,productGroup(p),total,now,now,u.sub,Date.now(),...guard.args)];
       if(p.unit)statements.push(env.DB.prepare("INSERT INTO yape_order_quantities(order_id,quantity) SELECT id,? FROM yape_orders WHERE id=? AND changes()=1").bind(qty,id));
       if(diamond)statements.push(env.DB.prepare("INSERT INTO ciru_diamond_orders(order_id,provider_id,diamond_amount,max_cost) SELECT id,?,?,? FROM yape_orders WHERE id=? AND changes()=1").bind(diamond.providerId,diamond.amount,diamond.maxCost,id));
-      const [created]=await env.DB.batch(statements);
-      if(created.meta.changes!==1){const until=await securityLock(env.DB,u.sub);if(until)return blockedReply(until);if((await stockState(env.DB)).has(productGroup(p)))return json({error:'Producto sin stock. No realices pagos todavía.'},409);if(await amountBusy(env.DB,total,now))return busyAmount();return json({error:'Demasiados pedidos recientes. Espera 15 minutos o contacta a soporte.'},429);}
-      return json({orderId:id,cents:total,product:productName,quantity:qty,expires,receiver:{number,name,qr:'/assets/yape-qr.png'},status:'awaiting'});
+      if(discount.campaign)statements.push(env.DB.prepare("INSERT INTO campaign_orders(order_id,campaign_id,user_id,base_cent,discount_cent) SELECT id,?,?,?,? FROM yape_orders WHERE id=?").bind(discount.campaign.id,u.sub,base,discount.discount,id));
+ const [created]=await env.DB.batch(statements);
+      if(created.meta.changes!==1){const until=await securityLock(env.DB,u.sub);if(until)return blockedReply(until);if((await stockState(env.DB)).has(productGroup(p)))return json({error:'Producto sin stock. No realices pagos todavía.'},409);if(await amountBusy(env.DB,total,now))return busyAmount();if(discount.campaign)return json({error:'La promoción cambió o alcanzó su límite. Actualiza e intenta nuevamente.'},409);return json({error:'Demasiados pedidos recientes. Espera 15 minutos o contacta a soporte.'},429);}
+      return json({orderId:id,cents:total,baseCent:base,discountCent:discount.discount,campaign:discount.campaign?.title||null,product:productName,quantity:qty,expires,receiver:{number,name,qr:'/assets/yape-qr.png'},status:'awaiting'});
     }
     if(body.action==='submit_bank')return json({error:'Utiliza Yape y el código de seguridad de tres dígitos. Si ya pagaste, contacta a soporte.'},409);
     if(body.action==='submit'){
