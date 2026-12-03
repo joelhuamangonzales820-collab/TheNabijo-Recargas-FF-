@@ -1,3 +1,4 @@
+import {readVipSettings,rankForSpend} from '../../_lib/vip.js';
 import {hasAdminAccess,isOwner,adminRolesRoute} from '../../_lib/admin-access.js';
 import {onRequestPost as verifyPlayer} from '../player.js';
 import {adminNotifications} from '../../_lib/admin-notifications.js';
@@ -26,6 +27,25 @@ if(action==='callback'&&r.method==='GET'){const q=new URL(r.url).searchParams,s=
 if(action==='logout'&&r.method==='POST'){if(r.headers.get('Origin')!==origin)return json({error:'Origen inválido'},403);return redirect('/',[cookie('session','',0)])}
 if(action==='me'&&r.method==='GET'){const u=await read(e,get(r,'session'));if(!u||typeof u.sub!=='string'||typeof u.email!=='string')return json({authenticated:false});await registerAccount(e.DB,u);const profile=await getProfile(e.DB,u.sub);await ensureBirthdays(e.DB);const birthday=await e.DB.prepare('SELECT 1 AS registered FROM birthday_profiles WHERE user_id=?').bind(u.sub).first();return json({authenticated:true,name:u.name,email:u.email,alias:profile?.alias||null,birthdayRegistered:!!birthday,admin:await hasAdminAccess(e,u),owner:isOwner(e,u)})}
 if(action==='admin-roles'){const u=await read(e,get(r,'session'));return await adminRolesRoute(r,e,u);}
+if(action==='customer-ranking'&&r.method==='GET'){
+ const u=await read(e,get(r,'session'));if(!isOwner(e,u))return json({error:'Acceso restringido al propietario'},403);
+ await ensureProfiles(e.DB);
+ const month=new URL(r.url).searchParams.get('month')||new Date(Date.now()-18000000).toISOString().slice(0,7);
+ if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)||Number(month.slice(0,4))<2000||Number(month.slice(0,4))>2099)return json({error:'Mes inválido'},400);
+ const start=Date.parse(month+'-01T00:00:00-05:00'),d=new Date(start-18000000);d.setUTCMonth(d.getUTCMonth()+1);const end=d.getTime()+18000000;
+ const tables=new Set((await e.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('yape_orders','yape_auto_audit','yape_approval_audit')").all()).results.map(x=>x.name));
+ if(!tables.has('yape_orders'))return json({month,ranking:[],participants:0,totalCent:0});
+ const joins=(tables.has('yape_auto_audit')?' LEFT JOIN yape_auto_audit aa ON aa.order_id=o.id':'')+(tables.has('yape_approval_audit')?' LEFT JOIN yape_approval_audit ma ON ma.order_id=o.id':'');
+ const paidAt='COALESCE('+(tables.has('yape_auto_audit')?'aa.approved_at,':'')+(tables.has('yape_approval_audit')?'ma.approved_at,':'')+'o.submitted,o.created)';
+ const cte="WITH eligible AS (SELECT o.user_id,o.cents,"+paidAt+" AS paid_at FROM yape_orders o"+joins+" WHERE o.product_id>0 AND o.status='delivered' AND o.payment_id IS NOT NULL AND o.cents>0 AND o.user_id<>?), monthly AS (SELECT user_id,SUM(cents) AS spentCent,COUNT(*) AS orders FROM eligible WHERE paid_at>=? AND paid_at<? GROUP BY user_id) ";
+ const args=[u.sub,start,end];
+ const [totals,rows]=await e.DB.batch([
+ e.DB.prepare(cte+"SELECT COUNT(*) AS participants,COALESCE(SUM(spentCent),0) AS totalCent FROM monthly").bind(...args),
+ e.DB.prepare(cte+"SELECT m.spentCent,m.orders,a.alias,a.name,(SELECT COALESCE(SUM(o.cents),0) FROM yape_orders o WHERE o.user_id=m.user_id AND o.product_id>0 AND o.status='delivered' AND o.payment_id IS NOT NULL) AS lifetimeCent FROM monthly m LEFT JOIN customer_accounts a ON a.user_id=m.user_id ORDER BY m.spentCent DESC,m.orders DESC,m.user_id LIMIT 50").bind(...args)
+ ]);
+ const {tiers}=await readVipSettings(e.DB);
+ return json({month,participants:totals.results[0].participants,totalCent:totals.results[0].totalCent,ranking:rows.results.map(x=>({...x,rank:rankForSpend(tiers,x.lifetimeCent)}))});
+}
 if((action==='customers'||action==='customer-avatar')&&r.method==='GET'){
  const u=await read(e,get(r,'session'));if(!await hasAdminAccess(e,u))return json({error:'Acceso restringido al administrador'},403);
  await ensureProfiles(e.DB);
@@ -41,11 +61,13 @@ if((action==='customers'||action==='customer-avatar')&&r.method==='GET'){
  const table=await e.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='yape_orders'").first();
  const counts=table?"(SELECT COUNT(*) FROM yape_orders o WHERE o.user_id=a.user_id AND o.product_id>0)":"0";
  const completed=table?"(SELECT COUNT(*) FROM yape_orders o WHERE o.user_id=a.user_id AND o.product_id>0 AND o.status='delivered')":"0";
+ const spent=owner&&table?"(SELECT COALESCE(SUM(o.cents),0) FROM yape_orders o WHERE o.user_id=a.user_id AND o.product_id>0 AND o.status='delivered' AND o.payment_id IS NOT NULL)":"NULL";
  const where=" WHERE (?='' OR instr(COALESCE(a.alias_key,''),?)>0 OR instr(lower(a.name),?)>0 OR instr(COALESCE(g.player_id,''),?)>0)";
- const rows=await e.DB.prepare("SELECT a.user_id,a.alias,a.name,a.registered_at,b.birth_date,g.player_id,g.nickname AS game_nickname,"+(owner?"s.sex":"NULL")+" AS sex,"+counts+" AS orders,"+completed+" AS delivered FROM customer_accounts a LEFT JOIN birthday_profiles b ON b.user_id=a.user_id LEFT JOIN customer_game_ids g ON g.user_id=a.user_id"+(owner?" LEFT JOIN customer_sex s ON s.user_id=a.user_id":"")+where+" ORDER BY a.registered_at DESC,a.user_id LIMIT 51 OFFSET ?").bind(search,search,search,search,offset).all();
+ const rows=await e.DB.prepare("SELECT a.user_id,a.alias,a.name,a.registered_at,b.birth_date,g.player_id,g.nickname AS game_nickname,"+(owner?"s.sex":"NULL")+" AS sex,"+counts+" AS orders,"+completed+" AS delivered,"+spent+" AS spentCent FROM customer_accounts a LEFT JOIN birthday_profiles b ON b.user_id=a.user_id LEFT JOIN customer_game_ids g ON g.user_id=a.user_id"+(owner?" LEFT JOIN customer_sex s ON s.user_id=a.user_id":"")+where+" ORDER BY a.registered_at DESC,a.user_id LIMIT 51 OFFSET ?").bind(search,search,search,search,offset).all();
  const totals=await e.DB.prepare('SELECT COUNT(*) AS total,COUNT(alias) AS complete FROM customer_accounts').first();
- const customers=await Promise.all(rows.results.slice(0,50).map(async ({user_id,...rest})=>({...rest,photo:Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',enc.encode(user_id))),x=>x.toString(16).padStart(2,'0')).join('')})));
- return json({customers,canManageWallet:isOwner(e,u),total:totals.total,complete:totals.complete,next:rows.results.length>50?offset+50:null});
+ const vip=owner?await readVipSettings(e.DB):null;
+ const customers=await Promise.all(rows.results.slice(0,50).map(async ({user_id,...rest})=>({...rest,...(owner?{user_id,rank:user_id===u.sub?'admin':rankForSpend(vip.tiers,rest.spentCent||0),spentCent:rest.spentCent||0}:{}),photo:Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',enc.encode(user_id))),x=>x.toString(16).padStart(2,'0')).join('')})));
+ return json({customers,canManageWallet:owner,...(owner?{vipTiers:vip.tiers}:{}),total:totals.total,complete:totals.complete,next:rows.results.length>50?offset+50:null});
 }
 if(action==='profile-sex'){
  const u=await read(e,get(r,'session'));if(!u||typeof u.sub!=='string'||!u.sub||typeof u.email!=='string')return json({error:'Inicia sesión con Google'},401);
