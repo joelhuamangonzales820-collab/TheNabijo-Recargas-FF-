@@ -66,4 +66,4 @@ async function loadPromoOrder(){
 }
 promoReload.onclick=()=>{if(promoSave.disabled||confirm('¿Descartar los cambios de orden sin guardar?'))loadPromoOrder()};
 promoSave.onclick=async()=>{if(promoBusy||promoSave.disabled)return;const order=promoOrder.map(p=>p.id),f=new URLSearchParams({action:'reorder',order:JSON.stringify(order),previous:JSON.stringify(promoPrevious)});promoBusy=true;renderPromoOrder();promoStatus.textContent='Guardando orden…';try{const r=await fetch('/promociones',{method:'POST',body:f});const j=await r.json();if(!r.ok||!j.ok)throw Error(j.error||'No se pudo guardar el orden.');promoPrevious=order;promoStatus.textContent='¡Orden guardado! Ya está disponible para los visitantes al recargar la tienda.'}catch(e){promoStatus.textContent=e.message}finally{promoBusy=false;renderPromoOrder()}};
-</script><link rel="stylesheet" href="/assets/vip-club.css?v=2"><script defer src="/assets/vip-club.js?v=2"></script></html>
+</script><link rel="stylesheet" href="/assets/vip-club.css?v=3"><script defer src="/assets/vip-club.js?v=3"></script></html>
