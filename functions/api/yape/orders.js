@@ -1,3 +1,4 @@
+import {settleReferralRewards} from '../../_lib/referrals.js';
 import {hasAdminAccess,isOwner} from '../../_lib/admin-access.js';
 import {getProfile,ensureProfiles} from '../../_lib/customer-profile.js';
 import {catalog,productGroup,stockState} from '../catalog.js';
@@ -477,6 +478,7 @@ export async function onRequest({request,env,waitUntil}){
         env.DB.prepare("INSERT OR IGNORE INTO yape_delivery_audit(order_id,admin_id,delivered_at) SELECT ?,?,? WHERE changes()=1").bind(body.orderId,u.sub,now)
       ]);
       if(saved[0].meta.changes!==1)return json({error:'Solo se pueden marcar como entregados los pedidos pagados pendientes de entrega'},409);
+      await settleReferralRewards(env.DB,body.orderId);
       return json({ok:true,status:'delivered',message:'Entrega registrada. El cliente ya puede calificar la atención.'});
     }
     if(body.action==='cancel_own'){

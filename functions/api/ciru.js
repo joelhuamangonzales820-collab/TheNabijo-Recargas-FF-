@@ -1,3 +1,4 @@
+import {settleReferralRewards} from '../_lib/referrals.js';
 import {isOwner} from '../_lib/admin-access.js';
 import {catalog} from './catalog.js';
 const BASE='https://cirustore-api.cirustore-api.workers.dev/v1';
@@ -252,7 +253,8 @@ export async function processSupplierQueue(env,{reconcileOnly=false}={}){
  const results=[];
  for(let i=0;i<pending.length;i+=4)results.push(...await Promise.allSettled(pending.slice(i,i+4).map(row=>syncDelivery(env,row.order_id))));
  await recovery;
- const summary={queued:pending.length,checked:results.filter(x=>x.status==='fulfilled'&&x.value.checked).length,delivered:results.filter(x=>x.status==='fulfilled'&&x.value.checked&&x.value.state==='delivered').length,errors:results.filter(x=>x.status==='rejected').length};
+ const referralRewards=await settleReferralRewards(env.DB);
+ const summary={referralRewards,queued:pending.length,checked:results.filter(x=>x.status==='fulfilled'&&x.value.checked).length,delivered:results.filter(x=>x.status==='fulfilled'&&x.value.checked&&x.value.state==='delivered').length,errors:results.filter(x=>x.status==='rejected').length};
  return summary;
 }
 async function dispatchPaidOrderCore(env,orderId){
@@ -310,6 +312,7 @@ async function dispatchPaidOrderCore(env,orderId){
       env.DB.prepare("INSERT OR IGNORE INTO order_supplier_costs(order_id,cost_cent,recorded_at) SELECT ?,?,? WHERE ?=1").bind(o.id,Number.isSafeInteger(response.totalCent)&&response.totalCent>0?response.totalCent:0,Date.now(),state==='needs_review'?0:1),
       env.DB.prepare("UPDATE yape_orders SET status='delivered' WHERE id=? AND status='paid' AND payment_id IS NOT NULL AND EXISTS(SELECT 1 FROM ciru_dispatch WHERE order_id=? AND state='delivered' AND remote_id=?)").bind(o.id,o.id,response.id)
     ]);
+    if(state==='delivered')await settleReferralRewards(env.DB,o.id);
     return json({ok:true,state,id:response.id,estado:response.estado,totalCent:response.totalCent,saldoCent:response.saldoCent,reference});
    }catch(e){
     await env.DB.prepare("UPDATE ciru_dispatch SET state='needs_review',updated=? WHERE order_id=? AND state='sending'").bind(Date.now(),o.id).run();
@@ -374,5 +377,6 @@ export async function syncDelivery(env,orderId){
   env.DB.prepare('UPDATE ciru_dispatch SET state=?,remote_state=?,updated=? WHERE order_id=? AND remote_id=? AND updated=?').bind(next,remote,Date.now(),orderId,row.remote_id,now),
   env.DB.prepare("UPDATE yape_orders SET status='delivered' WHERE id=? AND status='paid' AND payment_id IS NOT NULL AND EXISTS(SELECT 1 FROM ciru_dispatch WHERE order_id=? AND state='delivered' AND remote_id=?)").bind(orderId,orderId,row.remote_id)
  ]);
+ if(next==='delivered')await settleReferralRewards(env.DB,orderId);
  return {state:next,remoteState:remote,refunded,checked:true};
 }

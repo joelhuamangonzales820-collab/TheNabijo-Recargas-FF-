@@ -1,6 +1,7 @@
 import {ensureProfiles,getProfile,registerAccount} from './customer-profile.js';
 import {isOwner} from './admin-access.js';
 const json=(o,status=200)=>Response.json(o,{status,headers:{'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
+export const REFERRAL_MIN_CENT=1000,REFERRAL_REWARD_CENT=50;
 export const validReferral=value=>typeof value==='string'&&/^[a-f0-9]{24}$/.test(value);
 async function schema(db){
  await ensureProfiles(db);
@@ -31,30 +32,40 @@ async function eligible(db){
  if(names.has('yape_approval_audit'))checks.push("EXISTS(SELECT 1 FROM yape_approval_audit ma WHERE ma.order_id=o.id AND ma.payment_id=o.payment_id)");
  if(!checks.length)return null;
  const tests=names.has('royal_test_orders')?" AND NOT EXISTS(SELECT 1 FROM royal_test_orders t WHERE t.order_id=o.id)":"";
+ const bank=names.has('bank_payment_claims')?" AND NOT EXISTS(SELECT 1 FROM bank_payment_claims p WHERE p.order_id=o.id)":"";
  const costs=names.has('order_supplier_costs')?"LEFT JOIN order_supplier_costs sc ON sc.order_id=o.id":"";
  const margin=costs&&names.has('wallet_adjustments')?"MAX(0,o.cents-sc.cost_cent-COALESCE((SELECT SUM(w.delta_cent) FROM wallet_adjustments w WHERE w.id='cashback:'||o.id AND w.delta_cent>0),0))":"NULL";
- return {wallet:names.has('wallet_adjustments'),sql:"SELECT r.invitee_id,r.referrer_id,o.id AS order_id,o.player_id,o.cents,"+margin+" AS margin,ROW_NUMBER() OVER(PARTITION BY r.invitee_id ORDER BY o.created,o.id) AS pos FROM referrals r JOIN customer_accounts a ON a.user_id=r.invitee_id JOIN customer_accounts b ON b.user_id=r.referrer_id JOIN yape_orders o ON o.user_id=r.invitee_id "+costs+" WHERE o.created>=r.joined_at AND o.product_id>0 AND o.status='delivered' AND o.cents>0 AND o.payment_id IS NOT NULL AND o.payment_id NOT LIKE 'wallet:%' AND length(o.player_id)>0 AND ("+checks.join(" OR ")+")"+tests+" AND NOT EXISTS(SELECT 1 FROM yape_orders other WHERE other.player_id=o.player_id AND other.user_id<>r.invitee_id AND other.product_id>0 AND other.status='delivered' AND other.payment_id IS NOT NULL)"};
+ return {wallet:names.has('wallet_adjustments'),sql:"SELECT r.invitee_id,r.referrer_id,o.id AS order_id,o.player_id,o.cents,"+margin+" AS margin,ROW_NUMBER() OVER(PARTITION BY r.invitee_id ORDER BY o.created,o.id) AS pos FROM referrals r JOIN customer_accounts a ON a.user_id=r.invitee_id JOIN customer_accounts b ON b.user_id=r.referrer_id JOIN yape_orders o ON o.user_id=r.invitee_id "+costs+" WHERE o.created>=r.joined_at AND o.product_id>0 AND o.status='delivered' AND o.cents>="+REFERRAL_MIN_CENT+" AND o.payment_id IS NOT NULL AND o.payment_id NOT LIKE 'wallet:%' AND length(o.player_id)>0 AND ("+checks.join(" OR ")+")"+tests+bank+" AND NOT EXISTS(SELECT 1 FROM yape_orders other WHERE other.player_id=o.player_id AND other.user_id<>r.invitee_id AND other.product_id>0 AND other.status='delivered' AND other.payment_id IS NOT NULL) AND NOT EXISTS(SELECT 1 FROM referral_awards w WHERE w.player_id=o.player_id AND w.invitee_id<>r.invitee_id)"};
 }
 const moneySql="(SELECT COALESCE(SUM(CASE WHEN product_id=0 AND status='paid' THEN cents WHEN product_id>0 AND status IN ('paid','delivered') AND payment_id LIKE 'wallet:%' THEN -cents ELSE 0 END),0) FROM yape_orders WHERE user_id=a.referrer_id)+(SELECT COALESCE(SUM(delta_cent),0) FROM wallet_adjustments WHERE user_id=a.referrer_id)";
+// Run only after delivery commits (including VIP cashback); the scheduled worker retries failures.
+export async function settleReferralRewards(db,orderId=null){
+ if(!db)return 0;
+ try{
+  // Avoid creating referral tables on ordinary checkout traffic before the first invitation.
+  if(!await db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='referrals'").first())return 0;
+  const q=await eligible(db);if(!q?.wallet)return 0;
+  const filter="e.pos=1 AND e.margin>=? AND NOT EXISTS(SELECT 1 FROM referral_awards w WHERE w.invitee_id=e.invitee_id)";
+  const candidates=(await db.prepare("SELECT e.invitee_id,e.order_id FROM ("+q.sql+") e WHERE "+filter+(orderId?" AND e.order_id=?":"")+" ORDER BY e.order_id LIMIT 20").bind(REFERRAL_REWARD_CENT,...(orderId?[orderId]:[])).all()).results;
+  let settled=0;
+  for(const x of candidates){
+   const now=Date.now();
+   // D1 batch is atomic. Only a newly inserted unique award can create the wallet credit.
+   const [award,credit]=await db.batch([
+    db.prepare("INSERT OR IGNORE INTO referral_awards(invitee_id,referrer_id,order_id,player_id,amount_cent,approved_by,approved_at) SELECT e.invitee_id,e.referrer_id,e.order_id,e.player_id,?,'system:referral',? FROM ("+q.sql+") e WHERE "+filter+" AND e.invitee_id=? AND e.order_id=?").bind(REFERRAL_REWARD_CENT,now,REFERRAL_REWARD_CENT,x.invitee_id,x.order_id),
+    db.prepare("INSERT INTO wallet_adjustments(id,user_id,admin_id,delta_cent,reason,created,before_cent) SELECT 'referral:'||a.invitee_id,a.referrer_id,a.approved_by,a.amount_cent,'Recompensa por referido',a.approved_at,"+moneySql+" FROM referral_awards a JOIN customer_accounts c ON c.user_id=a.referrer_id WHERE a.invitee_id=? AND a.order_id=? AND changes()=1").bind(x.invitee_id,x.order_id)
+   ]);
+   if(award.meta.changes===1&&credit.meta.changes===1)settled++;
+  }
+  return settled;
+ }catch(e){console.error('Referral settlement failed',e?.name);return 0}
+}
 export async function referralsRoute(r,env,u){
  const db=env.DB;if(!db)return json({error:'Base de datos no disponible'},503);
  await schema(db);
  if(!await getProfile(db,u.sub))return json({error:'Completa tu alias antes de usar referidos.'},403);
  const owner=isOwner(env,u),q=await eligible(db);
- if(r.method==='POST'){
-  if(!owner||r.headers.get('Origin')!=='https://thenabijo.pages.dev')return json({error:'Acceso restringido al propietario'},403);
-  const raw=await r.text();if(raw.length>1024)return json({error:'Solicitud inválida'},400);
-  let x;try{x=JSON.parse(raw)}catch{return json({error:'Solicitud inválida'},400)}
-  if(x?.confirmed!==true||typeof x.inviteeId!=='string'||x.inviteeId.length>100||typeof x.orderId!=='string'||x.orderId.length>100||!Number.isSafeInteger(x.amountCent)||x.amountCent<1||x.amountCent>100000)return json({error:'Importe o referido inválido'},400);
-  if(!q?.wallet)return json({error:'No hay compras o billeteras disponibles'},409);
-  const now=Date.now();
-  const [award,credit]=await db.batch([
-   db.prepare("INSERT OR IGNORE INTO referral_awards(invitee_id,referrer_id,order_id,player_id,amount_cent,approved_by,approved_at) SELECT e.invitee_id,e.referrer_id,e.order_id,e.player_id,?,?,? FROM ("+q.sql+") e WHERE e.pos=1 AND e.invitee_id=? AND e.order_id=? AND e.margin>=?").bind(x.amountCent,u.sub,now,x.inviteeId,x.orderId,x.amountCent),
-   db.prepare("INSERT OR IGNORE INTO wallet_adjustments(id,user_id,admin_id,delta_cent,reason,created,before_cent) SELECT 'referral:'||a.invitee_id,a.referrer_id,a.approved_by,a.amount_cent,'Recompensa por referido',a.approved_at,"+moneySql+" FROM referral_awards a JOIN customer_accounts c ON c.user_id=a.referrer_id WHERE a.invitee_id=? AND a.order_id=? AND a.approved_by=? AND a.approved_at=?").bind(x.inviteeId,x.orderId,u.sub,now)
-  ]);
-  if(award.meta.changes!==1||credit.meta.changes!==1)return json({error:'El referido ya fue premiado, no es elegible o el importe supera la ganancia registrada.'},409);
-  return json({ok:true});
- }
+ if(r.method==='POST')return json({error:'El premio de S/ 0.50 se abona automáticamente; no admite importes manuales.'},405);
  if(r.method!=='GET')return json({error:'Método no permitido'},405);
  const url=new URL(r.url);
  if(url.searchParams.get('view')==='admin'){
@@ -72,5 +83,5 @@ export async function referralsRoute(r,env,u){
  const total=await db.prepare("SELECT COUNT(*) AS total FROM referrals WHERE referrer_id=?").bind(u.sub).first();
  const paid=await db.prepare("SELECT COUNT(*) AS paid,COALESCE(SUM(amount_cent),0) AS earnedCent FROM referral_awards WHERE referrer_id=?").bind(u.sub).first();
  const ready=q?await db.prepare("SELECT COUNT(*) AS total FROM ("+q.sql+") e WHERE e.pos=1 AND e.referrer_id=? AND NOT EXISTS(SELECT 1 FROM referral_awards w WHERE w.invitee_id=e.invitee_id)").bind(u.sub).first():{total:0};
- return json({code:own.code,registered:total.total,paid:paid.paid,earnedCent:paid.earnedCent,pending:ready.total,owner});
+ return json({code:own.code,registered:total.total,paid:paid.paid,earnedCent:paid.earnedCent,pending:ready.total,minCent:REFERRAL_MIN_CENT,rewardCent:REFERRAL_REWARD_CENT,owner});
 }
