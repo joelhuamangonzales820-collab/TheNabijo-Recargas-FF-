@@ -124,6 +124,7 @@ async function schema(db){
     db.prepare("CREATE INDEX IF NOT EXISTS yape_manual_claims_created ON yape_manual_claims(created)"),
     db.prepare("CREATE INDEX IF NOT EXISTS wallet_adjustments_user ON wallet_adjustments(user_id,created)"),
     db.prepare("CREATE INDEX IF NOT EXISTS yape_orders_user_created ON yape_orders(user_id,created)"),
+    db.prepare("CREATE INDEX IF NOT EXISTS yape_orders_user_player_created ON yape_orders(user_id,player_id,created DESC,id DESC)"),
     db.prepare("CREATE INDEX IF NOT EXISTS yape_inbox_match ON yape_inbox(cents,code,received)")
   ]);
 }
@@ -244,6 +245,15 @@ export async function onRequest({request,env,waitUntil}){
         const rows=await env.DB.prepare("SELECT a.user_id,a.alias,a.name, (SELECT "+balanceSQL+" FROM yape_orders WHERE user_id=a.user_id)+(SELECT COALESCE(SUM(delta_cent),0) FROM wallet_adjustments WHERE user_id=a.user_id) AS balanceCent FROM customer_accounts a WHERE COALESCE(a.alias,'') LIKE ? OR a.name LIKE ? OR a.user_id LIKE ? ORDER BY a.registered_at DESC,a.user_id LIMIT 51 OFFSET ?").bind(pattern,pattern,pattern,offset).all();
         const adjustments=await env.DB.prepare("SELECT w.id,w.user_id,a.alias,a.name,w.delta_cent,w.reason,w.created,w.before_cent,w.admin_id FROM wallet_adjustments w LEFT JOIN customer_accounts a ON a.user_id=w.user_id ORDER BY w.created DESC,w.id DESC LIMIT 50").all();
         return json({customers:rows.results.slice(0,50),next:rows.results.length>50?offset+50:null,adjustments:adjustments.results});
+      }
+      if(query.get('view')==='track_player'){
+        const player=(query.get('playerId')||'').trim(),cursor=query.get('before'),cursorId=query.get('beforeId');
+        if(!/^\d{5,20}$/.test(player))return json({error:'ID de jugador inválido'},400);
+        const before=cursor===null?null:Number(cursor);
+        if((cursor===null)!==(cursorId===null)||before!==null&&(!Number.isSafeInteger(before)||before<0||!(/^[a-f0-9-]{36}$/i.test(cursorId))))return json({error:'Paginación inválida'},400);
+        const rows=await env.DB.prepare("SELECT o.id,o.product_name,o.player_id,o.nickname,o.cents,o.created,o.expires,CASE WHEN o.status='awaiting' AND o.expires<? THEN 'expired' ELSE o.status END AS status FROM yape_orders o WHERE o.user_id=? AND o.player_id=? AND o.product_id>0 AND (? IS NULL OR o.created<? OR (o.created=? AND o.id<?)) ORDER BY o.created DESC,o.id DESC LIMIT 31").bind(Date.now(),u.sub,player,before,before,before,cursorId).all();
+        const orders=rows.results.slice(0,30),last=orders[orders.length-1];
+        return json({orders,next:rows.results.length>30?{before:last.created,beforeId:last.id}:null});
       }
       if(query.get('view')==='track'){
         const id=(query.get('orderId')||'').trim().toLowerCase();
