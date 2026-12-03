@@ -1,0 +1,29 @@
+(()=>{'use strict';
+const root=document.getElementById('tn-vip');if(!root)return;
+const money=c=>'S/ '+(c/100).toLocaleString('es-PE',{minimumFractionDigits:2,maximumFractionDigits:2});
+const percent=b=>(b/100).toFixed(2).replace(/\.?0+$/,'')+'%';
+const colors=['#db9a68','#d3dbe9','#f5ca65','#5bdeff','#d0a4ff'];
+const icons=['♜','◆','♛','💎','🏆'];
+const perks=['Insignia de miembro','Marco plateado · promociones exclusivas','Marco dorado · atención prioritaria','Aura azul · cupones y acceso anticipado','Aura legendaria · atención VIP y promociones especiales'];
+function el(tag,txt,cls){const n=document.createElement(tag);if(txt!==undefined)n.textContent=txt;if(cls)n.className=cls;return n}
+async function request(body){const r=await fetch('/api/yape/orders?view=vip',body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),cache:'no-store'}:{cache:'no-store'});const j=await r.json();if(!r.ok)throw Error(j.error||'No se pudo cargar VIP');return j}
+function render(j){
+ const t=j.tiers[j.rank],next=j.tiers[j.rank+1],old=root.dataset.rank;root.dataset.rank=j.rank;root.style.setProperty('--vip-color',colors[j.rank]);
+ root.replaceChildren(el('small','THE NABIJO · VIP CLUB','vip-eyebrow'),el('h2',icons[j.rank]+' '+t.name,'vip-title'));
+ const avatar=document.querySelector('.avatar-wrap');if(avatar){avatar.style.setProperty('--vip-color',colors[j.rank]);avatar.classList.add('vip-avatar');avatar.dataset.vipRank=j.rank}
+ const stats=el('div',undefined,'vip-stats');for(const [k,v] of [['Compras entregadas',money(j.spentCent)],['Cashback acumulado',money(j.cashbackCent)],['Cashback por compra elegible',percent(t.bps)]]){const a=el('div');a.append(el('small',k),el('strong',v));stats.append(a)}root.append(stats);
+ const p=el('progress');p.max=next?next.minCent-t.minCent:1;p.value=next?Math.max(0,Math.min(p.max,j.spentCent-t.minCent)):1;p.setAttribute('aria-label','Progreso al siguiente rango');root.append(p,el('p',next?'Te faltan '+money(Math.max(0,next.minCent-j.spentCent))+' para '+next.name+'.':'¡Alcanzaste el rango máximo!'),el('p',perks[j.rank]));
+ if(old!==undefined&&Number(old)<j.rank)root.append(el('p','🎉 ¡Felicidades! Subiste de rango.','vip-celebrate'));
+ root.append(el('small',j.enabled?'Solo compras entregadas con costo confirmado y margen suficiente. Se aplica el rango previo al pedido, en céntimos enteros.':'Cashback aún no activo. Tu progreso sí se contabiliza.'));
+ const list=el('details');list.append(el('summary','Ver todos los rangos y beneficios'));for(const [i,r] of j.tiers.entries()){const a=el('p',icons[i]+' '+r.name+' · '+money(r.minCent)+' · '+percent(r.bps));a.style.color=colors[i];a.append(el('small',perks[i]));list.append(a)}root.append(list);
+ if(j.canManage){
+  const f=el('form'),title=el('h3','Administrar VIP'),check=document.createElement('input');check.type='checkbox';check.checked=j.enabled;const l=el('label','Activar cashback ');l.append(check);f.append(title,l);
+  const fields=j.tiers.slice(1).map(r=>{const row=el('div',undefined,'vip-admin-row'),a=el('input'),b=el('input');a.type=b.type='number';a.min='1';a.max='1000000';a.step='0.01';a.value=(r.minCent/100).toFixed(2);b.min='0';b.max='1';b.step='0.01';b.value=(r.bps/100).toFixed(2);a.required=b.required=true;a.setAttribute('aria-label',r.name+' gasto mínimo en soles');b.setAttribute('aria-label',r.name+' cashback en porcentaje');row.append(el('strong',r.name),a,b);f.append(row);return [a,b]});
+  const save=el('button','Guardar configuración VIP'),status=el('p','', 'vip-status');save.type='submit';status.setAttribute('role','status');f.append(el('small','Columnas: gasto mínimo (S/) y cashback (%). Máximo 1%. Cambiar requisitos puede cambiar el rango.'),save,status);root.append(f);
+  f.onsubmit=async e=>{e.preventDefault();if(save.disabled)return;save.disabled=true;try{const updated=await request({action:'vip_settings',enabled:check.checked,tiers:fields.map(([a,b])=>({minCent:Math.round(Number(a.value)*100),bps:Math.round(Number(b.value)*100)}))});render(updated);root.append(el('p','Configuración guardada.','vip-status'))}catch(e){status.textContent=e.message}finally{save.disabled=false}}
+ }
+}
+async function load(){try{render(await request());root.hidden=false}catch(e){if(!root.closest('[hidden]')){root.hidden=false;root.replaceChildren(el('p','VIP no disponible: '+e.message))}}}
+const profile=document.getElementById('profile');if(profile){if(!profile.hidden)load();else{const observer=new MutationObserver(()=>{if(!profile.hidden){observer.disconnect();load()}});observer.observe(profile,{attributes:true,attributeFilter:['hidden']})}}
+window.addEventListener('pageshow',e=>{if(e.persisted&&!profile?.hidden)load()});
+})();
