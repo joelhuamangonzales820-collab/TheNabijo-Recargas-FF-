@@ -1,0 +1,23 @@
+
+/* Shared premium identity for customer pages. */
+.tn-wordmark{display:inline-flex;align-items:baseline;gap:.24em;line-height:1.22;white-space:nowrap;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;font-weight:900;letter-spacing:-.045em;font-size:clamp(20px,4.8vw,29px);filter:drop-shadow(0 2px 1px #7a4b12) drop-shadow(0 0 6px #f6d88935)}
+.tn-wordmark .tn-name,.tn-wordmark .tn-store{font:inherit;letter-spacing:inherit;color:#eec15c;background:linear-gradient(180deg,#fff0ad 0%,#f9d77e 30%,#e6b349 53%,#c98c2b 78%,#f6d17b 100%);background-clip:text;-webkit-background-clip:text;-webkit-text-fill-color:transparent;-webkit-text-stroke:.85px #f6fbff;paint-order:stroke fill;background-image:linear-gradient(112deg,transparent 36%,#fff9d9cc 47%,#fff 50%,#fff9d9cc 53%,transparent 64%),linear-gradient(180deg,#fff0ad 0%,#f9d77e 30%,#e6b349 53%,#c98c2b 78%,#f6d17b 100%);background-size:300% 100%,100% 100%;background-position:110% 0,0 0;background-repeat:no-repeat;animation:tn-gold-shine 5.8s ease-in-out infinite}
+.tn-wordmark .tn-store{animation-delay:.18s}
+@keyframes tn-gold-shine{0%,18%{background-position:110% 0,0 0}42%,100%{background-position:-10% 0,0 0}}
+@media(prefers-reduced-motion:reduce){.tn-wordmark .tn-name,.tn-wordmark .tn-store{animation:none;background-position:110% 0,0 0}}
+.tn-wordmark .tn-store{font-size:1em;font-weight:inherit}
+.tn-customer-header{box-sizing:border-box;max-width:850px;margin:0 auto;padding:14px 16px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;background:linear-gradient(115deg,#0c1c33ed,#142d4be8 58%,#0b172bed);border:1px solid #b8a06155;border-top:0;border-radius:0 0 18px 18px;box-shadow:0 8px 26px #0003}
+.tn-customer-brand{display:inline-flex;align-items:center;gap:8px;text-decoration:none;min-width:0}
+.tn-customer-header .tn-customer-brand>img{box-sizing:border-box;width:38px;height:38px;margin:0;padding:0;border:1px solid #e8c56b66;border-radius:10px;background:transparent;object-fit:contain;flex:none;box-shadow:0 4px 12px #0005}
+.tn-customer-header .tn-wordmark{font-size:clamp(20px,5vw,27px)}
+.tn-customer-back,.tn-customer-link{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:42px;padding:9px 13px;border:1px solid #7899bd77;border-radius:13px;background:linear-gradient(145deg,#234365,#132840);color:#edf5ff;text-decoration:none;font:650 13px/1.3 system-ui;box-shadow:0 3px 10px #0003;transition:transform .18s,background .18s,border-color .18s}
+.tn-customer-back svg,.tn-customer-link svg,.tn-customer-main #refresh svg{width:18px;height:18px;flex:none;color:#a9d2ff}
+.tn-customer-main h1{font-weight:850;letter-spacing:-.035em;line-height:1.15;color:#fff1c5;text-shadow:0 1px 1px #71501f,0 0 12px #f8d16b30}
+.tn-customer-main #refresh,.tn-customer-main #more{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;background:linear-gradient(145deg,#244767,#132b47);border:1px solid #769bc280;color:#eff6ff;border-radius:13px;padding:11px 15px;box-shadow:0 3px 10px #0003;font:650 14px system-ui;transition:transform .18s,background .18s,border-color .18s}
+.tn-customer-main #login{background:#f4f8ff;color:#17263c;border-color:#cbdcf2}
+.tn-customer-nav{display:flex;flex-wrap:wrap;gap:9px}
+.tn-customer-back:hover,.tn-customer-link:hover,.tn-customer-main #refresh:not(:disabled):hover,.tn-customer-main #more:not(:disabled):hover{transform:translateY(-1px);border-color:#eacb83;background:#284b71}
+.tn-customer-back:focus-visible,.tn-customer-brand:focus-visible,.tn-customer-link:focus-visible,.tn-customer-main #refresh:focus-visible,.tn-customer-main #more:focus-visible{outline:2px solid #ffe5a0;outline-offset:3px}
+@media(max-width:480px){.tn-customer-header{padding:11px 13px;gap:8px}.tn-customer-header .tn-wordmark{font-size:clamp(18px,5vw,22px)}.tn-customer-header .tn-customer-brand>img{width:32px;height:32px}.tn-customer-back{font-size:12px;min-height:40px;padding:8px 10px}.tn-customer-back svg{width:16px;height:16px}}
+@media(max-width:370px){.tn-customer-back{margin-left:auto}.tn-customer-header .tn-wordmark{font-size:18px}}
+@media(prefers-reduced-motion:reduce){.tn-customer-back,.tn-customer-link,.tn-customer-main #refresh,.tn-customer-main #more{transition:none}}
