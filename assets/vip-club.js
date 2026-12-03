@@ -4,25 +4,7 @@ const money=c=>'S/ '+(c/100).toLocaleString('es-PE',{minimumFractionDigits:2,max
 const percent=b=>(b/100).toFixed(2).replace(/\.?0+$/,'')+'%';
 const colors=['#db9a68','#d3dbe9','#f5ca65','#5bdeff','#d0a4ff'];
 
-// Original vector insignias: faceted metallic relief, scalable at any size.
-const palettes=[['#ffe2bb','#d18a54','#74351c','#35170e'],['#ffffff','#bdcde1','#66768e','#283449'],['#fff5b5','#eebc48','#a9650b','#50300a'],['#e4fcff','#55d9ff','#176bba','#13295c'],['#f9e3ff','#b979f7','#6632a2','#2a154c'],['#fffbd5','#ffd35b','#b76e0d','#4d2806']];
-let badgeSerial=0;
-function insignia(rank,size='hero'){
- const i=rank==='admin'?5:Number(rank),[hi,mid,low,deep]=palettes[i]||palettes[0],id='tn-emblem-'+(++badgeSerial),g=id+'g',h=id+'h',d=id+'d';
- const wrap=el('span',undefined,'vip-insignia vip-insignia--'+size);
- wrap.dataset.emblem=String(rank);wrap.setAttribute('aria-hidden','true');wrap.style.setProperty('--emblem-light',mid);
- const shield='M80 20 132 43 126 110 80 145 34 110 28 43Z';
- const rim='M80 30 122 49 117 105 80 133 43 105 38 49Z';
- const wings=i>=2?'<g fill="url(#'+g+')" stroke="'+deep+'" stroke-width="2" stroke-linejoin="round"><path d="M39 58 5 36 17 71 5 64 23 91 11 89 41 115 54 93Z"/><path d="M121 58 155 36 143 71 155 64 137 91 149 89 119 115 106 93Z"/></g>':'';
- const rays=i>=4?'<g fill="url(#'+g+')" stroke="'+low+'" stroke-width="1.5"><path d="M80 1 87 15 80 25 73 15Z"/><path d="M18 15 31 20 33 33 20 29Z"/><path d="M142 15 127 20 127 33 140 29Z"/><path d="M80 137 87 150 80 159 73 150Z"/></g>':'';
- const gem='<g stroke="'+deep+'" stroke-width="1.5" stroke-linejoin="round"><path fill="url(#'+g+')" d="M80 47 109 66 105 91 80 119 55 91 51 66Z"/><path fill="'+hi+'" d="M80 47 65 69 51 66Z"/><path fill="'+mid+'" d="M80 47 95 69 109 66Z"/><path fill="'+hi+'" d="M65 69 95 69 80 119Z"/><path fill="'+low+'" d="M51 66 65 69 80 119 55 91Z"/><path fill="'+deep+'" d="M109 66 95 69 80 119 105 91Z"/><path fill="#ffffff" opacity=".55" d="M65 69 80 47 95 69Z"/></g>';
- const crown='<g stroke="'+deep+'" stroke-width="2" stroke-linejoin="round"><path fill="url(#'+g+')" d="M43 59 57 71 65 43 80 65 95 43 103 71 117 59 107 101 53 101Z"/><path fill="url(#'+h+')" d="M53 101 107 101 103 112 57 112Z"/><path fill="'+hi+'" opacity=".75" d="M43 59 57 71 65 43 69 74 80 65 91 74 95 43 103 71 117 59 107 82 53 82Z"/><path fill="'+deep+'" d="M80 77 89 89 80 100 71 89Z"/><path fill="'+hi+'" d="M80 80 86 89 80 95 74 89Z"/><g fill="'+hi+'"><circle cx="43" cy="57" r="4"/><circle cx="65" cy="41" r="4"/><circle cx="95" cy="41" r="4"/><circle cx="117" cy="57" r="4"/></g></g>';
- const swordStar='<g stroke="'+deep+'" stroke-width="2" stroke-linejoin="round"><path fill="url(#'+g+')" d="M80 45 89 68 114 70 95 87 100 111 80 98 60 111 65 87 46 70 71 68Z"/><path fill="'+hi+'" d="M80 45 80 83 71 68Z"/><path fill="'+low+'" d="M114 70 80 83 95 87Z"/><path fill="'+mid+'" d="M80 83 100 111 80 98Z"/><path fill="'+hi+'" opacity=".55" d="M46 70 80 83 65 87Z"/><path fill="'+deep+'" opacity=".6" d="M80 83 60 111 80 98Z"/></g>';
- const crest=i===3?gem:i>=4||i===2?crown:swordStar;
- const svg='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160" focusable="false" aria-hidden="true"><defs><linearGradient id="'+g+'" x1="0" y1="0" x2="1" y2="1"><stop stop-color="'+hi+'"/><stop offset=".28" stop-color="'+mid+'"/><stop offset=".52" stop-color="'+low+'"/><stop offset=".73" stop-color="'+hi+'"/><stop offset="1" stop-color="'+deep+'"/></linearGradient><linearGradient id="'+h+'" x1="0" y1="0" x2="0" y2="1"><stop stop-color="'+hi+'"/><stop offset=".46" stop-color="'+low+'"/><stop offset=".55" stop-color="'+mid+'"/><stop offset="1" stop-color="'+deep+'"/></linearGradient><radialGradient id="'+d+'" cx=".45" cy=".25" r=".85"><stop stop-color="'+low+'"/><stop offset="1" stop-color="'+deep+'"/></radialGradient></defs>'+rays+wings+'<path d="'+shield+'" transform="translate(0 5)" fill="'+deep+'" stroke="'+deep+'" stroke-width="5" stroke-linejoin="round"/><path d="'+shield+'" fill="url(#'+g+')" stroke="'+deep+'" stroke-width="2" stroke-linejoin="round"/><path d="'+rim+'" fill="url(#'+d+')" stroke="'+hi+'" stroke-opacity=".8" stroke-width="1.6" stroke-linejoin="round"/><path d="M80 24 31 45 36 83" fill="none" stroke="'+hi+'" stroke-width="2.5" stroke-linecap="round"/><path d="M126 79 123 109 80 140" fill="none" stroke="'+deep+'" stroke-width="3" stroke-linecap="round"/>'+crest+'<path d="M80 122 87 128 80 134 73 128Z" fill="'+hi+'" opacity=".85"/><g class="vip-emblem-spark" fill="#fff"><path d="M123 28 125 36 133 38 125 40 123 48 121 40 113 38 121 36Z"/><path d="M33 99 34 104 39 105 34 106 33 111 32 106 27 105 32 104Z" opacity=".7"/></g></svg>';
- wrap.append(document.importNode(new DOMParser().parseFromString(svg,'image/svg+xml').documentElement,true));
- return wrap;
-}
+function insignia(rank,size='hero'){return window.TNVipEmblem.create(rank,size)}
 
 const perks=['Insignia de miembro','Marco plateado · promociones exclusivas','Marco dorado · atención prioritaria','Aura azul · cupones y acceso anticipado','Aura legendaria · atención VIP y promociones especiales'];
 function el(tag,txt,cls){const n=document.createElement(tag);if(txt!==undefined)n.textContent=txt;if(cls)n.className=cls;return n}
