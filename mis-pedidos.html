@@ -52,4 +52,4 @@ async function pollDeliveries(){
  }catch{}}}finally{deliveryPolling=false}
 }
 refresh.onclick=async()=>{await load();await pollDeliveries()};more.onclick=async()=>{await load(true);await pollDeliveries()};load().then(pollDeliveries);setInterval(pollDeliveries,25000);
-</script><script src="/assets/order-tracking.js?v=3" defer></script></html>
+</script><script src="/assets/order-tracking.js?v=4" defer></script></html>
