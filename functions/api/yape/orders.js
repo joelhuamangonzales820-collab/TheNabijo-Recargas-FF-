@@ -591,14 +591,14 @@ export async function onRequest({request,env,waitUntil}){
       const base=p.cents*qty,productName=p.unit?p.name+' × '+qty:p.name;
  if(!Number.isSafeInteger(base)||base<=0)return json({error:'Importe inválido'},400);
  if(body.coupon!==undefined&&typeof body.coupon!=='string')return json({error:'Cupón inválido'},400);
- await campaignSchema(env.DB);
- const discount=(p.category==='diamonds'||evoSelection(p,qty))?await chooseCampaign(env.DB,p,base,body.coupon,u.sub,now):body.coupon?.trim()?{error:'Producto no elegible para cupones.'}:{total:base,discount:0,campaign:null};
+ const campaignReady=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='sale_campaigns'").first();
+ const discount=campaignReady&&(p.category==='diamonds'||evoSelection(p,qty))?await chooseCampaign(env.DB,p,base,body.coupon,u.sub,now):body.coupon?.trim()?{error:'Cupón no disponible para este producto.'}:{total:base,discount:0,campaign:null};
  if(discount.error)return json({error:discount.error},409);
- const total=discount.total,guard=discount.campaign?campaignGuard(discount.campaign,u.sub,now):{sql:'',args:[]};
+ const total=discount.total;
       const diamond=p.category==='diamonds'?await diamondCheckout(env,p,total):null;
       if(p.category==='diamonds'&&!diamond)return json({error:'Paquete temporalmente no disponible. No realices pagos todavía.'},409);
       const supplierError=await checkEvoCheckout(env,p,qty,total);if(supplierError)return json({error:supplierError},409);
-      const id=crypto.randomUUID(),expires=now+TTL;
+      const id=crypto.randomUUID(),expires=now+TTL,guard=discount.campaign?campaignGuard(discount.campaign,u.sub,Date.now()):{sql:'',args:[]};
       // One atomic statement bounds new orders even for simultaneous requests.
       const statements=[env.DB.prepare("INSERT INTO yape_orders(id,user_id,product_id,product_name,player_id,nickname,cents,created,expires) SELECT ?,?,?,?,?,?,?,?,? WHERE (SELECT COUNT(*) FROM yape_orders WHERE user_id=? AND created>?)<5 AND NOT EXISTS(SELECT 1 FROM store_stock WHERE stock_group=? AND paused=1) AND "+amountFree+" AND "+unlockedSQL+guard.sql).bind(id,u.sub,p.id,productName,body.playerId,String(player.nickname||'').slice(0,120),total,now,expires,u.sub,now-TTL,productGroup(p),total,now,now,u.sub,Date.now(),...guard.args)];
       if(p.unit)statements.push(env.DB.prepare("INSERT INTO yape_order_quantities(order_id,quantity) SELECT id,? FROM yape_orders WHERE id=? AND changes()=1").bind(qty,id));
