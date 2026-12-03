@@ -36,10 +36,12 @@ export async function adminNotifications(r,db,u){
  try{const raw=await r.text();if(raw.length>20000)throw Error();request=JSON.parse(raw)}catch{return json({error:'Solicitud inválida'},400)}
  if(request?.dismiss!==undefined){
  if(typeof request.dismiss!=='string'||request.dismiss.length>300||! /^(customer|birthday|claim|review|purchase|fraud):.+$/.test(request.dismiss)||request.all!==undefined||request.category!==undefined)return json({error:'Aviso inválido'},400);
- // Only dismiss a matching event for the authenticated administrator, never its source record.
+ // A dismissal is scoped to the signed-in administrator. Persist even if the
+ // underlying event just changed status; never touch the actual source record.
  try{
- const writes=Object.values(groups).flat().map(q=>db.prepare("INSERT OR IGNORE INTO admin_notification_dismissals(admin_id,event_id,dismissed_at) SELECT ?,e.id,? FROM ("+q.sql+") e WHERE e.id=?").bind(u.sub,now,...q.args,request.dismiss));
- if(writes.length)await db.batch(writes);
+ await db.prepare("INSERT OR IGNORE INTO admin_notification_dismissals(admin_id,event_id,dismissed_at) VALUES(?,?,?)").bind(u.sub,request.dismiss,now).run();
+ const saved=await db.prepare("SELECT 1 AS saved FROM admin_notification_dismissals WHERE admin_id=? AND event_id=?").bind(u.sub,request.dismiss).first();
+ if(!saved)throw Error('Dismissal not saved');
  }catch(e){console.error('Notification dismissal failed',String(e?.message||e));return json({error:'No se pudo eliminar el aviso'},503)}
  }else if(request?.all!==true||request.category!==undefined&&!categories.includes(request.category))return json({error:'Categoría inválida'},400);
  }
@@ -61,5 +63,5 @@ export async function adminNotifications(r,db,u){
  local.sort((a,b)=>b.unread-a.unread||b.occurred-a.occurred||a.id.localeCompare(b.id));events.push(...local.slice(0,50));counts[key]={total,unread:unseen};unread+=unseen;
  }catch(e){console.error('Notification category failed',key,String(e?.message||e));errors[key]='No se pudo cargar esta categoría. Reintenta.'}
  }
- return json({unread,counts,events,errors});
+ return json({unread,counts,events,errors,...(request?.dismiss?{dismissed:request.dismiss}:{})});
 }

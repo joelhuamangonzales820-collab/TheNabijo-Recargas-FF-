@@ -10,7 +10,9 @@ const allowedEndpoint=value=>{try{if(typeof value!=='string'||value.length>2048)
 async function schema(db){await db.batch([
  db.prepare("CREATE TABLE IF NOT EXISTS admin_push_key (id INTEGER PRIMARY KEY CHECK(id=1),public_key TEXT NOT NULL,iv TEXT NOT NULL,encrypted_key TEXT NOT NULL)"),
  db.prepare("CREATE TABLE IF NOT EXISTS admin_push_devices (id TEXT PRIMARY KEY,owner_id TEXT NOT NULL,owner_email TEXT NOT NULL,endpoint TEXT NOT NULL UNIQUE,p256dh TEXT NOT NULL,auth TEXT NOT NULL,created INTEGER NOT NULL,last_test INTEGER NOT NULL DEFAULT 0)"),
- db.prepare("CREATE TABLE IF NOT EXISTS admin_push_events (device_id TEXT NOT NULL,event_id TEXT NOT NULL,attempted INTEGER NOT NULL,attempts INTEGER NOT NULL DEFAULT 1,sent INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(device_id,event_id))")
+ db.prepare("CREATE TABLE IF NOT EXISTS admin_push_events (device_id TEXT NOT NULL,event_id TEXT NOT NULL,attempted INTEGER NOT NULL,attempts INTEGER NOT NULL DEFAULT 1,sent INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(device_id,event_id))"),
+ db.prepare("CREATE TABLE IF NOT EXISTS admin_push_tests (id TEXT PRIMARY KEY,device_id TEXT NOT NULL,created INTEGER NOT NULL,received INTEGER NOT NULL DEFAULT 0)"),
+ db.prepare("CREATE TABLE IF NOT EXISTS admin_notification_dismissals (admin_id TEXT NOT NULL,event_id TEXT NOT NULL,dismissed_at INTEGER NOT NULL,PRIMARY KEY(admin_id,event_id))")
 ])}
 async function wrappingKey(env){return crypto.subtle.importKey('raw',await crypto.subtle.digest('SHA-256',enc.encode('tn-push-v1:'+env.SESSION_SECRET)),'AES-GCM',false,['encrypt','decrypt'])}
 async function keys(env,create=false){const db=env.DB;let row=await db.prepare('SELECT * FROM admin_push_key WHERE id=1').first();if(!row&&create){
@@ -42,16 +44,22 @@ export async function pushRoute(r,env,u,token){
  if(!isOwner(env,u))return json({error:'Solo el propietario puede activar avisos push'},403);
  if(!env.DB||!token||!env.SESSION_SECRET)return json({error:'Servicio no disponible'},503);
  await schema(env.DB);const db=env.DB,id=await digest(token);
- if(r.method==='GET'){const key=await keys(env,true);const row=await db.prepare('SELECT 1 FROM admin_push_devices WHERE id=? AND owner_id=?').bind(id,u.sub).first();return json({publicKey:key.public_key,enabled:!!row})}
+ if(r.method==='GET'){const testId=new URL(r.url).searchParams.get('test');if(testId){if(!/^[a-f0-9-]{36}$/.test(testId))return json({error:'Prueba inválida'},400);const t=await db.prepare('SELECT received FROM admin_push_tests WHERE id=? AND device_id=? AND created>=?').bind(testId,id,Date.now()-600000).first();return t?json({received:!!t.received}):json({error:'Prueba no encontrada'},404)}const key=await keys(env,true);const row=await db.prepare('SELECT 1 FROM admin_push_devices WHERE id=? AND owner_id=?').bind(id,u.sub).first();return json({publicKey:key.public_key,enabled:!!row})}
  if(r.method!=='POST'||r.headers.get('Origin')!=='https://thenabijo.pages.dev')return json({error:'Solicitud no autorizada'},403);
  const raw=await r.text();if(raw.length>4096)return json({error:'Solicitud demasiado grande'},400);let x;try{x=JSON.parse(raw)}catch{return json({error:'Solicitud inválida'},400)}
  if(x?.action==='disable'){await revokePushDevice(env,token);return json({ok:true})}
+ if(x?.action==='receipt'){
+  if(typeof x.testId!=='string'||! /^[a-f0-9-]{36}$/.test(x.testId))return json({error:'Prueba inválida'},400);
+  const saved=await db.prepare('UPDATE admin_push_tests SET received=? WHERE id=? AND device_id=? AND created>=?').bind(Date.now(),x.testId,id,Date.now()-600000).run();
+  return saved.meta.changes===1?json({ok:true}):json({error:'Prueba no encontrada'},404);
+ }
  if(x?.action==='test'){
   const row=await db.prepare('SELECT * FROM admin_push_devices WHERE id=? AND owner_id=?').bind(id,u.sub).first();if(!row)return json({error:'Activa las notificaciones primero'},409);
   const claim=await db.prepare('UPDATE admin_push_devices SET last_test=? WHERE id=? AND last_test<=?').bind(Date.now(),id,Date.now()-30000).run();if(claim.meta.changes!==1)return json({error:'La prueba está limitada a una cada 30 segundos'},429);
-  const status=await send(env,row,{title:'TheNabijo Store',body:'¡Notificaciones activadas! Esta es una prueba.',kind:'test',tag:'tn-test'},'tn-test');
+  const testId=crypto.randomUUID();await db.batch([db.prepare('INSERT INTO admin_push_tests(id,device_id,created) VALUES(?,?,?)').bind(testId,id,Date.now()),db.prepare('DELETE FROM admin_push_tests WHERE created<?').bind(Date.now()-86400000)]);
+  let status;try{status=await send(env,row,{title:'TheNabijo Store',body:'¡Notificaciones activadas! Esta es una prueba.',kind:'test',tag:'tn-test',testId},'tn-test')}catch(e){console.error('Push test error',e?.name);return json({error:'No se pudo conectar con el servicio push. Prueba nuevamente.'},502)}
   if(status===404||status===410)await revokePushDevice(env,token);
-  return status>=200&&status<300?json({ok:true}):json({error:'El servicio de notificaciones rechazó la prueba. Reactiva los avisos.'},502);
+  return status>=200&&status<300?json({ok:true,testId}):json({error:'El servicio push rechazó la prueba (HTTP '+status+'). Desactiva y vuelve a activar los avisos.'},502);
  }
  if(x?.action!=='enable'||!allowedEndpoint(x.endpoint)||typeof x.p256dh!=='string'||typeof x.auth!=='string'||! /^[A-Za-z0-9_-]{87}$/.test(x.p256dh)||! /^[A-Za-z0-9_-]{22}$/.test(x.auth))return json({error:'Suscripción inválida o navegador no compatible'},400);
  try{await crypto.subtle.importKey('raw',un64(x.p256dh),{name:'ECDH',namedCurve:'P-256'},false,[])}catch{return json({error:'Clave de suscripción inválida'},400)}
@@ -65,12 +73,13 @@ const labels={customer:'Nuevo cliente registrado',purchase:'Nueva compra confirm
 export async function processAdminPush(env){
  const db=env.DB;if(!db)return 0;
  const exists=await db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='admin_push_devices'").first();if(!exists)return 0;
+ await schema(db);
  const devices=(await db.prepare('SELECT * FROM admin_push_devices WHERE owner_email=? LIMIT 5').bind(normalizeAdminEmail(env.ADMIN_EMAIL)).all()).results;if(!devices.length)return 0;
  const now=Date.now(),names=new Set((await db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all()).results.map(x=>x.name));if(!names.has('customer_accounts'))return 0;
  let sent=0;
  for(const sub of devices){
   const groups=notificationQueries(names,sub.owner_id,now),queries=[groups.accounts[0],...groups.purchases.filter(q=>q.sql.includes("'purchase:'")),...groups.fraud].filter(Boolean),events=[];
-  for(const q of queries){const rows=await db.prepare("SELECT e.id,e.kind,e.occurred FROM ("+q.sql+") e WHERE e.occurred>=? AND NOT EXISTS(SELECT 1 FROM admin_push_events p WHERE p.device_id=? AND p.event_id=e.id AND (p.sent=1 OR p.attempts>=3 OR p.attempted>?)) ORDER BY e.occurred,e.id LIMIT 4").bind(...q.args,Math.max(sub.created,now-86400000),sub.id,now-60000).all();events.push(...rows.results)}
+  for(const q of queries){const rows=await db.prepare("SELECT e.id,e.kind,e.occurred FROM ("+q.sql+") e WHERE e.occurred>=? AND NOT EXISTS(SELECT 1 FROM admin_notification_dismissals d WHERE d.admin_id=? AND d.event_id=e.id) AND NOT EXISTS(SELECT 1 FROM admin_push_events p WHERE p.device_id=? AND p.event_id=e.id AND (p.sent=1 OR p.attempts>=3 OR p.attempted>?)) ORDER BY e.occurred,e.id LIMIT 4").bind(...q.args,Math.max(sub.created,now-86400000),sub.owner_id,sub.id,now-60000).all();events.push(...rows.results)}
   // One push per device per heartbeat; deterministic tags collapse an uncertain retry.
   events.sort((a,b)=>a.occurred-b.occurred||a.id.localeCompare(b.id));const e=events[0];if(!e)continue;
   const claim=await db.prepare("INSERT INTO admin_push_events(device_id,event_id,attempted) VALUES(?,?,?) ON CONFLICT(device_id,event_id) DO UPDATE SET attempted=excluded.attempted,attempts=attempts+1 WHERE sent=0 AND attempts<3 AND attempted<=?").bind(sub.id,e.id,now,now-60000).run();if(claim.meta.changes!==1)continue;
