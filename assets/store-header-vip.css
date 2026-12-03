@@ -48,3 +48,27 @@ header[data-owner-theme="gold"] .tn-head-actions>a{background:linear-gradient(14
 header[data-owner-theme="gold"] .tn-head-actions .tn-head-admin{background:linear-gradient(125deg,#634315,#2c2315 48%,#18140e);border-color:#e6bf66;color:#ffebaa;box-shadow:inset 0 1px 0 #ffe6a077,0 3px 12px #0006,0 0 12px #dca84525}
 header[data-owner-theme="gold"] .tn-head-admin-copy small{color:#f0cb81}
 header[data-owner-theme="gold"] .tn-head-arrow{color:#ffe08a}
+
+/* Each signed-in customer sees the same rank palette as their personal profile. */
+header[data-profile-rank="0"]{--head-dark:#211611;--head-panel:#36251e;--head-edge:#a97049;--head-light:#ffe0be;--head-mid:#b8774b;--head-deep:#4b2414}
+header[data-profile-rank="1"]{--head-dark:#172330;--head-panel:#26384b;--head-edge:#859bb3;--head-light:#f1f8ff;--head-mid:#a8bdd5;--head-deep:#34475e}
+header[data-profile-rank="2"]{--head-dark:#21190b;--head-panel:#392d16;--head-edge:#a98237;--head-light:#fff1bb;--head-mid:#e6b84f;--head-deep:#72501a}
+header[data-profile-rank="3"]{--head-dark:#0a203b;--head-panel:#123553;--head-edge:#3189bf;--head-light:#dcfaff;--head-mid:#62dfff;--head-deep:#15527c}
+header[data-profile-rank="4"]{--head-dark:#211033;--head-panel:#37214d;--head-edge:#9259bf;--head-light:#f7e3ff;--head-mid:#ca8df9;--head-deep:#52257b}
+header[data-profile-rank="admin"]{--head-dark:#100e09;--head-panel:#2a2114;--head-edge:#bd9748;--head-light:#fff4cf;--head-mid:#ffd775;--head-deep:#78501b}
+header[data-profile-rank]:not([data-profile-rank="admin"]){background:repeating-linear-gradient(135deg,transparent 0 25px,#ffffff06 26px 27px),radial-gradient(ellipse at top right,color-mix(in srgb,var(--head-mid),transparent 83%),transparent 60%),linear-gradient(145deg,var(--head-panel),var(--head-dark))!important;border-color:var(--head-edge)!important;box-shadow:0 8px 24px #0005,0 0 15px color-mix(in srgb,var(--head-mid),transparent 89%)}
+header[data-profile-rank]:not([data-profile-rank="admin"]) :is(#menu-open,.tn-head-identity,.tn-head-actions>a){background:linear-gradient(145deg,var(--head-panel),var(--head-dark));border-color:var(--head-edge);color:var(--head-light)}
+header[data-profile-rank]:not([data-profile-rank="admin"]) #cuentaGoogle .tn-head-logout button{background:linear-gradient(145deg,var(--head-panel),var(--head-dark));border-color:var(--head-edge);color:var(--head-light)}
+header[data-profile-rank]:not([data-profile-rank="admin"]) .tn-head-tools .tn-bell{background:linear-gradient(145deg,var(--head-panel),var(--head-dark))!important;border-color:var(--head-edge)!important;color:var(--head-light)!important}
+header[data-profile-rank] .tn-head-alias{color:var(--head-light)}
+header[data-profile-rank] .tn-head-subtitle{color:var(--head-light);opacity:.85}
+header[data-profile-rank] .tn-head-avatar{position:relative;border:1px solid var(--head-light);border-radius:50%;width:48px;height:48px;padding:4px;background:conic-gradient(from 25deg,var(--head-deep),var(--head-light),var(--head-mid),var(--head-deep),var(--head-light),var(--head-deep));box-shadow:0 0 10px color-mix(in srgb,var(--head-mid),transparent 50%);color:var(--head-light)}
+header[data-profile-rank] .tn-head-avatar img{width:38px!important;height:38px!important;border:2px solid var(--head-dark)!important}
+header[data-profile-rank="3"] .tn-head-avatar{border-radius:13px}
+header[data-profile-rank="4"] .tn-head-avatar,header[data-profile-rank="admin"] .tn-head-avatar{border-radius:14px;box-shadow:0 0 13px color-mix(in srgb,var(--head-mid),transparent 30%)}
+header .tn-head-rank::before,header .tn-head-rank[data-rank="admin"]::before{display:none;content:none}
+header .tn-head-rank{padding:2px 7px 2px 3px;gap:4px;font-size:11px}
+header .tn-head-rank .vip-insignia--header{display:inline-flex;align-items:center;justify-content:center;flex:none;width:29px;height:29px;line-height:0}
+header .tn-head-rank[data-rank="admin"] .vip-insignia--header{width:35px;height:35px}
+header .tn-head-rank .vip-insignia svg{display:block;width:100%;height:100%;overflow:visible;filter:drop-shadow(0 2px 1px #0009) drop-shadow(0 0 4px var(--emblem-light))}
+@media(max-width:350px){header[data-profile-rank] .tn-head-avatar{width:40px;height:40px;padding:3px}header[data-profile-rank] .tn-head-avatar img{width:32px!important;height:32px!important}}
