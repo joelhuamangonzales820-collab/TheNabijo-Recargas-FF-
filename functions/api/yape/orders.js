@@ -618,6 +618,8 @@ export async function onRequest({request,env,waitUntil}){
       if(!Number.isSafeInteger(qty)||(p.unit?qty<1:qty!==1))return json({error:'Cantidad inválida'},400);
       const base=p.cents*qty,productName=p.unit?p.name+' × '+qty:p.name;
  if(!Number.isSafeInteger(base)||base<=0)return json({error:'Importe inválido'},400);
+ // Reject stale checkout clients or changed catalogue prices before creating any order.
+ if(!Number.isSafeInteger(body.expectedBaseCents)||body.expectedBaseCents!==base)return json({error:'El precio cambió o tu tienda está desactualizada. Actualiza la página antes de pagar.',code:'PRICE_CHANGED'},409);
  if(body.coupon!==undefined&&typeof body.coupon!=='string')return json({error:'Cupón inválido'},400);
  const campaignReady=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='sale_campaigns'").first();
  const discount=campaignReady&&(p.category==='diamonds'||evoSelection(p,qty))?await chooseCampaign(env.DB,p,base,body.coupon,u.sub,now):body.coupon?.trim()?{error:'Cupón no disponible para este producto.'}:{total:base,discount:0,campaign:null};

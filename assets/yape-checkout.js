@@ -7,6 +7,9 @@ let epoch=0,busy=false,complete=false,countdown=null;
 function stored(){try{return JSON.parse(sessionStorage.getItem(storage)||'null')}catch{return null}}
 function remember(o){try{sessionStorage.setItem(storage,JSON.stringify(o))}catch{}}
 function forget(){try{sessionStorage.removeItem(storage)}catch{}}
+// The catalogue, order and payment all use integer cents. Never round soles.
+function matchesBase(o,expected){const base=o.baseCent??o.cents,discount=o.discountCent??0;return Number.isSafeInteger(expected)&&expected>0&&base===expected&&Number.isSafeInteger(o.cents)&&o.cents>0&&Number.isSafeInteger(discount)&&discount>=0&&o.cents===base-discount&&(discount===0||!!o.campaign)}
+function priceConflict(o,expected){show('El precio del pedido no coincide con el catálogo. No realices la transferencia. Si todavía no pagaste, cancela el pedido y vuelve a comprar. Si ya pagaste, contacta con soporte.');const summary=node('div',undefined,'yp-summary');summary.append(node('p','Precio seleccionado'),node('strong','S/ '+(expected/100).toFixed(2)),node('p','Importe del pedido anterior: S/ '+(o.cents/100).toFixed(2)));section.append(summary);if(o.paidDeclared!==true)cancelOrderOption(o);}
 function node(tag,text,cls){const el=document.createElement(tag);if(text!==undefined)el.textContent=text;if(cls)el.className=cls;return el}
 const style=node('style');
 style.textContent=`
@@ -192,7 +195,7 @@ function renderYape(o){
   if(o.paidDeclared===true){renderYapeCode(o);return;}
   show('Escanea el QR o copia el número. Transfiere únicamente el importe exacto.');
   const summary=node('div',undefined,'yp-summary');
-  summary.append(node('p',o.product||document.querySelector('#producto')?.textContent||'Tu pedido'),node('p','Total a pagar'),node('strong','S/ '+(o.cents/100).toFixed(2)));
+  summary.append(node('p',o.product||document.querySelector('#producto')?.textContent||'Tu pedido'),node('p','Total exacto a pagar por Yape'),node('strong','S/ '+(o.cents/100).toFixed(2)));if(o.discountCent>0)summary.append(node('p',(o.campaign||'Descuento')+' · Ahorro S/ '+(o.discountCent/100).toFixed(2)));
   section.append(summary);
   const timer=node('div',undefined,'yp-countdown'),clock=node('strong','15:00');timer.append(node('span','Tiempo para pagar'),clock);section.append(timer);
   const card=node('div',undefined,'yp-card'),qr=node('img',undefined,'yp-qr');
@@ -233,18 +236,22 @@ function renderYapeCode(o){
 pay.onclick=async()=>{
   if(busy||pay.disabled)return;
   const productId=Number(dialog.dataset.productId),quantity=Number(dialog.dataset.quantity||1),playerId=player.value.trim(),my=epoch;
+  const expectedBaseCents=Number(dialog.dataset.unitCents)*quantity;
   if(!Number.isSafeInteger(productId)||!productId)return;
+  if(!Number.isSafeInteger(expectedBaseCents)||expectedBaseCents<=0){show('No se pudo comprobar el precio exacto. Actualiza la tienda antes de pagar.');return;}
   complete=false;pay.disabled=true;
   const prior=stored();
   if(prior&&prior.expires>Date.now()){
     if(prior.productId!==productId||prior.playerId!==playerId||(prior.quantity||1)!==quantity){show('Tienes un pedido reciente. Si lo abriste por error y todavía no pagaste, puedes cancelarlo aquí. Si ya pagaste, contacta a soporte.');const summary=node('div',undefined,'yp-summary');summary.append(node('p',prior.product||'Pedido anterior'),node('strong','S/ '+(prior.cents/100).toFixed(2)));section.append(summary);if(prior.paidDeclared!==true)cancelOrderOption(prior);return}
+    if(prior.paidDeclared!==true&&!matchesBase(prior,expectedBaseCents)){priceConflict(prior,expectedBaseCents);return;}
     price.textContent='S/ '+(prior.cents/100).toFixed(2);if(prior.paidDeclared===true)renderYapeCode(prior);else render(prior);return;
   }
   setBusy(true);show('Preparando pedido…');
   try{
-    const o=await call({action:'start',productId,quantity,playerId,coupon:document.querySelector('#tn-coupon-code')?.value.trim()||'',mailboxEmpty:document.querySelector('#mailbox-empty')?.checked===true});
+    const o=await call({action:'start',productId,quantity,playerId,expectedBaseCents,coupon:document.querySelector('#tn-coupon-code')?.value.trim()||'',mailboxEmpty:document.querySelector('#mailbox-empty')?.checked===true});
     o.productId=productId;o.playerId=playerId;o.quantity=quantity;remember(o);
     if(my!==epoch||!dialog.open)return;
+    if(!matchesBase(o,expectedBaseCents)){priceConflict(o,expectedBaseCents);return;}
     price.textContent='S/ '+(o.cents/100).toFixed(2);render(o);
   }catch(e){if(my===epoch){show(e.message);if(e.code==='SECURITY_LOCK'){const help=node('div');window.showSecuritySupport(help,e);section.replaceChildren(help)}pay.disabled=false}}
   finally{if(my===epoch)setBusy(false)}
