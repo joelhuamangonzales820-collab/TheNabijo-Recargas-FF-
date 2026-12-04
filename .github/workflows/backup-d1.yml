@@ -13,6 +13,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -46,4 +49,11 @@ jobs:
           npx --yes wrangler@4 r2 object put "$object" --remote --file="$work/backup.sql.gpg" >"$work/upload.log" 2>&1 || { echo 'Falló la carga privada R2.'; exit 1; }
           npx --yes wrangler@4 r2 object get "$object" --remote --file="$work/remote.gpg" >"$work/download.log" 2>&1 || { echo 'No se pudo verificar la copia remota.'; exit 1; }
           cmp -s "$work/backup.sql.gpg" "$work/remote.gpg"
-          echo 'Respaldo cifrado guardado y verificado byte por byte. Restauración de prueba aún requerida.'
+          # Restore the exact copy retrieved from R2, not the original export.
+          printf '%s\n' "$BACKUP_PASSPHRASE" | gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 --decrypt --output "$work/restored.sql" "$work/remote.gpg" 2>/dev/null
+          python3 scripts/verify-d1-backup.py "$work/restored.sql"
+          rm -f "$work/restored.sql"
+          # Publish only a non-personal verification marker inside the private bucket.
+          python3 -c 'import json,time,sys; print(json.dumps({"version":1,"verifiedAt":int(time.time()*1000),"key":sys.argv[1],"run":sys.argv[2],"localRestore":True}))' "${object#*/}" "$GITHUB_RUN_ID" >"$work/status.json"
+          npx --yes wrangler@4 r2 object put "$BACKUP_R2_BUCKET/status/latest.json" --remote --file="$work/status.json" --content-type=application/json >"$work/status.log" 2>&1 || { echo 'Copia verificada, pero no se pudo registrar su estado.'; exit 1; }
+          echo 'Copia cifrada y restauración local verificadas. Falta ensayo D1 y conciliación antes de una recuperación real.'

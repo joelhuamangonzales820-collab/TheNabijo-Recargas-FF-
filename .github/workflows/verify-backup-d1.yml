@@ -1,0 +1,42 @@
+name: Ensayo privado de recuperación D1
+on:
+  workflow_dispatch:
+    inputs:
+      object_key:
+        description: 'Ruta del objeto cifrado (d1/...sql.gpg)'
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: private-d1-backup
+  cancel-in-progress: false
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Descargar y restaurar únicamente en SQLite local temporal
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.BACKUP_CF_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          BACKUP_R2_BUCKET: ${{ secrets.BACKUP_R2_BUCKET }}
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+          OBJECT_KEY: ${{ inputs.object_key }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          [[ "$OBJECT_KEY" =~ ^d1/[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{6}Z-[0-9]+\.sql\.gpg$ ]] || { echo 'Ruta de copia inválida.'; exit 1; }
+          [[ -n "$CLOUDFLARE_API_TOKEN" && -n "$CLOUDFLARE_ACCOUNT_ID" && -n "$BACKUP_R2_BUCKET" && ${#BACKUP_PASSPHRASE} -ge 32 ]] || { echo 'Faltan secretos de respaldo.'; exit 1; }
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          npx --yes wrangler@4 r2 object get "$BACKUP_R2_BUCKET/$OBJECT_KEY" --remote --file="$work/backup.gpg" >"$work/download.log" 2>&1 || { echo 'No se pudo descargar la copia.'; exit 1; }
+          printf '%s\n' "$BACKUP_PASSPHRASE" | gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 --decrypt --output "$work/restored.sql" "$work/backup.gpg" 2>/dev/null
+          python3 scripts/verify-d1-backup.py "$work/restored.sql"
