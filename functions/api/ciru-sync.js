@@ -1,3 +1,4 @@
+import {collectCriticalAlerts} from '../_lib/operations-alerts.js';
 import {processAdminPush} from '../_lib/admin-push.js';
 import {processSupplierQueue} from './ciru.js';
 // Separate credential: permits read-only delivery reconciliation, not payment registration or new dispatches.
@@ -12,6 +13,7 @@ export async function onRequestPost({request,env}){
   const claim=await env.DB.prepare("INSERT INTO ciru_sync_health(id,started) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET started=excluded.started WHERE ciru_sync_health.started<=?").bind(started,started-45000).run();
   if(claim.meta.changes!==1)return reply({ok:true,skipped:true});
   let result;try{result=await processSupplierQueue(env,{reconcileOnly:true})}catch(e){console.error('Ciru scheduled reconciliation failed',e?.name);result={queued:0,checked:0,delivered:0,errors:1}}
+  try{await collectCriticalAlerts(env,result)}catch(e){console.error('Scheduled critical checks failed',e?.name)}
   let pushSent=0;try{pushSent=await processAdminPush(env)}catch(e){console.error('Scheduled push failed',e?.name)}
   await env.DB.prepare("UPDATE ciru_sync_health SET finished=?,checked=?,delivered=?,errors=? WHERE id=1 AND started=?").bind(Date.now(),result.checked,result.delivered,result.errors,started).run();
   return reply({ok:result.errors===0,...result,pushSent},result.errors?503:200);

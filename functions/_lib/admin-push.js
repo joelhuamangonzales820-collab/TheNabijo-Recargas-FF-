@@ -72,19 +72,21 @@ export async function pushRoute(r,env,u,token){
  const result=await db.prepare("INSERT INTO admin_push_devices(id,owner_id,owner_email,endpoint,p256dh,auth,created) SELECT ?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM admin_push_devices WHERE id=?) OR (SELECT COUNT(*) FROM admin_push_devices)<5 ON CONFLICT(id) DO UPDATE SET owner_id=excluded.owner_id,owner_email=excluded.owner_email,endpoint=excluded.endpoint,p256dh=excluded.p256dh,auth=excluded.auth,created=CASE WHEN endpoint=excluded.endpoint THEN created ELSE excluded.created END").bind(id,u.sub,normalizeAdminEmail(u.email),x.endpoint,x.p256dh,x.auth,Date.now(),id).run();
  return result.meta.changes?json({ok:true}):json({error:'Límite de cinco dispositivos. Desactiva uno antes de añadir otro.'},409)
 }
-const labels={customer:'Nuevo cliente registrado',purchase:'Nueva compra confirmada',fraud:'Alerta de posible fraude'};
+import {criticalLabels} from './operations-alerts.js';
+const labels={...criticalLabels,customer:'Nuevo cliente registrado',purchase:'Nueva compra confirmada',fraud:'Alerta de posible fraude'};
 export async function processAdminPush(env){
  const db=env.DB;if(!db)return 0;
  const exists=await db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='admin_push_devices'").first();if(!exists)return 0;
  await schema(db);
  const devices=(await db.prepare('SELECT * FROM admin_push_devices WHERE owner_email=? LIMIT 5').bind(normalizeAdminEmail(env.ADMIN_EMAIL)).all()).results;if(!devices.length)return 0;
- const now=Date.now(),names=new Set((await db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all()).results.map(x=>x.name));if(!names.has('customer_accounts'))return 0;
+ const now=Date.now(),names=new Set((await db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all()).results.map(x=>x.name));if(!names.has('customer_accounts')&&!names.has('operations_alert_events'))return 0;
  let sent=0;
  for(const sub of devices){
-  const groups=notificationQueries(names,sub.owner_id,now),queries=[groups.accounts[0],...groups.purchases.filter(q=>q.sql.includes("'purchase:'")),...groups.fraud].filter(Boolean),events=[];
+  const groups=names.has('customer_accounts')?notificationQueries(names,sub.owner_id,now):{accounts:[],purchases:[],fraud:[]},queries=[groups.accounts[0],...groups.purchases.filter(q=>q.sql.includes("'purchase:'")),...groups.fraud].filter(Boolean),events=[];
+  if(names.has('operations_alert_events'))queries.unshift({sql:"SELECT id,kind,occurred FROM operations_alert_events",args:[]});
   for(const q of queries){const rows=await db.prepare("SELECT e.id,e.kind,e.occurred FROM ("+q.sql+") e WHERE e.occurred>=? AND NOT EXISTS(SELECT 1 FROM admin_notification_dismissals d WHERE d.admin_id=? AND d.event_id=e.id) AND NOT EXISTS(SELECT 1 FROM admin_push_events p WHERE p.device_id=? AND p.event_id=e.id AND (p.sent=1 OR p.attempts>=3 OR p.attempted>?)) ORDER BY e.occurred,e.id LIMIT 4").bind(...q.args,Math.max(sub.created,now-86400000),sub.owner_id,sub.id,now-60000).all();events.push(...rows.results)}
   // One push per device per heartbeat; deterministic tags collapse an uncertain retry.
-  events.sort((a,b)=>a.occurred-b.occurred||a.id.localeCompare(b.id));const e=events[0];if(!e)continue;
+  events.sort((a,b)=>Number(b.id.startsWith('critical:'))-Number(a.id.startsWith('critical:'))||a.occurred-b.occurred||a.id.localeCompare(b.id));const e=events[0];if(!e)continue;
   const claim=await db.prepare("INSERT INTO admin_push_events(device_id,event_id,attempted) VALUES(?,?,?) ON CONFLICT(device_id,event_id) DO UPDATE SET attempted=excluded.attempted,attempts=attempts+1 WHERE sent=0 AND attempts<3 AND attempted<=?").bind(sub.id,e.id,now,now-60000).run();if(claim.meta.changes!==1)continue;
   try{const topic=(await digest(e.id)).slice(0,32);const status=await send(env,sub,{title:'TheNabijo Store',body:labels[e.kind]||'Nuevo aviso administrativo',kind:e.kind,tag:topic},topic);
    if(status===404||status===410)await db.prepare('DELETE FROM admin_push_devices WHERE id=? AND endpoint=?').bind(sub.id,sub.endpoint).run();
