@@ -76,6 +76,22 @@ export function diamondProduct(local,products){
  const matches=[...products.values()].filter(p=>!GIFT_PRODUCTS.has(p.id)&&p.porUnidad===false&&p.min<=1&&p.max>=1&&diamondAmount(p.nombre)===amount);
  return matches.length===1?matches[0]:null;
 }
+export async function publicCatalogAvailability(env,items){
+ const empty={salesOpen:false,limits:null,diamondReady:new Map()};
+ try{
+  if(!env.CIRU_API_KEY)return empty;
+  const [manual,emergency,account]=await Promise.all([manualSalesPaused(env.DB),emergencyPaused(env.DB),ciru(env,'/saldo',undefined,5000)]);
+  const reserve=env.CIRU_MIN_BALANCE_CENT===undefined?0:Number(env.CIRU_MIN_BALANCE_CENT);
+  if(manual||emergency||!Number.isSafeInteger(reserve)||reserve<0||!Number.isSafeInteger(account.saldoCent)||account.saldoCent<=reserve||account.plan?.activo!==true)return empty;
+  const result={salesOpen:true,limits:null,diamondReady:new Map()};
+  try{
+   const [products,margins]=await Promise.all([evoProviderLimits(env,true),priceSettings(env.DB)]);
+   result.limits=products;
+   if(enabled(env)&&env.YAPE_CHECKOUT_ENABLED==='true')for(const local of items){const p=diamondProduct(local,products);if(p&&profitable(p.precioCent,local.cents,margins.diamonds)&&account.saldoCent>=p.precioCent)result.diamondReady.set(local.id,p);}
+  }catch{}
+  return result;
+ }catch{return empty}
+}
 export async function diamondAvailability(env,items){
  const result=new Map();
  if(!enabled(env)||env.YAPE_CHECKOUT_ENABLED!=='true')return result;

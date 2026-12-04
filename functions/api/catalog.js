@@ -96,8 +96,8 @@ await db.batch([
 ]);return (await db.prepare('SELECT c.*,g.category AS saved_category,u.sku,u.min_qty,u.max_qty FROM catalog c LEFT JOIN catalog_categories g ON g.product_id=c.id LEFT JOIN catalog_units u ON u.product_id=c.id ORDER BY c.id').all()).results.map(p=>({...p,category:effectiveCategory(p),unit:['evo-token','evo-crate'].includes(p.sku)}))}
 export async function onRequestGet({env}){
  try{
-  const items=(await catalog(env.DB)).filter(p=>p.active===1),paused=await stockState(env.DB);
-  let limits,diamondReady=new Map(),salesOpen=false;try{const {evoProviderLimits,diamondAvailability,supplierSalesOpen}=await import('./ciru.js');salesOpen=await supplierSalesOpen(env);if(salesOpen){limits=await evoProviderLimits(env);diamondReady=await diamondAvailability(env,items.filter(p=>p.category==='diamonds'))}}catch{}
+  const [all,paused]=await Promise.all([catalog(env.DB),stockState(env.DB)]),items=all.filter(p=>p.active===1);
+  let limits,diamondReady=new Map(),salesOpen=false;try{const {publicCatalogAvailability}=await import('./ciru.js');({limits,diamondReady,salesOpen}=await publicCatalogAvailability(env,items.filter(p=>p.category==='diamonds')))}catch{}
   const products=items.map(({id,name,cents,old,image,category,unit,min_qty,max_qty,sku})=>{
    const remote=unit?limits?.get(sku==='evo-crate'?'crate':'token'):null;
    if(remote?.porUnidad===true){min_qty=remote.min;max_qty=remote.max;}
