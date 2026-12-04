@@ -41,6 +41,25 @@ export async function dismissAdminNotification(r,db,u){
 export async function adminNotifications(r,db,u){
  if(!db)return json({error:'Base de datos no disponible'},503);
  if(!['GET','POST'].includes(r.method))return json({error:'Método no permitido'},405);
+ // Acknowledging displayed events must not depend on expensive feed queries.
+ if(r.method==='POST'){
+  let payload;try{const raw=await r.clone().text();if(raw.length>65536)throw Error();payload=JSON.parse(raw)}catch{return json({error:'Solicitud inválida'},400)}
+  if(payload?.ids!==undefined){
+   const ids=payload.ids;
+   if(!Array.isArray(ids)||!ids.length||ids.length>150||ids.some(id=>typeof id!=='string'||id.length>300||! /^(customer|birthday|claim|review|purchase|fraud):.+$/.test(id))||Object.keys(payload).length!==1)return json({error:'Avisos inválidos'},400);
+   const unique=[...new Set(ids)],now=Date.now();
+   try{
+    await db.prepare('CREATE TABLE IF NOT EXISTS admin_notification_reads (admin_id TEXT NOT NULL,event_id TEXT NOT NULL,read_at INTEGER NOT NULL,PRIMARY KEY(admin_id,event_id))').run();
+    const writes=[];
+    for(let i=0;i<unique.length;i+=25){
+     const chunk=unique.slice(i,i+25);
+     writes.push(db.prepare('INSERT OR IGNORE INTO admin_notification_reads(admin_id,event_id,read_at) VALUES '+chunk.map(()=>'(?,?,?)').join(',')).bind(...chunk.flatMap(id=>[u.sub,id,now])));
+    }
+    await db.batch(writes);
+    return json({ok:true,readIds:unique});
+   }catch(e){console.error('Notification read failed',e?.name);return json({error:'No se pudo guardar la lectura de los avisos. Reintenta.'},503)}
+  }
+ }
  await ensureProfiles(db);await ensureBirthdays(db);
  await db.prepare('CREATE TABLE IF NOT EXISTS admin_notification_reads (admin_id TEXT NOT NULL,event_id TEXT NOT NULL,read_at INTEGER NOT NULL,PRIMARY KEY(admin_id,event_id))').run();
  await db.prepare('CREATE TABLE IF NOT EXISTS admin_notification_dismissals (admin_id TEXT NOT NULL,event_id TEXT NOT NULL,dismissed_at INTEGER NOT NULL,PRIMARY KEY(admin_id,event_id))').run();
