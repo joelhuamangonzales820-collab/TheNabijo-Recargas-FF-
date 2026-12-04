@@ -23,6 +23,13 @@ async function ciru(env,path,body,timeout=25000){
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeout);
  try{const r=await fetch(BASE+path,{method:body?'POST':'GET',headers:{'X-API-Key':env.CIRU_API_KEY,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined,redirect:'manual',signal:controller.signal});let data;try{data=await r.json()}catch{throw Error('Respuesta no JSON de CiruStore')};if(!r.ok||data?.ok!==true)throw Error('CiruStore rechazó la solicitud (HTTP '+r.status+')');return data}finally{clearTimeout(timer)}
 }
+// Owner operations monitor: read-only authenticated balance request, no dispatch.
+export async function operationsSupplierStatus(env){
+ const dispatchConfigured=enabled(env)&&!!env.CIRU_API_KEY;
+ const reserveCent=env.CIRU_MIN_BALANCE_CENT===undefined?0:Number(env.CIRU_MIN_BALANCE_CENT);
+ if(!env.CIRU_API_KEY)return {ok:false,configured:false,dispatchConfigured,reserveCent};
+ try{const a=await ciru(env,'/saldo',undefined,5000);return {ok:true,configured:true,dispatchConfigured,reserveCent,saldoCent:a.saldoCent,planActive:a.plan?.activo===true}}catch{return {ok:false,configured:true,dispatchConfigured,reserveCent}}
+}
 // Global fail-closed gate for new purchases; no browser or administrator session needed.
 export async function manualSalesPaused(db){
  await db.prepare("CREATE TABLE IF NOT EXISTS store_sales_pause (id INTEGER PRIMARY KEY CHECK(id=1), paused INTEGER NOT NULL CHECK(paused IN (0,1)))").run();
