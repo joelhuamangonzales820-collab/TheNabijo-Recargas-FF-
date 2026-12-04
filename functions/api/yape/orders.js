@@ -1,3 +1,4 @@
+import {purchaseReceipt} from '../../_lib/purchase-receipt.js';
 import {settleReferralRewards} from '../../_lib/referrals.js';
 import {hasAdminAccess,isOwner} from '../../_lib/admin-access.js';
 import {getProfile,ensureProfiles} from '../../_lib/customer-profile.js';
@@ -149,6 +150,7 @@ export async function onRequest({request,env,waitUntil}){
     await securitySchema(env.DB);
     if(request.method==='GET'){
       const query=new URL(request.url).searchParams;
+      if(query.get('view')==='purchase_receipt')return await purchaseReceipt(env.DB,u.sub,query.get('orderId'),owner);
       if(query.get('view')==='campaign_admin'||query.get('view')==='campaign_winners'){
  if(!owner)return json({error:'Solo el propietario puede gestionar campañas.'},403);
  await campaignSchema(env.DB);await ensureProfiles(env.DB);
