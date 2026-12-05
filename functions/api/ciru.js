@@ -53,7 +53,7 @@ export async function supplierSalesOpen(env){
   const account=results[0].status==='fulfilled'?results[0].value:null;
   const reserve=env.CIRU_MIN_BALANCE_CENT===undefined?0:Number(env.CIRU_MIN_BALANCE_CENT);
   const me=results[1].status==='fulfilled'?results[1].value:null;
-  return (Number.isSafeInteger(reserve)&&reserve>=0&&Number.isSafeInteger(account?.saldoCent)&&account.saldoCent>reserve&&account.plan?.activo===true)||(Number.isFinite(me?.customer?.balance)&&me.customer.balance>0&&me.license?.permissions?.includes('orders:create'));
+  return (Number.isSafeInteger(reserve)&&reserve>=0&&Number.isSafeInteger(account?.saldoCent)&&account.saldoCent>reserve&&account.plan?.activo===true)||(Number.isFinite(sixoNumber(me?.customer?.balance))&&sixoNumber(me.customer.balance)>0&&me.license?.permissions?.includes('orders:create'));
  }catch{return false}
 }
 // Read-only provider limits; never expose supplier prices or credentials in the public catalog.
@@ -85,7 +85,7 @@ export async function publicCatalogAvailability(env,items){
  if(diamonds.status==='fulfilled')result.diamondReady=diamonds.value;
  if(products.status==='fulfilled'&&account.status==='fulfilled'&&Array.isArray(products.value)&&account.value?.license?.permissions?.includes('orders:create')){
  for(const local of items){const m=sixoSelection(local,local.unit?local.min_qty:1);if(!m)continue;const p=products.value.find(x=>x.id===m.id);
- if(p?.available===true&&p.delivery==='AUTOMATIC'&&p.reservation?.only!==true&&Array.isArray(p.fields)&&!p.fields.some(x=>x.required&&x.type!=='GAME_ACCOUNT')&&m.quantity>=(p.purchase?.min??1)&&(p.purchase?.max==null||m.quantity<=p.purchase.max)&&Number.isFinite(p.price)&&p.price>0&&account.value.customer?.balance>=p.price*m.quantity)result.sixoReady.add(local.id);}
+ if(sixoProductReady(p,account.value,m))result.sixoReady.add(local.id);}
  }
  if(await sixoBackupEnabled(env.DB)&&env.CIRU_API_KEY&&enabled(env)){
  try{const [p,a]=await Promise.all([evoProviderLimits(env),ciru(env,'/saldo',undefined,5000)]);
@@ -321,13 +321,17 @@ async function sixo(env,path,body){
  const c=new AbortController(),timer=setTimeout(()=>c.abort(),body?25000:8000);
  try{const r=await fetch(SIXO_BASE+path,{method:body?'POST':'GET',headers:{Authorization:'Bearer '+env.SIXOLABS_API_KEY,'Content-Type':'application/json',Accept:'application/json'},body:body?JSON.stringify(body):undefined,redirect:'error',signal:c.signal});const j=await r.json();if(!r.ok||j.status!==true){const err=Error(typeof j?.error==='string'&&/^[A-Z_]+$/.test(j.error)?j.error:'SIXO_PROVIDER_ERROR');err.safeReject=body&&j?.status===false&&((r.status===402&&err.message==='INSUFFICIENT_BALANCE')||(r.status===409&&['OUT_OF_STOCK','PRODUCT_UNAVAILABLE'].includes(err.message)));throw err}return j.data;}finally{clearTimeout(timer)}
 }
+function sixoNumber(v){return typeof v==='number'||(typeof v==='string'&&v.trim()!==''&&/^\d+(\.\d+)?$/.test(v.trim()))?Number(v):NaN}
+function sixoProductReady(p,me,m){
+ return !!p&&p.available===true&&p.reservation?.only!==true&&Array.isArray(p.fields)&&!p.fields.some(x=>x.required&&x.type!=='GAME_ACCOUNT')&&m.quantity>=sixoNumber(p.purchase?.min??1)&&(p.purchase?.max==null||m.quantity<=sixoNumber(p.purchase.max))&&Number.isFinite(sixoNumber(p.price))&&sixoNumber(p.price)>0&&Number.isFinite(sixoNumber(me?.customer?.balance))&&sixoNumber(me.customer.balance)+1e-8>=sixoNumber(p.price)*m.quantity&&me.license?.permissions?.includes('orders:create');
+}
 async function sixoCheck(env,local,qty){
  const m=sixoSelection(local,qty);if(!m||!Number.isSafeInteger(m.quantity)||m.quantity<1||m.quantity>1450)throw Error('Cantidad inválida');
  if(local.unit&&(qty<local.min_qty||qty>local.max_qty))throw Error('Cantidad fuera del rango');
  const [products,me]=await Promise.all([sixo(env,'/products'),sixo(env,'/me')]);
  const p=Array.isArray(products)?products.find(x=>x.id===m.id):null;
- if(!p||p.available!==true||p.delivery!=='AUTOMATIC'||p.reservation?.only===true||!Array.isArray(p.fields)||p.fields.some(x=>x.required&&x.type!=='GAME_ACCOUNT')||m.quantity<(p.purchase?.min??1)||(p.purchase?.max!=null&&m.quantity>p.purchase.max)||!Number.isFinite(p.price)||p.price<=0||!Number.isFinite(me?.customer?.balance)||me.customer.balance+1e-8<p.price*m.quantity||!me.license?.permissions?.includes('orders:create'))throw Error('Producto o saldo Sixolabs no disponible');
- return {...m,creditTotal:p.price*m.quantity};
+ if(!sixoProductReady(p,me,m))throw Error('Producto o saldo Sixolabs no disponible');
+ return {...m,creditTotal:sixoNumber(p.price)*m.quantity};
 }
 function sixoState(status){return status==='COMPLETED'?'delivered':status==='PAID'||status==='PROCESSING'?'submitted':status==='FAILED'?'failed':status==='CANCELLED'||status==='REFUNDED'?'cancelled':'needs_review'}
 async function sixoSave(env,row,p){
