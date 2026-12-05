@@ -87,6 +87,11 @@ export async function publicCatalogAvailability(env,items){
  for(const local of items){const m=sixoSelection(local,local.unit?local.min_qty:1);if(!m)continue;const p=products.value.find(x=>x.id===m.id);
  if(p?.available===true&&p.delivery==='AUTOMATIC'&&p.reservation?.only!==true&&Array.isArray(p.fields)&&!p.fields.some(x=>x.required&&x.type!=='GAME_ACCOUNT')&&m.quantity>=(p.purchase?.min??1)&&(p.purchase?.max==null||m.quantity<=p.purchase.max)&&Number.isFinite(p.price)&&p.price>0&&account.value.customer?.balance>=p.price*m.quantity)result.sixoReady.add(local.id);}
  }
+ if(await sixoBackupEnabled(env.DB)&&env.CIRU_API_KEY&&enabled(env)){
+ try{const [p,a]=await Promise.all([evoProviderLimits(env),ciru(env,'/saldo',undefined,5000)]);
+ for(const local of items){if(result.sixoReady.has(local.id)||!sixoSelection(local,1))continue;const qty=local.unit?local.min_qty:1;if(await backupQuote(env,local,qty,local.cents*qty,p,a))result.sixoReady.add(local.id);}
+ }catch{}
+ }
  result.salesOpen=result.diamondReady.size>0||result.sixoReady.size>0;
  }catch{}return result;
 }
@@ -123,6 +128,7 @@ export function evoSelection(local,quantity){
 }
 export async function checkEvoCheckout(env,local,quantity,total){
  const selection=evoSelection(local,quantity);if(!selection)return null;
+ if(sixoSelection(local,quantity)){try{await sixoCheck(env,local,quantity);return null}catch{if(await backupAvailable(env,local,quantity,total))return null;return 'Producto temporalmente no disponible en Sixolabs ni en su respaldo.';}}
  try{
   if(!enabled(env))return 'Envíos temporalmente no disponibles.';
   const p=(await evoProviderLimits(env,true)).get(selection.id);
@@ -279,6 +285,29 @@ export async function processSupplierQueue(env,{reconcileOnly=false}={}){
  return summary;
 }
 
+export async function sixoBackupEnabled(db){
+ await db.prepare("CREATE TABLE IF NOT EXISTS sixo_backup_settings (id INTEGER PRIMARY KEY CHECK(id=1), enabled INTEGER NOT NULL CHECK(enabled IN (0,1)))").run();
+ const row=await db.prepare("SELECT enabled FROM sixo_backup_settings WHERE id=1").first();
+ return row?.enabled!==0;
+}
+export async function setSixoBackup(db,enabled){
+ await sixoBackupEnabled(db);
+ await db.prepare("INSERT INTO sixo_backup_settings(id,enabled) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET enabled=excluded.enabled").bind(enabled?1:0).run();
+}
+async function backupQuote(env,local,qty,total,products,account){
+ if(!env.CIRU_API_KEY||!enabled(env)||!await sixoBackupEnabled(env.DB))return null;
+ const m=evoSelection(local,qty);if(!m)return null;
+ const p=products?.get(m.id);if(!p||p.porUnidad!==m.unit||m.quantity<p.min||m.quantity>p.max)return null;
+ if(local.unit&&(qty<local.min_qty||qty>local.max_qty))return null;
+ if(/^evo-max-/.test(local.sku||'')&&(!Number.isSafeInteger(local.min_qty)||local.min_qty!==local.max_qty))return null;
+ const cost=p.porUnidad?p.precioCent*m.quantity:p.precioCent;
+ if(!Number.isSafeInteger(cost)||cost<=0||cost>=total||(Object.hasOwn(MAXEO_COST,m.id)&&cost>MAXEO_COST[m.id]))return null;
+ if(!Number.isSafeInteger(account?.saldoCent)||account.saldoCent<cost||account.plan?.activo!==true)return null;
+ return {cost};
+}
+async function backupAvailable(env,local,qty,total){
+ try{const [products,account]=await Promise.all([evoProviderLimits(env,true),ciru(env,'/saldo',undefined,5000)]);return !!await backupQuote(env,local,qty,total,products,account)}catch{return false}
+}
 const SIXO_BASE='https://api.sixolabs.com/v1';
 const SIXO_IDS={pass:'cmxall00j3gf42enxdqit3lcz',token:'cmxaln91r3ggs2enxnk22tjgw',crate:'cmxaloajp3gi42enx063izhw0'};
 function sixoSelection(local,qty){
@@ -290,7 +319,7 @@ function sixoSelection(local,qty){
 async function sixo(env,path,body){
  if(!env.SIXOLABS_API_KEY||String(env.SIXOLABS_API_URL||'').replace(/\/$/,'')!==SIXO_BASE)throw Error('Sixolabs no configurado');
  const c=new AbortController(),timer=setTimeout(()=>c.abort(),body?25000:8000);
- try{const r=await fetch(SIXO_BASE+path,{method:body?'POST':'GET',headers:{Authorization:'Bearer '+env.SIXOLABS_API_KEY,'Content-Type':'application/json',Accept:'application/json'},body:body?JSON.stringify(body):undefined,redirect:'error',signal:c.signal});const j=await r.json();if(!r.ok||j.status!==true)throw Error(typeof j.error==='string'&&/^[A-Z_]+$/.test(j.error)?j.error:'SIXO_PROVIDER_ERROR');return j.data;}finally{clearTimeout(timer)}
+ try{const r=await fetch(SIXO_BASE+path,{method:body?'POST':'GET',headers:{Authorization:'Bearer '+env.SIXOLABS_API_KEY,'Content-Type':'application/json',Accept:'application/json'},body:body?JSON.stringify(body):undefined,redirect:'error',signal:c.signal});const j=await r.json();if(!r.ok||j.status!==true){const err=Error(typeof j?.error==='string'&&/^[A-Z_]+$/.test(j.error)?j.error:'SIXO_PROVIDER_ERROR');err.safeReject=body&&j?.status===false&&((r.status===402&&err.message==='INSUFFICIENT_BALANCE')||(r.status===409&&['OUT_OF_STOCK','PRODUCT_UNAVAILABLE'].includes(err.message)));throw err}return j.data;}finally{clearTimeout(timer)}
 }
 async function sixoCheck(env,local,qty){
  const m=sixoSelection(local,qty);if(!m||!Number.isSafeInteger(m.quantity)||m.quantity<1||m.quantity>1450)throw Error('Cantidad inválida');
@@ -314,17 +343,29 @@ async function dispatchSixo(env,o,local){
  if(!/^\d{8,12}$/.test(o.player_id))return json({error:'UID Sixolabs inválido'},409);
  const units=local.unit?await env.DB.prepare('SELECT quantity FROM yape_order_quantities WHERE order_id=?').bind(o.id).first():null;
  if(local.unit&&!units)return json({error:'Cantidad no confirmada'},409);
- let m;try{m=await sixoCheck(env,local,units?.quantity??1)}catch(e){return json({error:'Sixolabs no disponible: '+e.message},409)}
+ const qty=units?.quantity??1;
+ let m;try{m=await sixoCheck(env,local,qty)}catch(e){
+  // No POST was attempted. A fresh, profitable backup may be used.
+  if(await backupAvailable(env,local,qty,o.cents))return await dispatchPaidOrderCore(env,o.id,true);
+  return json({error:'Sixolabs no disponible y respaldo no autorizado o sin margen.'},409)
+ }
  const reference='sixo-'+o.id;
  const claim=await env.DB.prepare("INSERT OR IGNORE INTO ciru_dispatch(order_id,reference,provider_id,quantity,state,updated) SELECT id,?,?,?,'sending',? FROM yape_orders WHERE id=? AND status='paid' AND payment_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM ciru_emergency_pause WHERE id=1 AND paused=1)").bind(reference,m.id,m.quantity,Date.now(),o.id).run();
  if(claim.meta.changes!==1)return json({error:'Pedido ya reclamado o suspendido'},409);
  try{const p=await sixo(env,'/orders',{productId:m.id,quantity:m.quantity,playerId:o.player_id,requestId:reference,giftMessage:'Gracias por comprar en TheNabijo Store'});
  const result=await sixoSave(env,{order_id:o.id,reference},p);
  return json({ok:true,...result,id:String(p.code),reference});
- }catch(e){await env.DB.prepare("UPDATE ciru_dispatch SET state='needs_review',updated=? WHERE order_id=? AND state='sending'").bind(Date.now(),o.id).run();return json({error:'Resultado Sixolabs incierto o rechazado. Revisar referencia antes de repetir.',reference},502)}
+ }catch(e){
+ if(e.safeReject===true){
+  const rejected=await env.DB.prepare("UPDATE ciru_dispatch SET state='sixo_rejected',remote_state=?,updated=? WHERE order_id=? AND reference=? AND state='sending' AND remote_id IS NULL").bind(e.message,Date.now(),o.id,reference).run();
+  if(rejected.meta.changes===1&&await backupAvailable(env,local,qty,o.cents))return await dispatchPaidOrderCore(env,o.id,true);
+  return json({error:'Sixolabs rechazó el pedido; respaldo no disponible.',reference},409);
+ }
+ await env.DB.prepare("UPDATE ciru_dispatch SET state='needs_review',updated=? WHERE order_id=? AND state='sending'").bind(Date.now(),o.id).run();return json({error:'Resultado Sixolabs incierto. No se enviará por CiruStore.',reference},502)
+ }
 }
 
-async function dispatchPaidOrderCore(env,orderId){
+async function dispatchPaidOrderCore(env,orderId,backup=false){
  if(!env.DB)return json({error:'Base de datos no disponible.'},409);
  if(typeof orderId!=='string'||!/^[a-f0-9-]{36}$/i.test(orderId))return json({error:'Pedido inválido'},400);
  try{
@@ -337,7 +378,13 @@ async function dispatchPaidOrderCore(env,orderId){
    const o=await env.DB.prepare("SELECT id,product_id,player_id,cents FROM yape_orders WHERE id=? AND status='paid' AND product_id>0 AND payment_id IS NOT NULL").bind(orderId).first();
    if(!o||!/^\d{5,20}$/.test(o.player_id)||!eligible.some(x=>x.id===o.product_id))return json({error:'Pedido pagado no disponible para CiruStore.'},409);
    const local=eligible.find(x=>x.id===o.product_id);
-   if(sixoSelection(local,1))return await dispatchSixo(env,o,local);
+   if(sixoSelection(local,1)&&!backup){
+    const prior=await env.DB.prepare('SELECT state,reference FROM ciru_dispatch WHERE order_id=?').bind(o.id).first();
+    if(prior?.state==='sixo_rejected'&&prior.reference==='sixo-'+o.id)return await dispatchPaidOrderCore(env,o.id,true);
+    if(prior)return json({error:'Pedido ya reclamado; consulta su estado.'},409);
+    return await dispatchSixo(env,o,local);
+   }
+   if(backup&&(!sixoSelection(local,1)||!await sixoBackupEnabled(env.DB)))return json({error:'Respaldo desactivado'},409);
    if(!env.CIRU_API_KEY||!enabled(env))return json({error:'Envíos CiruStore deshabilitados.'},409);
    let m;const direct=local.category==='diamonds';
    if(direct){
@@ -354,7 +401,7 @@ async function dispatchPaidOrderCore(env,orderId){
    else m=await env.DB.prepare('SELECT * FROM ciru_mapping WHERE product_id=?').bind(o.product_id).first();
    if(!m||(!direct&&!GIFT_PRODUCTS.has(m.provider_id))||(direct&&GIFT_PRODUCTS.has(m.provider_id)))return json({error:'Vincula primero un producto de regalo compatible de CiruStore.'},409);
    const previous=await env.DB.prepare('SELECT state,reference,remote_id FROM ciru_dispatch WHERE order_id=?').bind(o.id).first();
-   if(previous)return json({error:'Este pedido ya tiene un intento de envío. Consulta su estado; no lo repitas.',dispatch:previous},409);
+   if(previous&&!(backup&&previous.state==='sixo_rejected'&&previous.reference==='sixo-'+o.id&&!previous.remote_id))return json({error:'Este pedido ya tiene un intento de envío. Consulta su estado; no lo repitas.',dispatch:previous},409);
    // Fetch both read-only checks concurrently; never dispatch until both are validated.
    const [products,account]=await Promise.all([ciru(env,'/productos',undefined,5000),ciru(env,'/saldo',undefined,5000)]);
    const p=products.productos?.find(x=>x.id===m.provider_id);
@@ -369,7 +416,7 @@ async function dispatchPaidOrderCore(env,orderId){
    await env.DB.prepare("CREATE TABLE IF NOT EXISTS order_supplier_costs (order_id TEXT PRIMARY KEY, cost_cent INTEGER NOT NULL CHECK(cost_cent>0), recorded_at INTEGER NOT NULL)").run();
    const reference='thenabijo-'+o.id;
    // Persist a unique claim before contacting the provider. Never auto-retry an ambiguous request.
-   const claim=await env.DB.prepare("INSERT OR IGNORE INTO ciru_dispatch(order_id,reference,provider_id,quantity,state,updated) SELECT id,?,?,?,'sending',? FROM yape_orders WHERE id=? AND status='paid' AND NOT EXISTS(SELECT 1 FROM ciru_emergency_pause WHERE id=1 AND paused=1)").bind(reference,m.provider_id,m.quantity,Date.now(),o.id).run();
+   const claim=backup&&previous?await env.DB.prepare("UPDATE ciru_dispatch SET reference=?,provider_id=?,quantity=?,state='sending',remote_state='BACKUP_AFTER_SIXO_REJECTION',updated=? WHERE order_id=? AND reference=? AND state='sixo_rejected' AND remote_id IS NULL AND EXISTS(SELECT 1 FROM yape_orders WHERE id=? AND status='paid' AND payment_id IS NOT NULL) AND NOT EXISTS(SELECT 1 FROM ciru_emergency_pause WHERE id=1 AND paused=1) AND NOT EXISTS(SELECT 1 FROM sixo_backup_settings WHERE id=1 AND enabled=0)").bind(reference,m.provider_id,m.quantity,Date.now(),o.id,'sixo-'+o.id,o.id).run():await env.DB.prepare("INSERT OR IGNORE INTO ciru_dispatch(order_id,reference,provider_id,quantity,state,updated) SELECT id,?,?,?,'sending',? FROM yape_orders WHERE id=? AND status='paid' AND payment_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM ciru_emergency_pause WHERE id=1 AND paused=1)"+(backup?" AND NOT EXISTS(SELECT 1 FROM sixo_backup_settings WHERE id=1 AND enabled=0)":"")).bind(reference,m.provider_id,m.quantity,Date.now(),o.id).run();
    if(claim.meta.changes!==1)return json({error:'El pedido cambió o ya fue reclamado para envío.'},409);
    try{
     const payload=direct?directDiamondPayload(m.provider_id,o.player_id,reference):giftPayload(m.provider_id,m.quantity,o.player_id,reference);
