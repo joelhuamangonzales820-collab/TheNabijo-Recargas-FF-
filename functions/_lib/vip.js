@@ -1,6 +1,11 @@
 // VIP: amounts in cents, rates in basis points (100 bp = 1%).
 const defaults=[{name:'Bronce',minCent:0,bps:0},{name:'Plata',minCent:25000,bps:10},{name:'Oro',minCent:100000,bps:50},{name:'Diamante',minCent:500000,bps:80},{name:'Leyenda',minCent:1000000,bps:100}];
+export async function ensureVipAdjustments(db){
+ await db.prepare('CREATE TABLE IF NOT EXISTS vip_rank_adjustments (id TEXT PRIMARY KEY,user_id TEXT NOT NULL,admin_id TEXT NOT NULL,delta_cent INTEGER NOT NULL,reason TEXT NOT NULL,created INTEGER NOT NULL)').run();
+ await db.prepare('CREATE INDEX IF NOT EXISTS vip_rank_adjustments_user ON vip_rank_adjustments(user_id)').run();
+}
 export async function vipSchema(db){
+ await ensureVipAdjustments(db);
  await db.batch([
   db.prepare("CREATE TABLE IF NOT EXISTS vip_settings (id INTEGER PRIMARY KEY CHECK(id=1), enabled INTEGER NOT NULL CHECK(enabled IN (0,1)), silver_min INTEGER NOT NULL, gold_min INTEGER NOT NULL, diamond_min INTEGER NOT NULL, legend_min INTEGER NOT NULL, silver_bps INTEGER NOT NULL, gold_bps INTEGER NOT NULL, diamond_bps INTEGER NOT NULL, legend_bps INTEGER NOT NULL)"),
   db.prepare("INSERT OR IGNORE INTO vip_settings VALUES(1,0,25000,100000,500000,1000000,10,50,80,100)"),
@@ -23,10 +28,13 @@ export async function vipSchema(db){
 }
 export async function vipProfile(db,uid,owner=false){
  const {enabled,tiers}=await readVipSettings(db);
- const spentCent=(await db.prepare("SELECT COALESCE(SUM(cents),0) AS total FROM yape_orders WHERE user_id=? AND product_id>0 AND status='delivered' AND payment_id IS NOT NULL").bind(uid).first()).total;
+ await ensureVipAdjustments(db);
+ const purchasesCent=(await db.prepare("SELECT COALESCE(SUM(cents),0) AS total FROM yape_orders WHERE user_id=? AND product_id>0 AND status='delivered' AND payment_id IS NOT NULL").bind(uid).first()).total;
+ const adjustmentCent=(await db.prepare('SELECT COALESCE(SUM(delta_cent),0) AS total FROM vip_rank_adjustments WHERE user_id=?').bind(uid).first()).total;
+ const spentCent=Math.max(0,purchasesCent+adjustmentCent);
  const cashbackCent=(await db.prepare("SELECT COALESCE(SUM(delta_cent),0) AS total FROM wallet_adjustments WHERE user_id=? AND admin_id='system:vip'").bind(uid).first()).total;
  const rank=tiers.reduce((n,t,i)=>spentCent>=t.minCent?i:n,0);
- return {enabled,tiers,spentCent,cashbackCent,rank,canManage:owner};
+ return {enabled,tiers,spentCent,purchasesCent,adjustmentCent,cashbackCent,rank,canManage:owner};
 }
 export async function saveVip(db,body){
  const t=body.tiers;
