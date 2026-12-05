@@ -4,11 +4,13 @@ const BASE='https://api.sixolabs.com/v1';
 async function query(env,path){
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),10000);
  try{
- const r=await fetch(BASE+path,{headers:{Authorization:'Bearer '+env.SIXOLABS_API_KEY,Accept:'application/json'},redirect:'error',signal:controller.signal});
- const j=await r.json();
+ const r=await fetch(BASE+path,{headers:{Authorization:'Bearer '+env.SIXOLABS_API_KEY,Accept:'application/json'},redirect:'manual',signal:controller.signal});
+ if(r.status>=300&&r.status<400)return {ok:false,http:r.status,error:'PROVIDER_REDIRECT'};
+ let j;try{j=await r.json()}catch{return {ok:false,http:r.status,error:'NON_JSON_RESPONSE'}};
+ if(!j||typeof j!=='object')return {ok:false,http:r.status,error:'INVALID_RESPONSE'};
  if(!r.ok||j.status!==true)return {ok:false,http:r.status,error:typeof j.error==='string'&&/^[A-Z_]{1,80}$/.test(j.error)?j.error:'PROVIDER_ERROR'};
  return {ok:true,data:j.data,currency:j.currency};
- }catch{return {ok:false,error:'CONNECTION_ERROR'}}finally{clearTimeout(timer)}
+ }catch(e){return {ok:false,error:controller.signal.aborted?'PROVIDER_TIMEOUT':e?.name==='TypeError'?'NETWORK_FETCH_FAILED':'CONNECTION_ERROR'}}finally{clearTimeout(timer)}
 }
 export async function onRequest({request,env}){
  if(new URL(request.url).origin!=='https://thenabijo.pages.dev'||!await ownerSession(request,env))return json({error:'Acceso restringido al propietario'},403);
