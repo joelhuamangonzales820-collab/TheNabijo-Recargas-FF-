@@ -49,10 +49,11 @@ async function emergencyPaused(db){
 export async function supplierSalesOpen(env){
  try{
   if(await manualSalesPaused(env.DB)||await emergencyPaused(env.DB))return false;
-  if(!env.CIRU_API_KEY)return false;
-  const a=await ciru(env,'/saldo',undefined,5000);
+  const results=await Promise.allSettled([ciru(env,'/saldo',undefined,5000),sixo(env,'/me')]);
+  const account=results[0].status==='fulfilled'?results[0].value:null;
   const reserve=env.CIRU_MIN_BALANCE_CENT===undefined?0:Number(env.CIRU_MIN_BALANCE_CENT);
-  return Number.isSafeInteger(reserve)&&reserve>=0&&Number.isSafeInteger(a.saldoCent)&&a.saldoCent>reserve&&a.plan?.activo===true;
+  const me=results[1].status==='fulfilled'?results[1].value:null;
+  return (Number.isSafeInteger(reserve)&&reserve>=0&&Number.isSafeInteger(account?.saldoCent)&&account.saldoCent>reserve&&account.plan?.activo===true)||(Number.isFinite(me?.customer?.balance)&&me.customer.balance>0&&me.license?.permissions?.includes('orders:create'));
  }catch{return false}
 }
 // Read-only provider limits; never expose supplier prices or credentials in the public catalog.
@@ -77,20 +78,17 @@ export function diamondProduct(local,products){
  return matches.length===1?matches[0]:null;
 }
 export async function publicCatalogAvailability(env,items){
- const empty={salesOpen:false,limits:null,diamondReady:new Map()};
+ const result={salesOpen:false,limits:null,diamondReady:new Map(),sixoReady:new Set()};
  try{
-  if(!env.CIRU_API_KEY)return empty;
-  const [manual,emergency,account]=await Promise.all([manualSalesPaused(env.DB),emergencyPaused(env.DB),ciru(env,'/saldo',undefined,5000)]);
-  const reserve=env.CIRU_MIN_BALANCE_CENT===undefined?0:Number(env.CIRU_MIN_BALANCE_CENT);
-  if(manual||emergency||!Number.isSafeInteger(reserve)||reserve<0||!Number.isSafeInteger(account.saldoCent)||account.saldoCent<=reserve||account.plan?.activo!==true)return empty;
-  const result={salesOpen:true,limits:null,diamondReady:new Map()};
-  try{
-   const [products,margins]=await Promise.all([evoProviderLimits(env,true),priceSettings(env.DB)]);
-   result.limits=products;
-   if(enabled(env)&&env.YAPE_CHECKOUT_ENABLED==='true')for(const local of items){const p=diamondProduct(local,products);if(p&&profitable(p.precioCent,local.cents,margins.diamonds)&&account.saldoCent>=p.precioCent)result.diamondReady.set(local.id,p);}
-  }catch{}
-  return result;
- }catch{return empty}
+ if(await manualSalesPaused(env.DB)||await emergencyPaused(env.DB))return result;
+ const [diamonds,products,account]=await Promise.allSettled([diamondAvailability(env,items),sixo(env,'/products'),sixo(env,'/me')]);
+ if(diamonds.status==='fulfilled')result.diamondReady=diamonds.value;
+ if(products.status==='fulfilled'&&account.status==='fulfilled'&&Array.isArray(products.value)&&account.value?.license?.permissions?.includes('orders:create')){
+ for(const local of items){const m=sixoSelection(local,local.unit?local.min_qty:1);if(!m)continue;const p=products.value.find(x=>x.id===m.id);
+ if(p?.available===true&&p.delivery==='AUTOMATIC'&&p.reservation?.only!==true&&Array.isArray(p.fields)&&!p.fields.some(x=>x.required&&x.type!=='GAME_ACCOUNT')&&m.quantity>=(p.purchase?.min??1)&&(p.purchase?.max==null||m.quantity<=p.purchase.max)&&Number.isFinite(p.price)&&p.price>0&&account.value.customer?.balance>=p.price*m.quantity)result.sixoReady.add(local.id);}
+ }
+ result.salesOpen=result.diamondReady.size>0||result.sixoReady.size>0;
+ }catch{}return result;
 }
 export async function diamondAvailability(env,items){
  const result=new Map();
@@ -245,7 +243,7 @@ export async function dispatchPaidOrder(env,orderId){
 }
 // Only retry orders created with the new recovery audit, never historical/manual orders without evidence.
 export async function recoverPaidOrder(env,orderId){
- if(!enabled(env)||!env.DB)return false;
+ if(!env.DB)return false;
  if(await emergencyPaused(env.DB))return false;
  await recoverySchema(env.DB);
  const table=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='ciru_dispatch'").first();
@@ -256,7 +254,7 @@ export async function recoverPaidOrder(env,orderId){
  await dispatchPaidOrder(env,orderId);return true;
 }
 export async function recoverPendingOrders(env){
- if(!enabled(env)||!env.DB)return;
+ if(!env.DB)return;
  if(await emergencyPaused(env.DB))return;
  await recoverySchema(env.DB);
  const exists=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='ciru_dispatch'").first();
@@ -266,7 +264,7 @@ export async function recoverPendingOrders(env){
 }
 // Server-side authenticated heartbeat; never sends an order with a previous provider claim.
 export async function processSupplierQueue(env,{reconcileOnly=false}={}){
- if(!env.DB||!env.CIRU_API_KEY)throw Error('Proveedor no configurado');
+ if(!env.DB)throw Error('Base de datos no disponible');
  await recoverySchema(env.DB);
  // A stopped invocation after the unique claim is ambiguous: never resend it.
  await env.DB.prepare("UPDATE ciru_dispatch SET state='needs_review',updated=? WHERE state='sending' AND remote_id IS NULL AND updated<=?").bind(Date.now(),Date.now()-120000).run();
@@ -327,7 +325,7 @@ async function dispatchSixo(env,o,local){
 }
 
 async function dispatchPaidOrderCore(env,orderId){
- if(!env.DB||!env.CIRU_API_KEY||!enabled(env))return json({error:'Envíos CiruStore deshabilitados o sin configurar.'},409);
+ if(!env.DB)return json({error:'Base de datos no disponible.'},409);
  if(typeof orderId!=='string'||!/^[a-f0-9-]{36}$/i.test(orderId))return json({error:'Pedido inválido'},400);
  try{
   if(await emergencyPaused(env.DB))return json({error:'Envíos suspendidos por seguridad. El pedido pagado permanece pendiente.'},409);
@@ -340,6 +338,7 @@ async function dispatchPaidOrderCore(env,orderId){
    if(!o||!/^\d{5,20}$/.test(o.player_id)||!eligible.some(x=>x.id===o.product_id))return json({error:'Pedido pagado no disponible para CiruStore.'},409);
    const local=eligible.find(x=>x.id===o.product_id);
    if(sixoSelection(local,1))return await dispatchSixo(env,o,local);
+   if(!env.CIRU_API_KEY||!enabled(env))return json({error:'Envíos CiruStore deshabilitados.'},409);
    let m;const direct=local.category==='diamonds';
    if(direct){
     const table=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='ciru_diamond_orders'").first();
@@ -429,7 +428,7 @@ export async function syncDelivery(env,orderId){
  const row=await env.DB.prepare('SELECT * FROM ciru_dispatch WHERE order_id=?').bind(orderId).first();
  if(!row?.remote_id)return {state:row?.state||null,remoteState:row?.remote_state||null,checked:false};
  const result=()=>({state:row.state,remoteState:row.remote_state,checked:false});
- if(['delivered','failed','cancelled'].includes(row.state)||!env.CIRU_API_KEY)return result();
+ if(['delivered','failed','cancelled'].includes(row.state)||(!row.reference.startsWith('sixo-')&&!env.CIRU_API_KEY))return result();
  const now=Date.now();
  const lease=await env.DB.prepare('UPDATE ciru_dispatch SET updated=? WHERE order_id=? AND updated<=? AND state=? AND remote_id=?').bind(now,orderId,now-20000,row.state,row.remote_id).run();
  if(lease.meta.changes!==1)return result();
