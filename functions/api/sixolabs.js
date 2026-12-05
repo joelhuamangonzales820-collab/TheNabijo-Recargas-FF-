@@ -1,4 +1,5 @@
-import {ownerSession,sixoBackupEnabled,setSixoBackup} from './ciru.js';
+import {catalog as localCatalog,stockState} from './catalog.js';
+import {ownerSession,sixoBackupEnabled,setSixoBackup,supplierDiagnostics} from './ciru.js';
 const json=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
 const BASE='https://api.sixolabs.com/v1';
 async function query(env,path){
@@ -23,6 +24,7 @@ export async function onRequest({request,env}){
  }
  if(request.method!=='GET')return json({error:'Método no permitido'},405);
  if(!env.SIXOLABS_API_KEY||String(env.SIXOLABS_API_URL||'').replace(/\/$/,'')!==BASE)return json({connected:false,error:'Configuración de Sixolabs pendiente'},503);
+ if(new URL(request.url).searchParams.get('diagnostics')==='1'){const items=await localCatalog(env.DB);return json({...(await supplierDiagnostics(env,items.filter(x=>x.active===1))),pausedGroups:[...await stockState(env.DB)]});}
  const me=await query(env,'/me');
  if(!me.ok)return json({connected:false,...me},502);
  const [catalog,stock]=await Promise.all([query(env,'/products'),query(env,'/products/stock')]);
