@@ -3,7 +3,7 @@ import {quickRoute} from '../../_lib/quick-shopping.js';
 import {referralSignal,recordReferralSignal} from '../../_lib/referral-risk.js';
 import {validReferral,confirmReferralAlias,registerReferralAccount,referralsRoute} from '../../_lib/referrals.js';
 import {isClosed,closeCustomer} from '../../_lib/account-closure.js';
-import {readVipSettings,rankForSpend,isQueenEmail} from '../../_lib/vip.js';
+import {readVipSettings,rankForSpend,isQueenEmail,ensureVipAdjustments} from '../../_lib/vip.js';
 import {hasAdminAccess,isOwner,adminRolesRoute} from '../../_lib/admin-access.js';
 import {onRequestPost as verifyPlayer} from '../player.js';
 import {pushRoute,revokePushDevice} from '../../_lib/admin-push.js';
@@ -34,6 +34,17 @@ if(action==='callback'&&r.method==='GET'){const q=new URL(r.url).searchParams,s=
 if(action==='logout'&&r.method==='POST'){if(r.headers.get('Origin')!==origin)return json({error:'Origen inválido'},403);try{await revokePushDevice(e,get(r,'tn_push_device'))}catch(e){console.error('Push logout cleanup failed',e?.name)}return redirect('/',[cookie('session','',0)])}
 if(action==='me'&&r.method==='GET'){const u=await read(e,get(r,'session'));if(!u||typeof u.sub!=='string'||typeof u.email!=='string')return json({authenticated:false});await registerAccount(e.DB,u);const profile=await getProfile(e.DB,u.sub);await ensureBirthdays(e.DB);const birthday=await e.DB.prepare('SELECT 1 AS registered FROM birthday_profiles WHERE user_id=?').bind(u.sub).first();const result=json({authenticated:true,name:u.name,email:u.email,alias:profile?.alias||null,birthdayRegistered:!!birthday,admin:await hasAdminAccess(e,u),owner:isOwner(e,u)});if(!get(r,'tn_ref_device')){try{const device=deviceToken(r);await recordReferralSignal(e.DB,u.sub,await referralSignal(r,e,device));result.headers.append('Set-Cookie',cookie('tn_ref_device',device,2592000))}catch(e){console.error('Referral login signal unavailable',e?.name)}}return result}
 if(action==='admin-roles'){const u=await read(e,get(r,'session'));return await adminRolesRoute(r,e,u);}
+if(action==='vip-adjustment'&&r.method==='POST'){
+ const u=await read(e,get(r,'session'));if(!isOwner(e,u)||r.headers.get('Origin')!==origin)return json({error:'Acceso restringido al propietario'},403);
+ const raw=await r.text();if(raw.length>2048)return json({error:'Solicitud demasiado grande'},400);
+ let b;try{b=JSON.parse(raw)}catch{return json({error:'Solicitud inválida'},400)}
+ if(typeof b?.userId!=='string'||b.userId===u.sub||!Number.isSafeInteger(b.deltaCent)||!b.deltaCent||Math.abs(b.deltaCent)>10000000||typeof b.reason!=='string'||b.reason.trim().length<3||b.reason.length>200||typeof b.id!=='string'||! /^[a-f0-9-]{36}$/.test(b.id))return json({error:'Ajuste inválido'},400);
+ await ensureProfiles(e.DB);await ensureVipAdjustments(e.DB);
+ if(!await e.DB.prepare('SELECT 1 FROM customer_accounts WHERE user_id=?').bind(b.userId).first())return json({error:'Cliente inexistente'},404);
+ const result=await e.DB.prepare('INSERT OR IGNORE INTO vip_rank_adjustments(id,user_id,admin_id,delta_cent,reason,created) VALUES(?,?,?,?,?,?)').bind(b.id,b.userId,u.sub,b.deltaCent,b.reason.trim(),Date.now()).run();
+ if(!result.meta.changes)return json({error:'Ajuste ya registrado'},409);
+ return json({ok:true});
+}
 if(action==='customer-ranking'&&r.method==='GET'){
  const u=await read(e,get(r,'session'));if(!isOwner(e,u))return json({error:'Acceso restringido al propietario'},403);
  await ensureProfiles(e.DB);
@@ -62,13 +73,14 @@ if((action==='customers'||action==='customer-avatar')&&r.method==='GET'){
   const o=await e.IMAGES.get('profiles/'+id+'.jpg');if(!o)return new Response(null,{status:404});
   return new Response(o.body,{headers:{'Content-Type':'image/jpeg','Cache-Control':'private,no-store','X-Content-Type-Options':'nosniff','Cross-Origin-Resource-Policy':'same-origin'}});
  }
- await ensureBirthdays(e.DB);await ensurePlayerProfiles(e.DB);const owner=isOwner(e,u);if(owner)await ensureSexProfiles(e.DB);
+ await ensureBirthdays(e.DB);await ensurePlayerProfiles(e.DB);const owner=isOwner(e,u);if(owner){await ensureSexProfiles(e.DB);await ensureVipAdjustments(e.DB);}
  const offset=Number(q.get('offset')||'0'),search=(q.get('q')||'').trim().slice(0,60).toLowerCase();
  if(!Number.isSafeInteger(offset)||offset<0||offset>1000000)return json({error:'Paginación inválida'},400);
  const table=await e.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='yape_orders'").first();
  const counts=table?"(SELECT COUNT(*) FROM yape_orders o WHERE o.user_id=a.user_id AND o.product_id>0)":"0";
  const completed=table?"(SELECT COUNT(*) FROM yape_orders o WHERE o.user_id=a.user_id AND o.product_id>0 AND o.status='delivered')":"0";
- const spent=owner&&table?"(SELECT COALESCE(SUM(o.cents),0) FROM yape_orders o WHERE o.user_id=a.user_id AND o.product_id>0 AND o.status='delivered' AND o.payment_id IS NOT NULL)":"NULL";
+ const purchases=owner&&table?"(SELECT COALESCE(SUM(o.cents),0) FROM yape_orders o WHERE o.user_id=a.user_id AND o.product_id>0 AND o.status='delivered' AND o.payment_id IS NOT NULL)":"0";
+ const spent=owner?"MAX(0,("+purchases+")+(SELECT COALESCE(SUM(delta_cent),0) FROM vip_rank_adjustments WHERE user_id=a.user_id))":"NULL";
  const where=" WHERE (?='' OR instr(COALESCE(a.alias_key,''),?)>0 OR instr(lower(a.name),?)>0 OR instr(COALESCE(g.player_id,''),?)>0"+(owner?" OR instr(lower(COALESCE(em.email,'')),?)>0":"")+")";
  const rows=await e.DB.prepare("SELECT a.user_id,a.alias,a.name,a.registered_at,b.birth_date,g.player_id,g.nickname AS game_nickname,"+(owner?"em.email":"NULL")+" AS email,"+(owner?"s.sex":"NULL")+" AS sex,"+counts+" AS orders,"+completed+" AS delivered,"+spent+" AS spentCent FROM customer_accounts a LEFT JOIN birthday_profiles b ON b.user_id=a.user_id LEFT JOIN customer_game_ids g ON g.user_id=a.user_id"+(owner?" LEFT JOIN customer_sex s ON s.user_id=a.user_id LEFT JOIN customer_emails em ON em.user_id=a.user_id":"")+where+" ORDER BY a.registered_at DESC,a.user_id LIMIT 51 OFFSET ?").bind(search,search,search,search,...(owner?[search]:[]),offset).all();
  const totals=await e.DB.prepare('SELECT COUNT(*) AS total,COUNT(alias) AS complete FROM customer_accounts').first();
