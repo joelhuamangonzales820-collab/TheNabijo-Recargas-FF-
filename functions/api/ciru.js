@@ -41,7 +41,7 @@ export async function setManualSalesPaused(db,paused){
  await manualSalesPaused(db);
  await db.prepare("INSERT INTO store_sales_pause(id,paused) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET paused=excluded.paused").bind(paused?1:0).run();
 }
-async function emergencyPaused(db){
+export async function emergencyPaused(db){
  await db.prepare("CREATE TABLE IF NOT EXISTS ciru_emergency_pause (id INTEGER PRIMARY KEY CHECK(id=1), paused INTEGER NOT NULL CHECK(paused IN (0,1)), updated INTEGER NOT NULL)").run();
  const row=await db.prepare("SELECT paused FROM ciru_emergency_pause WHERE id=1").first();
  return row?.paused===1;
@@ -324,6 +324,14 @@ async function sixo(env,path,body){
 function sixoNumber(v){return typeof v==='number'||(typeof v==='string'&&v.trim()!==''&&/^\d+(\.\d+)?$/.test(v.trim()))?Number(v):NaN}
 function sixoProductReady(p,me,m){
  return !!p&&p.available===true&&p.reservation?.only!==true&&Array.isArray(p.fields)&&!p.fields.some(x=>x.required&&x.type!=='GAME_ACCOUNT')&&m.quantity>=sixoNumber(p.purchase?.min??1)&&(p.purchase?.max==null||m.quantity<=sixoNumber(p.purchase.max))&&Number.isFinite(sixoNumber(p.price))&&sixoNumber(p.price)>0&&Number.isFinite(sixoNumber(me?.customer?.balance))&&sixoNumber(me.customer.balance)+1e-8>=sixoNumber(p.price)*m.quantity&&me.license?.permissions?.includes('orders:create');
+}
+export async function supplierDiagnostics(env,items){
+ const [manual,emergency,products,me]=await Promise.allSettled([manualSalesPaused(env.DB),emergencyPaused(env.DB),sixo(env,'/products'),sixo(env,'/me')]);
+ const data=products.status==='fulfilled'?products.value:null,account=me.status==='fulfilled'?me.value:null;
+ return {manualPause:manual.status==='fulfilled'?manual.value:null,emergencyPause:emergency.status==='fulfilled'?emergency.value:null,productsResponse:products.status==='fulfilled'?(Array.isArray(data)?'array':'unexpected shape'):String(products.reason?.message||'error'),accountResponse:me.status==='fulfilled'?'ok':String(me.reason?.message||'error'),balanceType:typeof account?.customer?.balance,ordersPermission:account?.license?.permissions?.includes('orders:create')===true,items:items.filter(x=>sixoSelection(x,1)).map(local=>{
+ const m=sixoSelection(local,local.unit?local.min_qty:1),p=Array.isArray(data)?data.find(x=>x.id===m.id):null;
+ return {name:local.name,quantity:m.quantity,found:!!p,available:p?.available,price:p?.price,purchase:p?.purchase,fields:p?.fields?.map?.(x=>({type:x.type,required:x.required})),reservationOnly:p?.reservation?.only,ready:sixoProductReady(p,account,m)};
+ })};
 }
 async function sixoCheck(env,local,qty){
  const m=sixoSelection(local,qty);if(!m||!Number.isSafeInteger(m.quantity)||m.quantity<1||m.quantity>1450)throw Error('Cantidad inválida');
