@@ -280,6 +280,52 @@ export async function processSupplierQueue(env,{reconcileOnly=false}={}){
  const summary={referralRewards,queued:pending.length,checked:results.filter(x=>x.status==='fulfilled'&&x.value.checked).length,delivered:results.filter(x=>x.status==='fulfilled'&&x.value.checked&&x.value.state==='delivered').length,errors:results.filter(x=>x.status==='rejected').length};
  return summary;
 }
+
+const SIXO_BASE='https://api.sixolabs.com/v1';
+const SIXO_IDS={pass:'cmxall00j3gf42enxdqit3lcz',token:'cmxaln91r3ggs2enxnk22tjgw',crate:'cmxaloajp3gi42enx063izhw0'};
+function sixoSelection(local,qty){
+ if(isBooyah(local))return {id:SIXO_IDS.pass,quantity:1};
+ if(local.sku==='evo-token'||local.sku==='evo-crate')return {id:local.sku==='evo-token'?SIXO_IDS.token:SIXO_IDS.crate,quantity:qty};
+ if(/^evo-max-[1-6]-7$/.test(local.sku||''))return {id:SIXO_IDS.token,quantity:local.min_qty};
+ return null;
+}
+async function sixo(env,path,body){
+ if(!env.SIXOLABS_API_KEY||String(env.SIXOLABS_API_URL||'').replace(/\/$/,'')!==SIXO_BASE)throw Error('Sixolabs no configurado');
+ const c=new AbortController(),timer=setTimeout(()=>c.abort(),body?25000:8000);
+ try{const r=await fetch(SIXO_BASE+path,{method:body?'POST':'GET',headers:{Authorization:'Bearer '+env.SIXOLABS_API_KEY,'Content-Type':'application/json',Accept:'application/json'},body:body?JSON.stringify(body):undefined,redirect:'error',signal:c.signal});const j=await r.json();if(!r.ok||j.status!==true)throw Error(typeof j.error==='string'&&/^[A-Z_]+$/.test(j.error)?j.error:'SIXO_PROVIDER_ERROR');return j.data;}finally{clearTimeout(timer)}
+}
+async function sixoCheck(env,local,qty){
+ const m=sixoSelection(local,qty);if(!m||!Number.isSafeInteger(m.quantity)||m.quantity<1||m.quantity>1450)throw Error('Cantidad inválida');
+ if(local.unit&&(qty<local.min_qty||qty>local.max_qty))throw Error('Cantidad fuera del rango');
+ const [products,me]=await Promise.all([sixo(env,'/products'),sixo(env,'/me')]);
+ const p=Array.isArray(products)?products.find(x=>x.id===m.id):null;
+ if(!p||p.available!==true||p.delivery!=='AUTOMATIC'||p.reservation?.only===true||!Array.isArray(p.fields)||p.fields.some(x=>x.required&&x.type!=='GAME_ACCOUNT')||m.quantity<(p.purchase?.min??1)||(p.purchase?.max!=null&&m.quantity>p.purchase.max)||!Number.isFinite(p.price)||p.price<=0||!Number.isFinite(me?.customer?.balance)||me.customer.balance+1e-8<p.price*m.quantity||!me.license?.permissions?.includes('orders:create'))throw Error('Producto o saldo Sixolabs no disponible');
+ return {...m,creditTotal:p.price*m.quantity};
+}
+function sixoState(status){return status==='COMPLETED'?'delivered':status==='PAID'||status==='PROCESSING'?'submitted':status==='FAILED'?'failed':status==='CANCELLED'||status==='REFUNDED'?'cancelled':'needs_review'}
+async function sixoSave(env,row,p){
+ if(String(p.code)!==String(row.remote_id||p.code)||p.requestId!==row.reference||!p.code)throw Error('Referencia Sixolabs no coincide');
+ const state=sixoState(p.status);
+ await env.DB.batch([
+ env.DB.prepare('UPDATE ciru_dispatch SET state=?,remote_id=?,remote_state=?,updated=? WHERE order_id=? AND reference=?').bind(state,String(p.code),String(p.status),Date.now(),row.order_id,row.reference),
+ env.DB.prepare("UPDATE yape_orders SET status='delivered' WHERE id=? AND status='paid' AND payment_id IS NOT NULL AND EXISTS(SELECT 1 FROM ciru_dispatch WHERE order_id=? AND state='delivered' AND reference=?)").bind(row.order_id,row.order_id,row.reference)]);
+ if(state==='delivered')await settleReferralRewards(env.DB,row.order_id);
+ return {state,remoteState:p.status,checked:true};
+}
+async function dispatchSixo(env,o,local){
+ if(!/^\d{8,12}$/.test(o.player_id))return json({error:'UID Sixolabs inválido'},409);
+ const units=local.unit?await env.DB.prepare('SELECT quantity FROM yape_order_quantities WHERE order_id=?').bind(o.id).first():null;
+ if(local.unit&&!units)return json({error:'Cantidad no confirmada'},409);
+ let m;try{m=await sixoCheck(env,local,units?.quantity??1)}catch(e){return json({error:'Sixolabs no disponible: '+e.message},409)}
+ const reference='sixo-'+o.id;
+ const claim=await env.DB.prepare("INSERT OR IGNORE INTO ciru_dispatch(order_id,reference,provider_id,quantity,state,updated) SELECT id,?,?,?,'sending',? FROM yape_orders WHERE id=? AND status='paid' AND payment_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM ciru_emergency_pause WHERE id=1 AND paused=1)").bind(reference,m.id,m.quantity,Date.now(),o.id).run();
+ if(claim.meta.changes!==1)return json({error:'Pedido ya reclamado o suspendido'},409);
+ try{const p=await sixo(env,'/orders',{productId:m.id,quantity:m.quantity,playerId:o.player_id,requestId:reference,giftMessage:'Gracias por comprar en TheNabijo Store'});
+ const result=await sixoSave(env,{order_id:o.id,reference},p);
+ return json({ok:true,...result,id:String(p.code),reference});
+ }catch(e){await env.DB.prepare("UPDATE ciru_dispatch SET state='needs_review',updated=? WHERE order_id=? AND state='sending'").bind(Date.now(),o.id).run();return json({error:'Resultado Sixolabs incierto o rechazado. Revisar referencia antes de repetir.',reference},502)}
+}
+
 async function dispatchPaidOrderCore(env,orderId){
  if(!env.DB||!env.CIRU_API_KEY||!enabled(env))return json({error:'Envíos CiruStore deshabilitados o sin configurar.'},409);
  if(typeof orderId!=='string'||!/^[a-f0-9-]{36}$/i.test(orderId))return json({error:'Pedido inválido'},400);
@@ -293,6 +339,7 @@ async function dispatchPaidOrderCore(env,orderId){
    const o=await env.DB.prepare("SELECT id,product_id,player_id,cents FROM yape_orders WHERE id=? AND status='paid' AND product_id>0 AND payment_id IS NOT NULL").bind(orderId).first();
    if(!o||!/^\d{5,20}$/.test(o.player_id)||!eligible.some(x=>x.id===o.product_id))return json({error:'Pedido pagado no disponible para CiruStore.'},409);
    const local=eligible.find(x=>x.id===o.product_id);
+   if(sixoSelection(local,1))return await dispatchSixo(env,o,local);
    let m;const direct=local.category==='diamonds';
    if(direct){
     const table=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='ciru_diamond_orders'").first();
@@ -347,7 +394,7 @@ async function dispatchPaidOrderCore(env,orderId){
 // Historical cost reconciliation: GET only, never sends or repeats a supplier order.
 export async function reconcileSupplierCosts(env,start,end,cursor){
  if(!env.CIRU_API_KEY)throw Error('CiruStore no está configurado.');
- const rows=(await env.DB.prepare("SELECT o.id,o.status,d.state,d.remote_id,d.reference FROM yape_orders o JOIN ciru_dispatch d ON d.order_id=o.id LEFT JOIN order_supplier_costs c ON c.order_id=o.id LEFT JOIN yape_auto_audit aa ON aa.order_id=o.id LEFT JOIN yape_approval_audit ma ON ma.order_id=o.id WHERE o.product_id>0 AND o.status IN ('paid','delivered') AND d.remote_id IS NOT NULL AND d.state NOT IN ('failed','cancelled','needs_review') AND c.order_id IS NULL AND COALESCE(aa.approved_at,ma.approved_at,o.submitted,o.created)>=? AND COALESCE(aa.approved_at,ma.approved_at,o.submitted,o.created)<? AND o.id>? ORDER BY o.id LIMIT 6").bind(start,end,cursor).all()).results;
+ const rows=(await env.DB.prepare("SELECT o.id,o.status,d.state,d.remote_id,d.reference FROM yape_orders o JOIN ciru_dispatch d ON d.order_id=o.id LEFT JOIN order_supplier_costs c ON c.order_id=o.id LEFT JOIN yape_auto_audit aa ON aa.order_id=o.id LEFT JOIN yape_approval_audit ma ON ma.order_id=o.id WHERE o.product_id>0 AND o.status IN ('paid','delivered') AND d.remote_id IS NOT NULL AND d.reference NOT LIKE 'sixo-%' AND d.state NOT IN ('failed','cancelled','needs_review') AND c.order_id IS NULL AND COALESCE(aa.approved_at,ma.approved_at,o.submitted,o.created)>=? AND COALESCE(aa.approved_at,ma.approved_at,o.submitted,o.created)<? AND o.id>? ORDER BY o.id LIMIT 6").bind(start,end,cursor).all()).results;
  const batch=rows.slice(0,5);if(!batch.length)return {checked:0,recovered:0,ledgerRecovered:0,next:null};
  // Match actual debit movements by exact remote order ID, never by price or player alone.
  let movements=[];try{const ledger=await ciru(env,'/movimientos',undefined,5000);if(Array.isArray(ledger.movimientos))movements=ledger.movimientos}catch{}
@@ -386,6 +433,7 @@ export async function syncDelivery(env,orderId){
  const now=Date.now();
  const lease=await env.DB.prepare('UPDATE ciru_dispatch SET updated=? WHERE order_id=? AND updated<=? AND state=? AND remote_id=?').bind(now,orderId,now-20000,row.state,row.remote_id).run();
  if(lease.meta.changes!==1)return result();
+ if(row.reference.startsWith('sixo-'))return await sixoSave(env,row,await sixo(env,'/orders/'+encodeURIComponent(row.remote_id)));
  const data=await ciru(env,'/pedidos/'+encodeURIComponent(row.remote_id),undefined,8000);
  const p=data.pedido&&typeof data.pedido==='object'?data.pedido:data;
  if(p.id!=null&&String(p.id)!==row.remote_id)throw Error('Identificador de pedido no coincide');
