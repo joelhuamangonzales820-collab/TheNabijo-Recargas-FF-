@@ -19,6 +19,7 @@ export function notificationQueries(names,uid,now){
  const joins=(names.has('yape_approval_audit')?' LEFT JOIN yape_approval_audit p ON p.order_id=o.id':'')+(names.has('yape_auto_audit')?' LEFT JOIN yape_auto_audit ap ON ap.order_id=o.id':'');
  const paid='COALESCE('+(names.has('yape_approval_audit')?'p.approved_at,':'')+(names.has('yape_auto_audit')?'ap.approved_at,':'')+'o.submitted,o.created)';
  add('purchases',"SELECT 'purchase:'||o.id AS id,'purchase' AS kind,"+customer+" AS customer,o.product_name AS detail,o.cents AS cents,"+paid+" AS occurred FROM yape_orders o LEFT JOIN customer_accounts a ON a.user_id=o.user_id"+joins+" WHERE o.product_id>0 AND o.status IN ('paid','delivered') AND "+paid+">=?",[since]);
+ add('purchases',"SELECT 'topup:'||o.id AS id,'topup' AS kind,"+customer+" AS customer,'Saldo acreditado por Yape' AS detail,o.cents AS cents,"+paid+" AS occurred FROM yape_orders o LEFT JOIN customer_accounts a ON a.user_id=o.user_id"+joins+" WHERE o.product_id=0 AND o.status='paid' AND o.payment_id IS NOT NULL AND o.cents>0 AND "+paid+">=?",[since]);
  if(names.has('yape_cancel_audit'))add('fraud',"SELECT 'fraud:'||o.id AS id,'fraud' AS kind,"+customer+" AS customer,o.product_name||' · '||c.reason AS detail,o.cents AS cents,c.cancelled_at AS occurred FROM yape_cancel_audit c JOIN yape_orders o ON o.id=c.order_id LEFT JOIN customer_accounts a ON a.user_id=o.user_id WHERE o.status='cancelled' AND c.cancelled_at>=? AND (c.admin_id IN ('system:invalid-code','system:amount-mismatch')"+(names.has('yape_fraud_cancel_audit')?' OR EXISTS(SELECT 1 FROM yape_fraud_cancel_audit f WHERE f.order_id=o.id)':'')+")"+(names.has('royal_test_orders')?' AND NOT EXISTS(SELECT 1 FROM royal_test_orders t WHERE t.order_id=o.id)':'') ,[since]);
  }
  return groups;
@@ -30,7 +31,7 @@ export async function dismissAdminNotification(r,db,u){
  if(r.method!=='POST')return json({error:'Método no permitido'},405);
  let x;try{const raw=await r.text();if(raw.length>1024)throw Error();x=JSON.parse(raw)}catch{return json({error:'Solicitud inválida'},400)}
  const id=x?.id;
- if(typeof id!=='string'||id.length>300||! /^(customer|birthday|claim|review|purchase|fraud):.+$/.test(id))return json({error:'Aviso inválido'},400);
+ if(typeof id!=='string'||id.length>300||! /^(customer|birthday|claim|review|purchase|topup|fraud):.+$/.test(id))return json({error:'Aviso inválido'},400);
  try{
  await db.prepare('CREATE TABLE IF NOT EXISTS admin_notification_dismissals (admin_id TEXT NOT NULL,event_id TEXT NOT NULL,dismissed_at INTEGER NOT NULL,PRIMARY KEY(admin_id,event_id))').run();
  await db.prepare('INSERT OR IGNORE INTO admin_notification_dismissals(admin_id,event_id,dismissed_at) VALUES(?,?,?)').bind(u.sub,id,Date.now()).run();
@@ -46,7 +47,7 @@ export async function adminNotifications(r,db,u){
   let payload;try{const raw=await r.clone().text();if(raw.length>65536)throw Error();payload=JSON.parse(raw)}catch{return json({error:'Solicitud inválida'},400)}
   if(payload?.ids!==undefined){
    const ids=payload.ids;
-   if(!Array.isArray(ids)||!ids.length||ids.length>150||ids.some(id=>typeof id!=='string'||id.length>300||! /^(customer|birthday|claim|review|purchase|fraud):.+$/.test(id))||Object.keys(payload).length!==1)return json({error:'Avisos inválidos'},400);
+   if(!Array.isArray(ids)||!ids.length||ids.length>150||ids.some(id=>typeof id!=='string'||id.length>300||! /^(customer|birthday|claim|review|purchase|topup|fraud):.+$/.test(id))||Object.keys(payload).length!==1)return json({error:'Avisos inválidos'},400);
    const unique=[...new Set(ids)],now=Date.now();
    try{
     await db.prepare('CREATE TABLE IF NOT EXISTS admin_notification_reads (admin_id TEXT NOT NULL,event_id TEXT NOT NULL,read_at INTEGER NOT NULL,PRIMARY KEY(admin_id,event_id))').run();
@@ -68,7 +69,7 @@ export async function adminNotifications(r,db,u){
  if(r.method==='POST'){
  try{const raw=await r.text();if(raw.length>20000)throw Error();request=JSON.parse(raw)}catch{return json({error:'Solicitud inválida'},400)}
  if(request?.dismiss!==undefined){
- if(typeof request.dismiss!=='string'||request.dismiss.length>300||! /^(customer|birthday|claim|review|purchase|fraud):.+$/.test(request.dismiss)||request.all!==undefined||request.category!==undefined)return json({error:'Aviso inválido'},400);
+ if(typeof request.dismiss!=='string'||request.dismiss.length>300||! /^(customer|birthday|claim|review|purchase|topup|fraud):.+$/.test(request.dismiss)||request.all!==undefined||request.category!==undefined)return json({error:'Aviso inválido'},400);
  // A dismissal is scoped to the signed-in administrator. Persist even if the
  // underlying event just changed status; never touch the actual source record.
  try{
