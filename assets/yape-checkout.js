@@ -73,10 +73,11 @@ style.textContent=`
 #yape-payment-dialog a{color:#ffd044}
 @media(prefers-reduced-motion:reduce){#yape-payment-dialog[open],#yape-payment-dialog::backdrop{animation:none!important}}
 `;
+style.textContent+='\n#yape-payment-dialog .yp-official-logo{display:block;width:64px;height:64px;object-fit:contain;border-radius:12px;margin:0;padding:0;border:0;background:transparent}#yape-payment-dialog .yp-brand{min-width:0;flex:1}#yape-payment-dialog .yp-title{font-size:clamp(15px,4.2vw,19px);line-height:1.3;white-space:normal}';
 document.head.append(style);
 const modal=node('dialog');modal.id='yape-payment-dialog';modal.setAttribute('aria-labelledby','yp-title');
-const top=node('div',undefined,'yp-top'),brand=node('div',undefined,'yp-brand'),logo=node('span','yape','yp-logo'),title=node('h2','Realizar pago','yp-title'),close=node('button','✕','yp-close');
-title.id='yp-title';close.type='button';close.setAttribute('aria-label','Cerrar ventana de pago');brand.append(logo,title);top.append(brand,close);modal.append(top,section);document.body.append(modal);
+const top=node('div',undefined,'yp-top'),brand=node('div',undefined,'yp-brand'),title=node('h2','Realice el pago con el siguiente monto','yp-title'),close=node('button','✕','yp-close');
+title.id='yp-title';close.type='button';close.setAttribute('aria-label','Cerrar ventana de pago');brand.append(title);top.append(brand,close);modal.append(top,section);document.body.append(modal);
 pay.textContent='REALIZAR PAGO';
 function setBusy(value){busy=value;close.disabled=value}
 function stopCountdown(){if(countdown!==null){clearInterval(countdown);countdown=null}}
@@ -181,7 +182,7 @@ function render(o){
   const summary=node('div',undefined,'yp-summary');summary.append(node('p',o.product||document.querySelector('#producto')?.textContent||'Tu pedido'),node('p','Total a pagar'),node('strong','S/ '+(o.cents/100).toFixed(2)));if(o.discountCent>0)summary.append(node('p',(o.campaign||'Descuento')+' · Ahorro S/ '+(o.discountCent/100).toFixed(2)));section.append(summary);
   const timer=node('div',undefined,'yp-countdown'),clock=node('strong','15:00');timer.append(node('span','Tiempo para pagar'),clock);section.append(timer);
   const heading=node('h3','Método de pago','yp-choice-title'),methods=node('div',undefined,'yp-choice-grid');methods.setAttribute('role','group');methods.setAttribute('aria-label','Método de pago');
-  const yape=node('button',undefined,'yp-choice'),wallet=node('button',undefined,'yp-choice'),balance=node('strong','Consultando…','yp-choice-balance');yape.type=wallet.type='button';yape.append(node('span','yape','yp-logo'));wallet.append(node('span','◈ Mi saldo'),balance);methods.append(yape,wallet);
+  const yape=node('button',undefined,'yp-choice'),wallet=node('button',undefined,'yp-choice'),balance=node('strong','Consultando…','yp-choice-balance');yape.type=wallet.type='button';const yapeLogo=node('img',undefined,'yp-official-logo');yapeLogo.src='/assets/yape-logo.svg';yapeLogo.alt='Yape';yapeLogo.width=64;yapeLogo.height=64;yape.append(yapeLogo);wallet.append(node('span','◈ Mi saldo'),balance);methods.append(yape,wallet);
   const hint=node('p','Elige un método para continuar','yp-choice-hint');hint.setAttribute('role','status');section.append(heading,methods,hint);
   const proceed=node('button','CONTINUAR AL PAGO','yp-primary yp-choice-confirm');proceed.type='button';proceed.disabled=true;section.append(proceed);const walletPay=walletOption(o,'PAGAR CON MI SALDO');walletPay.hidden=true;
   let selected=null,available=null;const my=epoch;
