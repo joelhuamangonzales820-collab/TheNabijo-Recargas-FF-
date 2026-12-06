@@ -10,12 +10,32 @@ export async function campaignSchema(db){
 }
 const live="enabled=1 AND starts<=? AND ends>?";
 const reserved="(o.payment_id IS NOT NULL OR o.status IN ('paid','delivered','review') OR (o.status='awaiting' AND o.expires>=?))";
+export const BOOYAH_FLASH_ID='b0062026-1206-4000-8000-000000000003';
+export function isFlashBooyah(p){return p.category==='passes'&&/^pase\s+booyah$/i.test(String(p.name||'').trim())}
+export async function ensureBooyahFlash(db){
+ await campaignSchema(db);
+ await db.prepare("INSERT OR IGNORE INTO sale_campaigns(id,kind,code,title,product_id,bps,starts,ends,max_uses,enabled) SELECT ?,'flash',NULL,'Pase Booyah · S/3.50 · solo 3 unidades',id,3000,0,4102444800000,3,1 FROM catalog WHERE lower(trim(name))='pase booyah' ORDER BY id LIMIT 1").bind(BOOYAH_FLASH_ID).run();
+}
+export async function booyahFlashStatus(db,now=Date.now()){
+ await ensureBooyahFlash(db);
+ const row=await db.prepare("SELECT c.*,(SELECT COUNT(*) FROM campaign_orders r JOIN yape_orders o ON o.id=r.order_id WHERE r.campaign_id=c.id AND "+reserved+") AS used FROM sale_campaigns c WHERE c.id=?").bind(now,BOOYAH_FLASH_ID).first();
+ return row?{...row,remaining:row.enabled===1?Math.max(0,3-row.used):0}:null;
+}
+export async function booyahFlashChoice(db,p,base,now){
+ const c=await booyahFlashStatus(db,now);
+ if(!c||c.product_id!==p.id||c.remaining<1)return {error:'Oferta agotada o unidades reservadas. No realices pagos.'};
+ if(base<350)return {error:'Precio base incompatible con la oferta.'};
+ return {campaign:c,discount:base-350,total:350};
+}
+export function booyahFlashGuard(now){
+ return {sql:" AND EXISTS(SELECT 1 FROM sale_campaigns c WHERE c.id=? AND c.enabled=1 AND (SELECT COUNT(*) FROM campaign_orders r JOIN yape_orders o ON o.id=r.order_id WHERE r.campaign_id=c.id AND "+reserved+")<3)",args:[BOOYAH_FLASH_ID,now]};
+}
 export async function publicCampaigns(db,now=Date.now()){
  const exists=await db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='sale_campaigns'").first();
  if(!exists)return {flash:[],coupons:false};
  const rows=(await db.prepare("SELECT c.id,c.title,c.product_id,c.bps,c.ends,p.name AS product_name FROM sale_campaigns c JOIN catalog p ON p.id=c.product_id WHERE p.active=1 AND c.kind='flash' AND c.enabled=1 AND c.starts<=? AND c.ends>? AND (SELECT COUNT(*) FROM campaign_orders r JOIN yape_orders o ON o.id=r.order_id WHERE r.campaign_id=c.id AND "+reserved+")<c.max_uses ORDER BY c.bps DESC,c.id").bind(now,now,now).all()).results;
  const coupon=await db.prepare("SELECT 1 FROM sale_campaigns WHERE kind='coupon' AND "+live+" LIMIT 1").bind(now,now).first();
- return {flash:rows,coupons:!!coupon};
+ const special=await booyahFlashStatus(db,now);return {flash:rows.map(r=>r.id===BOOYAH_FLASH_ID?{...r,priceCent:350,remaining:special?.remaining??0,limitedStock:true}:r).filter(r=>r.id!==BOOYAH_FLASH_ID||r.remaining>0),coupons:!!coupon};
 }
 export async function campaignAdmin(db){
  await campaignSchema(db);
