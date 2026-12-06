@@ -15,7 +15,11 @@ export function notificationQueries(names,uid,now){
  }
  if(names.has('birthday_claims'))add('accounts',"SELECT 'claim:'||c.user_id||':'||c.year AS id,'claim' AS kind,"+customer+" AS customer,'' AS detail,NULL AS cents,c.requested_at AS occurred FROM birthday_claims c LEFT JOIN customer_accounts a ON a.user_id=c.user_id WHERE c.requested_at>=? AND c.status='pending'",[since]);
  if(names.has('yape_orders')){
- add('purchases',"SELECT 'review:'||o.id AS id,'review' AS kind,"+customer+" AS customer,o.product_name AS detail,o.cents AS cents,o.submitted AS occurred FROM yape_orders o LEFT JOIN customer_accounts a ON a.user_id=o.user_id WHERE o.product_id>0 AND o.status='review' AND o.submitted>=?",[since]);
+ // Mirror the checkout amount reservation, including paid orders whose 15-minute window is still open.
+ const reservationFilter="o.expires>=?"+(names.has('yape_cancel_audit')?" AND NOT EXISTS(SELECT 1 FROM yape_cancel_audit ca WHERE ca.order_id=o.id AND ca.cancelled_at<?)":"");
+ add('purchases',"SELECT 'reservation:'||o.id AS id,'reservation' AS kind,"+customer+" AS customer,o.product_name||' · '+CASE o.status WHEN 'awaiting' THEN 'Esperando pago' WHEN 'review' THEN 'En revisión' WHEN 'paid' THEN 'Pago confirmado' WHEN 'delivered' THEN 'Entregado' ELSE o.status END||' · Importe reservado hasta '||strftime('%H:%M:%S',o.expires/1000,'unixepoch','-5 hours')||' (hora Perú)' AS detail,o.cents AS cents,o.created AS occurred FROM yape_orders o LEFT JOIN customer_accounts a ON a.user_id=o.user_id WHERE "+reservationFilter,names.has('yape_cancel_audit')?[now,now]:[now]);
+
+ add('purchases',"SELECT 'review:'||o.id AS id,'review' AS kind,"+customer+" AS customer,o.product_name AS detail,o.cents AS cents,o.submitted AS occurred FROM yape_orders o LEFT JOIN customer_accounts a ON a.user_id=o.user_id WHERE o.status='review' AND o.submitted>=?",[since]);
  const joins=(names.has('yape_approval_audit')?' LEFT JOIN yape_approval_audit p ON p.order_id=o.id':'')+(names.has('yape_auto_audit')?' LEFT JOIN yape_auto_audit ap ON ap.order_id=o.id':'');
  const paid='COALESCE('+(names.has('yape_approval_audit')?'p.approved_at,':'')+(names.has('yape_auto_audit')?'ap.approved_at,':'')+'o.submitted,o.created)';
  const verification="CASE WHEN 1=0 THEN '' "+(names.has('yape_auto_audit')?"WHEN ap.payment_id=o.payment_id THEN 'Verificado por MacroDroid' ":"")+(names.has('yape_approval_audit')?"WHEN p.payment_id=o.payment_id THEN 'Verificado manualmente' ":"")+"ELSE 'Método de verificación no registrado' END";
@@ -32,7 +36,7 @@ export async function dismissAdminNotification(r,db,u){
  if(r.method!=='POST')return json({error:'Método no permitido'},405);
  let x;try{const raw=await r.text();if(raw.length>1024)throw Error();x=JSON.parse(raw)}catch{return json({error:'Solicitud inválida'},400)}
  const id=x?.id;
- if(typeof id!=='string'||id.length>300||! /^(customer|birthday|claim|review|purchase|topup|fraud):.+$/.test(id))return json({error:'Aviso inválido'},400);
+ if(typeof id!=='string'||id.length>300||! /^(customer|birthday|claim|review|purchase|topup|reservation|fraud):.+$/.test(id))return json({error:'Aviso inválido'},400);
  try{
  await db.prepare('CREATE TABLE IF NOT EXISTS admin_notification_dismissals (admin_id TEXT NOT NULL,event_id TEXT NOT NULL,dismissed_at INTEGER NOT NULL,PRIMARY KEY(admin_id,event_id))').run();
  await db.prepare('INSERT OR IGNORE INTO admin_notification_dismissals(admin_id,event_id,dismissed_at) VALUES(?,?,?)').bind(u.sub,id,Date.now()).run();
@@ -48,7 +52,7 @@ export async function adminNotifications(r,db,u){
   let payload;try{const raw=await r.clone().text();if(raw.length>65536)throw Error();payload=JSON.parse(raw)}catch{return json({error:'Solicitud inválida'},400)}
   if(payload?.ids!==undefined){
    const ids=payload.ids;
-   if(!Array.isArray(ids)||!ids.length||ids.length>150||ids.some(id=>typeof id!=='string'||id.length>300||! /^(customer|birthday|claim|review|purchase|topup|fraud):.+$/.test(id))||Object.keys(payload).length!==1)return json({error:'Avisos inválidos'},400);
+   if(!Array.isArray(ids)||!ids.length||ids.length>150||ids.some(id=>typeof id!=='string'||id.length>300||! /^(customer|birthday|claim|review|purchase|topup|reservation|fraud):.+$/.test(id))||Object.keys(payload).length!==1)return json({error:'Avisos inválidos'},400);
    const unique=[...new Set(ids)],now=Date.now();
    try{
     await db.prepare('CREATE TABLE IF NOT EXISTS admin_notification_reads (admin_id TEXT NOT NULL,event_id TEXT NOT NULL,read_at INTEGER NOT NULL,PRIMARY KEY(admin_id,event_id))').run();
@@ -70,7 +74,7 @@ export async function adminNotifications(r,db,u){
  if(r.method==='POST'){
  try{const raw=await r.text();if(raw.length>20000)throw Error();request=JSON.parse(raw)}catch{return json({error:'Solicitud inválida'},400)}
  if(request?.dismiss!==undefined){
- if(typeof request.dismiss!=='string'||request.dismiss.length>300||! /^(customer|birthday|claim|review|purchase|topup|fraud):.+$/.test(request.dismiss)||request.all!==undefined||request.category!==undefined)return json({error:'Aviso inválido'},400);
+ if(typeof request.dismiss!=='string'||request.dismiss.length>300||! /^(customer|birthday|claim|review|purchase|topup|reservation|fraud):.+$/.test(request.dismiss)||request.all!==undefined||request.category!==undefined)return json({error:'Aviso inválido'},400);
  // A dismissal is scoped to the signed-in administrator. Persist even if the
  // underlying event just changed status; never touch the actual source record.
  try{
