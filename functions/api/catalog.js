@@ -1,3 +1,4 @@
+import {booyahFlashStatus,isFlashBooyah} from '../_lib/campaigns.js';
 export function categoryFor(name){
  const n=String(name).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
  if(/fragment|token|evolutiv|maxeo|maxear|caja.*evo/.test(n))return 'evo';
@@ -101,10 +102,11 @@ export async function onRequestGet({env}){
  try{
   const [all,paused]=await Promise.all([catalog(env.DB),stockState(env.DB)]),items=all.filter(p=>p.active===1);
   let limits,diamondReady=new Map(),sixoReady=new Set(),salesOpen=false;try{const {publicCatalogAvailability}=await import('./ciru.js');({limits,diamondReady,sixoReady,salesOpen}=await publicCatalogAvailability(env,items))}catch{}
+  const flash=await booyahFlashStatus(env.DB);
   const products=items.map(({id,name,cents,old,image,category,unit,min_qty,max_qty,sku})=>{
    const remote=unit?limits?.get(sku==='evo-crate'?'crate':'token'):null;
    if(remote?.porUnidad===true){min_qty=remote.min;max_qty=remote.max;}
-   return {id,name,cents,old,image,category,unit,min_qty,max_qty,sku,stockPaused:!salesOpen||paused.has(productGroup({name,category,sku}))||(category==='diamonds'?!diamondReady.has(id):['passes','evo'].includes(category)?!sixoReady.has(id):false),available:category==='diamonds'?diamondReady.has(id):undefined,bundleQty:/^evo-max-[1-6]-7$/.test(sku||'')?min_qty:null};
+   return {id,name,cents,old,image,category,unit,min_qty,max_qty,sku,flashPrice:isFlashBooyah({name,category})?350:undefined,flashRemaining:isFlashBooyah({name,category})?flash?.remaining??0:undefined,stockPaused:(isFlashBooyah({name,category})&&!(flash?.remaining>0))||!salesOpen||paused.has(productGroup({name,category,sku}))||(category==='diamonds'?!diamondReady.has(id):['passes','evo'].includes(category)?!sixoReady.has(id):false),available:category==='diamonds'?diamondReady.has(id):undefined,bundleQty:/^evo-max-[1-6]-7$/.test(sku||'')?min_qty:null};
   });
   return Response.json({products},{headers:{'Cache-Control':'no-store'}});
  }catch{return Response.json({error:'Catálogo no disponible'},{status:503})}
