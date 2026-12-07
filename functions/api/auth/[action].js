@@ -135,6 +135,12 @@ if(action==='push'){
  if(r.method!=='GET'&&token!==old)return json({error:'Vuelve a abrir la configuración de notificaciones'},409);
  const result=await pushRoute(r,e,u,token);if(r.method==='GET'&&result.ok&&token!==old)result.headers.append('Set-Cookie',cookie('tn_push_device',token,31536000));return result;
 }
+if(action==='notification-access'&&r.method==='GET'){
+ const u=await read(e,get(r,'session'));
+ if(!u||typeof u.sub!=='string'||!u.sub||typeof u.email!=='string')return json({authenticated:false,admin:false,owner:false});
+ const owner=isOwner(e,u),admin=owner||await hasAdminAccess(e,u);
+ return json({authenticated:true,admin,owner});
+}
 if(action==='notification-dismiss'){
  const u=await read(e,get(r,'session'));if(!await hasAdminAccess(e,u))return json({error:'Acceso restringido'},403);
  if(r.headers.get('Origin')!==origin)return json({error:'Origen inválido'},403);
