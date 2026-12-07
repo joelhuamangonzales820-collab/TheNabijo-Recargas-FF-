@@ -1,7 +1,7 @@
 (()=>{'use strict';
 const dialog=document.getElementById('pedido'),pay=document.getElementById('pagar'),main=document.querySelector('main');if(!dialog||!pay||!main)return;
 const n=(tag,t)=>{const x=document.createElement(tag);if(t!==undefined)x.textContent=t;return x},box=n('section'),label=n('label','Cupón de descuento (opcional)'),code=n('input'),note=n('p'),flash=n('p'),strip=n('section');let data={flash:[],coupons:false},lastProduct='';
-box.id='tn-campaign-checkout';box.hidden=true;code.id='tn-coupon-code';code.maxLength=24;code.autocomplete='off';code.placeholder='Ingresa tu cupón';code.spellcheck=false;label.htmlFor=code.id;label.append(code);note.textContent='Se aplicará un solo descuento al confirmar el pedido, si es válido y hay margen suficiente.';box.append(flash,label,note);pay.before(box);
+box.id='tn-campaign-checkout';box.hidden=true;code.id='tn-coupon-code';code.maxLength=24;code.autocomplete='off';code.placeholder='Ingresa tu cupón';code.spellcheck=false;label.htmlFor=code.id;label.append(code);note.textContent='Si tienes un cupón válido, el descuento se aplicará al confirmar el pedido.';box.append(flash,label,note);pay.before(box);
 strip.id='tn-flash-campaigns';strip.hidden=true;const anchor=document.querySelector('#tienda');if(anchor)anchor.before(strip);else main.prepend(strip);
 function remaining(ms){const sec=Math.max(0,Math.floor(ms/1000)),h=Math.floor(sec/3600),m=Math.floor(sec%3600/60),s=sec%60;return [h,m,s].map(x=>String(x).padStart(2,'0')).join(':')}
 function render(){const now=Date.now(),active=data.flash.filter(x=>x.ends>now),product=String(dialog.dataset.productId||''),offer=active.find(x=>String(x.product_id)===product);if(product!==lastProduct){code.value='';lastProduct=product}
