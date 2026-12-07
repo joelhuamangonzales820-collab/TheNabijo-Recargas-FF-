@@ -1,5 +1,4 @@
 import {ensureProfiles} from './customer-profile.js';
-import {ensureBirthdays} from './birthdays.js';
 const json=(o,status=200)=>Response.json(o,{status,headers:{'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
 const categories=['accounts','purchases','fraud'];
 export function notificationQueries(names,uid,now){
@@ -15,8 +14,8 @@ export function notificationQueries(names,uid,now){
  }
  if(names.has('birthday_claims'))add('accounts',"SELECT 'claim:'||c.user_id||':'||c.year AS id,'claim' AS kind,"+customer+" AS customer,'' AS detail,NULL AS cents,c.requested_at AS occurred FROM birthday_claims c LEFT JOIN customer_accounts a ON a.user_id=c.user_id WHERE c.requested_at>=? AND c.status='pending'",[since]);
  if(names.has('yape_orders')){
- // Mirror the checkout amount reservation, including paid orders whose 15-minute window is still open.
- const reservationFilter="o.expires>=?"+(names.has('yape_cancel_audit')?" AND NOT EXISTS(SELECT 1 FROM yape_cancel_audit ca WHERE ca.order_id=o.id AND ca.cancelled_at<?)":"");
+ // Only show currently active, unpaid Yape windows; wallet-only orders have a closed window.
+ const reservationFilter="o.expires>=? AND o.status IN ('awaiting','review') AND o.payment_id IS NULL"+(names.has('yape_cancel_audit')?" AND NOT EXISTS(SELECT 1 FROM yape_cancel_audit ca WHERE ca.order_id=o.id AND ca.cancelled_at<?)":"")+(names.has('yape_closed_windows')?" AND NOT EXISTS(SELECT 1 FROM yape_closed_windows cw WHERE cw.order_id=o.id)":"");
  add('purchases',"SELECT 'reservation:'||o.id AS id,'reservation' AS kind,"+customer+" AS customer,o.product_name||' · '+CASE o.status WHEN 'awaiting' THEN 'Esperando pago' WHEN 'review' THEN 'En revisión' WHEN 'paid' THEN 'Pago confirmado' WHEN 'delivered' THEN 'Entregado' ELSE o.status END||' · Importe reservado hasta '||strftime('%H:%M:%S',o.expires/1000,'unixepoch','-5 hours')||' (hora Perú)' AS detail,o.cents AS cents,o.created AS occurred FROM yape_orders o LEFT JOIN customer_accounts a ON a.user_id=o.user_id WHERE "+reservationFilter,names.has('yape_cancel_audit')?[now,now]:[now]);
 
  add('purchases',"SELECT 'review:'||o.id AS id,'review' AS kind,"+customer+" AS customer,o.product_name AS detail,o.cents AS cents,o.submitted AS occurred FROM yape_orders o LEFT JOIN customer_accounts a ON a.user_id=o.user_id WHERE o.status='review' AND o.submitted>=?",[since]);
@@ -66,10 +65,15 @@ export async function adminNotifications(r,db,u){
    }catch(e){console.error('Notification read failed',e?.name);return json({error:'No se pudo guardar la lectura de los avisos. Reintenta.'},503)}
   }
  }
- await ensureProfiles(db);await ensureBirthdays(db);
- await db.prepare('CREATE TABLE IF NOT EXISTS admin_notification_reads (admin_id TEXT NOT NULL,event_id TEXT NOT NULL,read_at INTEGER NOT NULL,PRIMARY KEY(admin_id,event_id))').run();
- await db.prepare('CREATE TABLE IF NOT EXISTS admin_notification_dismissals (admin_id TEXT NOT NULL,event_id TEXT NOT NULL,dismissed_at INTEGER NOT NULL,PRIMARY KEY(admin_id,event_id))').run();
- const now=Date.now(),names=new Set((await db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all()).results.map(x=>x.name)),groups=notificationQueries(names,u.sub,now);
+ const tables=()=>db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all();
+ let names=new Set((await tables()).results.map(x=>x.name));
+ // Avoid running migrations or customer-account writes on every polling request.
+ if(!names.has('customer_accounts')){await ensureProfiles(db);names=new Set((await tables()).results.map(x=>x.name));}
+ const setup=[];
+ if(!names.has('admin_notification_reads'))setup.push(db.prepare('CREATE TABLE IF NOT EXISTS admin_notification_reads (admin_id TEXT NOT NULL,event_id TEXT NOT NULL,read_at INTEGER NOT NULL,PRIMARY KEY(admin_id,event_id))'));
+ if(!names.has('admin_notification_dismissals'))setup.push(db.prepare('CREATE TABLE IF NOT EXISTS admin_notification_dismissals (admin_id TEXT NOT NULL,event_id TEXT NOT NULL,dismissed_at INTEGER NOT NULL,PRIMARY KEY(admin_id,event_id))'));
+ if(setup.length)await db.batch(setup);
+ const now=Date.now(),groups=notificationQueries(names,u.sub,now);
  let request=null;
  if(r.method==='POST'){
  try{const raw=await r.text();if(raw.length>20000)throw Error();request=JSON.parse(raw)}catch{return json({error:'Solicitud inválida'},400)}
@@ -87,23 +91,26 @@ export async function adminNotifications(r,db,u){
  const requested=Number(new URL(r.url).searchParams.get('limit')||50);
  const limit=Number.isSafeInteger(requested)?Math.min(500,Math.max(50,requested)):50;
  const counts={},events=[],errors={};let unread=0;
- for(const key of categories){
- try{
- const queries=groups[key].map(q=>feed(q,u.sub));
- if(request?.all===true&&(!request.category||request.category===key)){
- const writes=queries.map(q=>db.prepare("INSERT OR IGNORE INTO admin_notification_reads(admin_id,event_id,read_at) SELECT ?,f.id,? FROM ("+q.sql+") f WHERE f.unread=1").bind(u.sub,now,...q.args));
+ const sources=categories.flatMap(key=>groups[key].map(q=>({key,...feed(q,u.sub)})));
+ if(request?.all===true){
+ const writes=sources.filter(q=>!request.category||request.category===q.key).map(q=>db.prepare("INSERT OR IGNORE INTO admin_notification_reads(admin_id,event_id,read_at) SELECT ?,f.id,? FROM ("+q.sql+") f WHERE f.unread=1").bind(u.sub,now,...q.args));
  if(writes.length)await db.batch(writes);
  }
+ const statement=q=>db.prepare("SELECT f.*,COUNT(*) OVER() AS source_total,SUM(f.unread) OVER() AS source_unread FROM ("+q.sql+") f ORDER BY occurred DESC,id LIMIT ?").bind(...q.args,limit);
+ let outcomes;
+ try{const batch=await db.batch(sources.map(statement));outcomes=batch.map(value=>({status:'fulfilled',value}));}
+ catch(e){console.error('Notification batch failed',e?.name);outcomes=await Promise.allSettled(sources.map(async q=>statement(q).all()));}
+ for(const key of categories){
  const local=[];let total=0,unseen=0;
- for(const q of queries){
-  try{
-   const rows=await db.prepare("SELECT f.*,COUNT(*) OVER() AS source_total,SUM(f.unread) OVER() AS source_unread FROM ("+q.sql+") f ORDER BY occurred DESC,id LIMIT ?").bind(...q.args,limit).all();
-   if(rows.results.length){total+=Number(rows.results[0].source_total);unseen+=Number(rows.results[0].source_unread)}
-   local.push(...rows.results.map(({source_total,source_unread,...e})=>({...e,category:key})));
-  }catch(e){console.error('Notification source failed',key,e?.name);errors[key]='No se pudo cargar una fuente de esta categoría.'}
- }
+ sources.forEach((q,i)=>{
+ if(q.key!==key)return;
+ const result=outcomes[i];
+ if(result?.status!=='fulfilled'||result.value.success===false||!Array.isArray(result.value.results)){errors[key]='No se pudo cargar una fuente de esta categoría.';return}
+ const rows=result.value.results;
+ if(rows.length){total+=Number(rows[0].source_total)||0;unseen+=Number(rows[0].source_unread)||0;}
+ local.push(...rows.map(({source_total,source_unread,...e})=>({...e,category:key})));
+ });
  local.sort((a,b)=>Number(b.kind==='reservation')-Number(a.kind==='reservation')||b.occurred-a.occurred||a.id.localeCompare(b.id));events.push(...local.slice(0,limit));counts[key]={total,unread:unseen};unread+=unseen;
- }catch(e){console.error('Notification category failed',key,String(e?.message||e));errors[key]='No se pudo cargar esta categoría. Reintenta.'}
  }
  return json({unread,counts,events,errors,limit,hasMore:categories.some(k=>(counts[k]?.total||0)>limit),...(request?.dismiss?{dismissed:request.dismiss}:{})});
 }
