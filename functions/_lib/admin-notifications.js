@@ -100,7 +100,7 @@ export async function adminNotifications(r,db,u){
  const writes=sources.filter(q=>!request.category||request.category===q.key).map(q=>db.prepare("INSERT OR IGNORE INTO admin_notification_reads(admin_id,event_id,read_at) SELECT ?,f.id,? FROM ("+q.sql+") f WHERE f.unread=1").bind(u.sub,now,...q.args));
  if(writes.length)await db.batch(writes);
  }
- const statement=q=>db.prepare("SELECT f.*,COUNT(*) OVER() AS source_total,SUM(f.unread) OVER() AS source_unread FROM ("+q.sql+") f ORDER BY occurred DESC,id LIMIT ?").bind(...q.args,limit);
+ const statement=q=>db.prepare("SELECT f.*,COUNT(*) OVER() AS source_total,SUM(f.unread) OVER() AS source_unread FROM ("+q.sql+") f ORDER BY unread DESC,occurred DESC,id LIMIT ?").bind(...q.args,limit);
  let outcomes;
  try{const batch=await db.batch(sources.map(statement));outcomes=batch.map(value=>({status:'fulfilled',value}));}
  catch(e){console.error('Notification batch failed',e?.name);outcomes=await Promise.allSettled(sources.map(async q=>statement(q).all()));}
