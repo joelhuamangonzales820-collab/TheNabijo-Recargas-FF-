@@ -8,8 +8,13 @@ export async function autoSchema(db){
  // The webhook can run before the first checkout has initialized the orders table.
  const orders=await db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='yape_orders'").first();
  if(!orders)return;
+ const clock="(CAST(strftime('%s','now') AS INTEGER)*1000+CAST(substr(strftime('%f','now'),4,3) AS INTEGER))";
  await db.batch([
   db.prepare("CREATE TABLE IF NOT EXISTS yape_security_migrations (name TEXT PRIMARY KEY)"),
+  db.prepare("CREATE TABLE IF NOT EXISTS yape_closed_windows (order_id TEXT PRIMARY KEY, closed_at INTEGER NOT NULL)"),
+  db.prepare("CREATE TRIGGER IF NOT EXISTS yape_close_paid_window AFTER UPDATE OF payment_id ON yape_orders WHEN OLD.payment_id IS NULL AND NEW.payment_id IS NOT NULL AND NEW.status IN ('paid','delivered') BEGIN INSERT OR IGNORE INTO yape_closed_windows(order_id,closed_at) VALUES(NEW.id,MAX(NEW.created,"+clock+")); END"),
+  db.prepare("INSERT OR IGNORE INTO yape_closed_windows(order_id,closed_at) SELECT o.id,MAX(o.created,COALESCE(a.approved_at,m.approved_at,"+clock+")) FROM yape_orders o LEFT JOIN yape_auto_audit a ON a.order_id=o.id LEFT JOIN yape_approval_audit m ON m.order_id=o.id WHERE o.status IN ('paid','delivered') AND o.payment_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM yape_security_migrations WHERE name='close-paid-window-v1')"),
+  db.prepare("INSERT OR IGNORE INTO yape_security_migrations(name) VALUES('close-paid-window-v1')"),
   db.prepare("CREATE INDEX IF NOT EXISTS yape_orders_user_code_submitted ON yape_orders(user_id,code,submitted)"),
   db.prepare("CREATE TRIGGER IF NOT EXISTS yape_payment_consume AFTER UPDATE OF payment_id ON yape_orders WHEN OLD.payment_id IS NULL AND NEW.payment_id IS NOT NULL BEGIN UPDATE yape_inbox SET status='used' WHERE id=NEW.payment_id AND status='review'; END"),
   db.prepare("CREATE TRIGGER IF NOT EXISTS yape_payment_immutable BEFORE UPDATE OF payment_id ON yape_orders WHEN OLD.payment_id IS NOT NULL AND NEW.payment_id IS NOT OLD.payment_id BEGIN SELECT RAISE(ABORT,'El pago ya fue asignado'); END"),
@@ -21,12 +26,12 @@ export function autoEnabled(env){return env.YAPE_CHECKOUT_ENABLED==='true'&&env.
 // A direct Yape notification is authenticated by the webhook. Exact amount,
 // code, time and a single possible checkout are required; ambiguity goes to review.
 const match="p.cents=yape_orders.cents AND p.code=yape_orders.code AND p.received BETWEEN yape_orders.created AND yape_orders.expires AND p.status='review' AND NOT EXISTS(SELECT 1 FROM yape_orders used WHERE used.payment_id=p.id)";
-const overlap="other.id<>yape_orders.id AND other.cents=p.cents AND p.received BETWEEN other.created AND other.expires AND NOT EXISTS(SELECT 1 FROM yape_cancel_audit ca WHERE ca.order_id=other.id AND ca.cancelled_at<p.received)";
+const overlap="other.id<>yape_orders.id AND other.cents=p.cents AND p.received BETWEEN other.created AND other.expires AND NOT EXISTS(SELECT 1 FROM yape_cancel_audit ca WHERE ca.order_id=other.id AND ca.cancelled_at<p.received) AND NOT EXISTS(SELECT 1 FROM yape_closed_windows cw WHERE cw.order_id=other.id AND cw.closed_at<p.received)";
 export async function autoDiagnostics(env,orderId){
  const db=env.DB;
  const o=await db.prepare("SELECT id,status,cents,code,created,expires,submitted,payment_id,bank_ref FROM yape_orders WHERE id=?").bind(orderId).first();
  if(!o)return null;
- const stats=await db.prepare("SELECT COUNT(*) AS amount_count,COALESCE(SUM(CASE WHEN p.code=? AND p.status='review' AND NOT EXISTS(SELECT 1 FROM yape_orders used WHERE used.payment_id=p.id) THEN 1 ELSE 0 END),0) AS candidates,COALESCE(SUM(CASE WHEN EXISTS(SELECT 1 FROM yape_orders other WHERE other.id<>? AND other.cents=p.cents AND p.received BETWEEN other.created AND other.expires AND NOT EXISTS(SELECT 1 FROM yape_cancel_audit ca WHERE ca.order_id=other.id AND ca.cancelled_at<p.received)) THEN 1 ELSE 0 END),0) AS ambiguous FROM yape_inbox p WHERE p.cents=? AND p.received BETWEEN ? AND ?").bind(o.code,o.id,o.cents,o.created,o.expires).first();
+ const stats=await db.prepare("SELECT COUNT(*) AS amount_count,COALESCE(SUM(CASE WHEN p.code=? AND p.status='review' AND NOT EXISTS(SELECT 1 FROM yape_orders used WHERE used.payment_id=p.id) THEN 1 ELSE 0 END),0) AS candidates,COALESCE(SUM(CASE WHEN EXISTS(SELECT 1 FROM yape_orders other WHERE other.id<>? AND other.cents=p.cents AND p.received BETWEEN other.created AND other.expires AND NOT EXISTS(SELECT 1 FROM yape_cancel_audit ca WHERE ca.order_id=other.id AND ca.cancelled_at<p.received) AND NOT EXISTS(SELECT 1 FROM yape_closed_windows cw WHERE cw.order_id=other.id AND cw.closed_at<p.received)) THEN 1 ELSE 0 END),0) AS ambiguous FROM yape_inbox p WHERE p.cents=? AND p.received BETWEEN ? AND ?").bind(o.code,o.id,o.cents,o.created,o.expires).first();
  const bank=await db.prepare("SELECT 1 AS found FROM bank_payment_claims WHERE order_id=?").bind(orderId).first();
  const enabled=autoEnabled(env),submittedInTime=o.submitted!=null&&o.submitted>=o.created&&o.submitted<=o.expires;
  const blockers=[];if(!enabled)blockers.push('Modo automático deshabilitado');if(o.status!=='review')blockers.push('Pedido no está en revisión');if(!o.code||!submittedInTime)blockers.push('Código ausente o fuera del plazo');if(bank||o.bank_ref||o.payment_id)blockers.push('Pago previamente vinculado o interbancario');if(stats.candidates!==1)blockers.push('No hay una única notificación válida');if(stats.amount_count!==1)blockers.push('El importe no identifica un único abono dentro del plazo');if(stats.ambiguous!==0)blockers.push('Otros pedidos del mismo importe coincidieron en el tiempo');
