@@ -199,7 +199,10 @@ export async function onRequest({request,env}){
    const emergency=await emergencyPaused(env.DB);
    const syncTable=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='ciru_sync_health'").first();
    const syncHealth=syncTable?await env.DB.prepare('SELECT started,finished,checked,delivered,errors FROM ciru_sync_health WHERE id=1').first():null;
-   return json({syncConfigured:typeof env.CIRU_SYNC_SECRET==='string'&&env.CIRU_SYNC_SECRET.length>=32,syncHealth,message:MESSAGE,emergencyPaused:emergency,live:enabled(env)&&!emergency,messageConfigured:messageConfigured(),eligible:eligible.map(({id,name,cents,category,unit,min_qty,max_qty,sku})=>({id,name,cents,category,unit,min_qty,max_qty,sku,bundleQty:/^evo-max-[1-6]-7$/.test(sku||'')?min_qty:null})),mappings,paid});
+   const heartbeatTable=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='yape_heartbeat'").first();
+   const heartbeat=heartbeatTable?await env.DB.prepare('SELECT received FROM yape_heartbeat WHERE id=1').first():null;
+   const queueHealth=await env.DB.prepare('SELECT finished,checked,delivered,errors FROM ciru_queue_health WHERE id=1').first();
+   return json({syncConfigured:typeof env.CIRU_SYNC_SECRET==='string'&&env.CIRU_SYNC_SECRET.length>=32,syncHealth,heartbeat:heartbeat?.received??null,queueHealth,message:MESSAGE,emergencyPaused:emergency,live:enabled(env)&&!emergency,messageConfigured:messageConfigured(),eligible:eligible.map(({id,name,cents,category,unit,min_qty,max_qty,sku})=>({id,name,cents,category,unit,min_qty,max_qty,sku,bundleQty:/^evo-max-[1-6]-7$/.test(sku||'')?min_qty:null})),mappings,paid});
   }
   if(request.method!=='POST'||request.headers.get('Origin')!==ORIGIN)return json({error:'Solicitud no autorizada'},403);
   const raw=await request.text();if(raw.length>4000)return json({error:'Solicitud demasiado larga'},400);
@@ -234,11 +237,15 @@ export async function onRequest({request,env}){
 export async function recoverySchema(db){
  await db.batch([
   db.prepare("CREATE TABLE IF NOT EXISTS ciru_recovery (order_id TEXT PRIMARY KEY, attempted INTEGER NOT NULL, error TEXT NOT NULL)"),
+  db.prepare("CREATE TABLE IF NOT EXISTS ciru_queue_health (id INTEGER PRIMARY KEY CHECK(id=1), finished INTEGER NOT NULL, checked INTEGER NOT NULL, delivered INTEGER NOT NULL, errors INTEGER NOT NULL)"),
   db.prepare("CREATE TABLE IF NOT EXISTS ciru_dispatch (order_id TEXT PRIMARY KEY, reference TEXT NOT NULL UNIQUE, provider_id TEXT NOT NULL, quantity INTEGER NOT NULL, state TEXT NOT NULL, remote_id TEXT, remote_state TEXT, updated INTEGER NOT NULL)")
  ]);
+ // Queue the delivery atomically with payment confirmation, before any external call.
+ const orders=await db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='yape_orders'").first();
+ if(orders)await db.prepare("CREATE TRIGGER IF NOT EXISTS ciru_enqueue_paid_v1 AFTER UPDATE OF status,payment_id ON yape_orders WHEN OLD.payment_id IS NULL AND NEW.payment_id IS NOT NULL AND NEW.status='paid' AND NEW.product_id>0 BEGIN INSERT OR IGNORE INTO ciru_recovery(order_id,attempted,error) VALUES(NEW.id,CAST(strftime('%s','now') AS INTEGER)*1000,'Pago confirmado; envío automático en cola.'); END").run();
 }
 export async function dispatchPaidOrder(env,orderId){
- const response=await dispatchPaidOrderCore(env,orderId);
+ let response;try{response=await dispatchPaidOrderCore(env,orderId)}catch(e){console.error('Ciru dispatch failed before result',e?.name);response=json({error:'No se pudo iniciar el envío automático. Se conserva el pedido pagado.'},502)}
  if(env.DB&&typeof orderId==='string'&&/^[a-f0-9-]{36}$/i.test(orderId)){
   try{await recoverySchema(env.DB);if(response.ok){await env.DB.prepare('DELETE FROM ciru_recovery WHERE order_id=?').bind(orderId).run();}else{
    const data=await response.clone().json();
@@ -276,12 +283,13 @@ export async function processSupplierQueue(env,{reconcileOnly=false}={}){
  await env.DB.prepare("UPDATE ciru_dispatch SET state='needs_review',updated=? WHERE state='sending' AND remote_id IS NULL AND updated<=?").bind(Date.now(),Date.now()-120000).run();
  // Read-only delivery reconciliation is safe even if new sales have been disabled.
  const pending=(await env.DB.prepare("SELECT d.order_id FROM ciru_dispatch d JOIN yape_orders o ON o.id=d.order_id WHERE o.status='paid' AND o.payment_id IS NOT NULL AND d.remote_id IS NOT NULL AND d.state='submitted' AND d.updated<=? ORDER BY d.updated,d.order_id LIMIT 8").bind(Date.now()-20000).all()).results;
- const recovery=reconcileOnly?Promise.resolve():recoverPendingOrders(env).catch(e=>console.error('Ciru recovery failed',e?.name));
+ let recoveryError=0;const recovery=reconcileOnly?Promise.resolve():recoverPendingOrders(env).catch(e=>{recoveryError=1;console.error('Ciru recovery failed',e?.name)});
  const results=[];
  for(let i=0;i<pending.length;i+=4)results.push(...await Promise.allSettled(pending.slice(i,i+4).map(row=>syncDelivery(env,row.order_id))));
  await recovery;
- const referralRewards=await settleReferralRewards(env.DB);
- const summary={referralRewards,queued:pending.length,checked:results.filter(x=>x.status==='fulfilled'&&x.value.checked).length,delivered:results.filter(x=>x.status==='fulfilled'&&x.value.checked&&x.value.state==='delivered').length,errors:results.filter(x=>x.status==='rejected').length};
+ let referralRewards=0;try{referralRewards=await settleReferralRewards(env.DB)}catch(e){console.error('Referral settlement failed',e?.name)}
+ const summary={referralRewards,queued:pending.length,checked:results.filter(x=>x.status==='fulfilled'&&x.value.checked).length,delivered:results.filter(x=>x.status==='fulfilled'&&x.value.checked&&x.value.state==='delivered').length,errors:recoveryError+results.filter(x=>x.status==='rejected').length};
+ if(!reconcileOnly)await env.DB.prepare('INSERT INTO ciru_queue_health(id,finished,checked,delivered,errors) VALUES(1,?,?,?,?) ON CONFLICT(id) DO UPDATE SET finished=excluded.finished,checked=excluded.checked,delivered=excluded.delivered,errors=excluded.errors').bind(Date.now(),summary.checked,summary.delivered,summary.errors).run();
  return summary;
 }
 
