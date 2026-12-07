@@ -95,9 +95,9 @@ async function readReceipt(value){
  }catch{return null}
 }
 // A three-digit code is not globally unique. Keep one open payment window per exact amount.
-const amountFree="NOT EXISTS(SELECT 1 FROM yape_orders existing WHERE existing.cents=? AND existing.expires>=? AND NOT EXISTS(SELECT 1 FROM yape_cancel_audit ca WHERE ca.order_id=existing.id AND ca.cancelled_at<?))";
+const amountFree="NOT EXISTS(SELECT 1 FROM yape_orders existing WHERE existing.cents=? AND existing.expires>=? AND NOT EXISTS(SELECT 1 FROM (SELECT ? AS cutoff) t WHERE EXISTS(SELECT 1 FROM yape_cancel_audit ca WHERE ca.order_id=existing.id AND ca.cancelled_at<t.cutoff) OR EXISTS(SELECT 1 FROM yape_closed_windows cw WHERE cw.order_id=existing.id AND cw.closed_at<t.cutoff)))";
 async function amountBusy(db,cents,now){return !(await db.prepare("SELECT CASE WHEN "+amountFree+" THEN 1 ELSE 0 END AS free").bind(cents,now,now).first())?.free}
-const busyAmount=()=>json({error:'Hay otro pedido reciente con este importe. No realices pagos. Intenta nuevamente cuando termine su plazo (máximo 15 minutos).',code:'AMOUNT_BUSY'},409);
+const busyAmount=()=>json({error:'Hay un pago por Yape del mismo importe aún pendiente de confirmación. Podrás intentar nuevamente cuando se confirme, se cancele o venza su plazo (máximo 15 minutos). No realices pagos todavía.',code:'AMOUNT_BUSY'},409);
 async function approvedResult(env,orderId,message){
  const order=await env.DB.prepare('SELECT product_id FROM yape_orders WHERE id=?').bind(orderId).first();
  if(order?.product_id===0)return json({ok:true,status:'paid',message:'Recarga de billetera acreditada.'});
