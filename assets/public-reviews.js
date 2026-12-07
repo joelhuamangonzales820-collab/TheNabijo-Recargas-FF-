@@ -16,7 +16,7 @@ async function load(append=false){
   const identity=node('div',undefined,'review-person'),fallback=node('span',Array.from(v.alias||'Cliente')[0].toUpperCase(),'review-avatar review-avatar-fallback');
   identity.append(fallback,node('strong',v.alias||'Cliente anónimo'));
   if(v.photo){const img=node('img',undefined,'review-avatar');img.alt='';img.loading='lazy';img.hidden=true;img.onload=()=>{img.hidden=false;fallback.hidden=true};img.onerror=()=>{img.hidden=true;fallback.hidden=false};img.src=v.photo;identity.prepend(img)}
-  top.append(rating,node('small','Compra verificada'));card.append(identity,top);if(v.comment)card.append(node('p',v.comment));card.append(node('small',new Date(v.rated_at).toLocaleDateString('es-PE',{timeZone:'America/Lima'})));list.append(card);
+  top.append(rating,node('small','Compra verificada'));card.append(identity,top);if(v.comment)card.append(node('p',v.comment));if(v.corrected)card.append(node('small','Calificación corregida por administración'));card.append(node('small',new Date(v.rated_at).toLocaleDateString('es-PE',{timeZone:'America/Lima'})));list.append(card);
  }
  next=j.next;more.hidden=next===null;status.textContent=list.children.length?'':'Todavía no hay opiniones públicas.';
  }catch(e){if(!append){score.textContent='Valoraciones no disponibles';count.textContent='';stars.style.setProperty('--fill','0%')}status.textContent='No se pudieron cargar las opiniones. Intenta recargar.'}
