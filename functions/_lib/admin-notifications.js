@@ -84,6 +84,8 @@ export async function adminNotifications(r,db,u){
  }catch(e){console.error('Notification dismissal failed',String(e?.message||e));return json({error:'No se pudo eliminar el aviso'},503)}
  }else if(request?.all!==true||request.category!==undefined&&!categories.includes(request.category))return json({error:'Categoría inválida'},400);
  }
+ const requested=Number(new URL(r.url).searchParams.get('limit')||50);
+ const limit=Number.isSafeInteger(requested)?Math.min(500,Math.max(50,requested)):50;
  const counts={},events=[],errors={};let unread=0;
  for(const key of categories){
  try{
@@ -95,13 +97,13 @@ export async function adminNotifications(r,db,u){
  const local=[];let total=0,unseen=0;
  for(const q of queries){
   try{
-   const rows=await db.prepare("SELECT f.*,COUNT(*) OVER() AS source_total,SUM(f.unread) OVER() AS source_unread FROM ("+q.sql+") f ORDER BY unread DESC,occurred DESC,id LIMIT 50").bind(...q.args).all();
+   const rows=await db.prepare("SELECT f.*,COUNT(*) OVER() AS source_total,SUM(f.unread) OVER() AS source_unread FROM ("+q.sql+") f ORDER BY occurred DESC,id LIMIT ?").bind(...q.args,limit).all();
    if(rows.results.length){total+=Number(rows.results[0].source_total);unseen+=Number(rows.results[0].source_unread)}
    local.push(...rows.results.map(({source_total,source_unread,...e})=>({...e,category:key})));
   }catch(e){console.error('Notification source failed',key,e?.name);errors[key]='No se pudo cargar una fuente de esta categoría.'}
  }
- local.sort((a,b)=>b.unread-a.unread||b.occurred-a.occurred||a.id.localeCompare(b.id));events.push(...local.slice(0,50));counts[key]={total,unread:unseen};unread+=unseen;
+ local.sort((a,b)=>Number(b.kind==='reservation')-Number(a.kind==='reservation')||b.occurred-a.occurred||a.id.localeCompare(b.id));events.push(...local.slice(0,limit));counts[key]={total,unread:unseen};unread+=unseen;
  }catch(e){console.error('Notification category failed',key,String(e?.message||e));errors[key]='No se pudo cargar esta categoría. Reintenta.'}
  }
- return json({unread,counts,events,errors,...(request?.dismiss?{dismissed:request.dismiss}:{})});
+ return json({unread,counts,events,errors,limit,hasMore:categories.some(k=>(counts[k]?.total||0)>limit),...(request?.dismiss?{dismissed:request.dismiss}:{})});
 }
