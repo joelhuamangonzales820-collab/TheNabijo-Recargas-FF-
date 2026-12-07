@@ -6,11 +6,15 @@ export function notificationQueries(names,uid,now){
  const add=(key,sql,args)=>groups[key].push({sql,args});
  const customer="COALESCE(a.alias,NULLIF(a.name,''),'Cliente')";
  add('accounts',"SELECT 'customer:'||a.user_id AS id,'customer' AS kind,"+customer+" AS customer,'' AS detail,NULL AS cents,a.registered_at AS occurred FROM customer_accounts a WHERE a.registered_at>=? AND a.user_id<>?",[since,uid]);
- // Compute birthdays using ordinary date comparisons, rather than a recursive SQL CTE.
+ // Resolve at most two birthday years in the 30-day Lima window, without a large UNION.
  if(names.has('birthday_profiles')){
- const today=new Date(now-18000000);const dates=Array.from({length:30},(_,i)=>new Date(today.getTime()-i*86400000).toISOString().slice(0,10));
- const days=dates.map(()=> 'SELECT ? AS day').join(' UNION ALL ');
- add('accounts',"SELECT 'birthday:'||b.user_id||':'||substr(d.day,1,4) AS id,'birthday' AS kind,"+customer+" AS customer,d.day AS detail,NULL AS cents,CAST(strftime('%s',d.day||' 05:00:00') AS INTEGER)*1000 AS occurred FROM birthday_profiles b JOIN customer_accounts a ON a.user_id=b.user_id JOIN ("+days+") d ON (substr(b.birth_date,6)=substr(d.day,6) OR (substr(b.birth_date,6)='02-29' AND substr(d.day,6)='03-01' AND strftime('%m-%d',date(d.day,'-1 day'))='02-28')) WHERE b.recorded_at<CAST(strftime('%s',d.day||' 05:00:00') AS INTEGER)*1000+86400000 AND a.user_id<>?",[...dates,uid]);
+ const today=new Date(now-18000000),last=today.toISOString().slice(0,10),first=new Date(today.getTime()-29*86400000).toISOString().slice(0,10);
+ const years=[...new Set([first.slice(0,4),last.slice(0,4)])];
+ for(const year of years){
+ const n=Number(year),leap=n%4===0&&(n%100!==0||n%400===0);
+ const day="(?||'-'||CASE WHEN substr(b.birth_date,6)='02-29' AND ?=0 THEN '03-01' ELSE substr(b.birth_date,6) END)";
+ add('accounts',"SELECT 'birthday:'||d.user_id||':'||substr(d.day,1,4) AS id,'birthday' AS kind,d.customer AS customer,d.day AS detail,NULL AS cents,CAST(strftime('%s',d.day||' 05:00:00') AS INTEGER)*1000 AS occurred FROM (SELECT b.user_id,b.recorded_at,"+customer+" AS customer,"+day+" AS day FROM birthday_profiles b JOIN customer_accounts a ON a.user_id=b.user_id WHERE a.user_id<>?) d WHERE d.day BETWEEN ? AND ? AND d.recorded_at<CAST(strftime('%s',d.day||' 05:00:00') AS INTEGER)*1000+86400000",[year,leap?1:0,uid,first,last]);
+ }
  }
  if(names.has('birthday_claims'))add('accounts',"SELECT 'claim:'||c.user_id||':'||c.year AS id,'claim' AS kind,"+customer+" AS customer,'' AS detail,NULL AS cents,c.requested_at AS occurred FROM birthday_claims c LEFT JOIN customer_accounts a ON a.user_id=c.user_id WHERE c.requested_at>=? AND c.status='pending'",[since]);
  if(names.has('yape_orders')){
@@ -105,12 +109,12 @@ export async function adminNotifications(r,db,u){
  sources.forEach((q,i)=>{
  if(q.key!==key)return;
  const result=outcomes[i];
- if(result?.status!=='fulfilled'||result.value.success===false||!Array.isArray(result.value.results)){errors[key]='No se pudo cargar una fuente de esta categoría.';return}
+ if(result?.status!=='fulfilled'||result.value.success===false||!Array.isArray(result.value.results)){errors[key]='No se pudo cargar una fuente de esta categoría.';console.error('Notification source failed',key,i,String(result?.reason?.message||result?.value?.error||'unknown').slice(0,300));return}
  const rows=result.value.results;
  if(rows.length){total+=Number(rows[0].source_total)||0;unseen+=Number(rows[0].source_unread)||0;}
  local.push(...rows.map(({source_total,source_unread,...e})=>({...e,category:key})));
  });
- local.sort((a,b)=>Number(b.kind==='reservation')-Number(a.kind==='reservation')||b.occurred-a.occurred||a.id.localeCompare(b.id));events.push(...local.slice(0,limit));counts[key]={total,unread:unseen};unread+=unseen;
+ local.sort((a,b)=>Number(b.unread)-Number(a.unread)||b.occurred-a.occurred||a.id.localeCompare(b.id));events.push(...local.slice(0,limit));counts[key]={total,unread:unseen};unread+=unseen;
  }
  return json({unread,counts,events,errors,limit,hasMore:categories.some(k=>(counts[k]?.total||0)>limit),...(request?.dismiss?{dismissed:request.dismiss}:{})});
 }
