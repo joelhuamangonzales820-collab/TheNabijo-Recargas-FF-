@@ -178,9 +178,10 @@ function walletOption(o,label='PAGAR CON SALDO DE MI BILLETERA'){
   return button;
 }
 function render(o){
-  show('Selecciona tu método de pago.');
+  show(o.walletOnly?'Compra con saldo de billetera. No realices transferencias por Yape.':'Selecciona tu método de pago.');
   const summary=node('div',undefined,'yp-summary');summary.append(node('p',o.product||document.querySelector('#producto')?.textContent||'Tu pedido'),node('p','Total a pagar'),node('strong','S/ '+(o.cents/100).toFixed(2)));if(o.discountCent>0)summary.append(node('p',(o.campaign||'Descuento')+' · Ahorro S/ '+(o.discountCent/100).toFixed(2)));section.append(summary);
   const timer=node('div',undefined,'yp-countdown'),clock=node('strong','15:00');timer.append(node('span','Tiempo para pagar'),clock);section.append(timer);
+  if(o.walletOnly){walletOption(o,'PAGAR CON MI SALDO');cancelOrderOption(o);startCountdown(o,timer,clock);return;}
   const heading=node('h3','Método de pago','yp-choice-title'),methods=node('div',undefined,'yp-choice-grid');methods.setAttribute('role','group');methods.setAttribute('aria-label','Método de pago');
   const yape=node('button',undefined,'yp-choice'),wallet=node('button',undefined,'yp-choice'),balance=node('strong','Consultando…','yp-choice-balance');yape.type=wallet.type='button';const yapeLogo=node('img',undefined,'yp-official-logo');yapeLogo.src='/assets/yape-logo.svg';yapeLogo.alt='Yape';yapeLogo.width=64;yapeLogo.height=64;yape.append(yapeLogo);wallet.append(node('span','◈ Mi saldo'),balance);methods.append(yape,wallet);
   const hint=node('p','Elige un método para continuar','yp-choice-hint');hint.setAttribute('role','status');section.append(heading,methods,hint);
@@ -193,6 +194,7 @@ function render(o){
   startCountdown(o,timer,clock);
 }
 function renderYape(o){
+  if(o.walletOnly){render(o);return;}
   if(o.paidDeclared===true){renderYapeCode(o);return;}
   show('Escanea el QR o copia el número. Transfiere únicamente el importe exacto.');
   const summary=node('div',undefined,'yp-summary');
@@ -215,6 +217,7 @@ function renderYape(o){
   startCountdown(o,timer,clock);
 }
 function renderYapeCode(o){
+  if(o.walletOnly){render(o);return;}
   show('Verificación de pago por Yape');
   const summary=node('div',undefined,'yp-summary');
   summary.append(node('p',o.product||'Tu pedido'),node('p','Importe del pedido'),node('strong','S/ '+(o.cents/100).toFixed(2)));section.append(summary);
@@ -247,14 +250,17 @@ pay.onclick=async()=>{
     if(prior.paidDeclared!==true&&!matchesBase(prior,expectedBaseCents)){priceConflict(prior,expectedBaseCents);return;}
     price.textContent='S/ '+(prior.cents/100).toFixed(2);if(prior.paidDeclared===true)renderYapeCode(prior);else render(prior);return;
   }
+  async function startCheckout(walletOnly=false){
   setBusy(true);show('Preparando pedido…');
   try{
-    const o=await call({action:'start',productId,quantity,playerId,expectedBaseCents,coupon:document.querySelector('#tn-coupon-code')?.value.trim()||'',mailboxEmpty:document.querySelector('#mailbox-empty')?.checked===true});
+    const o=await call({action:'start',productId,quantity,playerId,expectedBaseCents,coupon:document.querySelector('#tn-coupon-code')?.value.trim()||'',mailboxEmpty:document.querySelector('#mailbox-empty')?.checked===true,walletOnly});
     o.productId=productId;o.playerId=playerId;o.quantity=quantity;remember(o);
     if(my!==epoch||!dialog.open)return;
     if(!matchesBase(o,expectedBaseCents)){priceConflict(o,expectedBaseCents);return;}
     price.textContent='S/ '+(o.cents/100).toFixed(2);render(o);
-  }catch(e){if(my===epoch){show(e.message);if(e.code==='SECURITY_LOCK'){const help=node('div');window.showSecuritySupport(help,e);section.replaceChildren(help)}pay.disabled=false}}
+  }catch(e){if(my===epoch){show(e.message);if(e.code==='SECURITY_LOCK'){const help=node('div');window.showSecuritySupport(help,e);section.replaceChildren(help)}else if(e.code==='AMOUNT_BUSY'&&!walletOnly){const useWallet=node('button','COMPRAR CON MI SALDO SIN ESPERAR','yp-primary');useWallet.type='button';useWallet.onclick=()=>{if(!busy&&my===epoch){useWallet.disabled=true;void startCheckout(true)}};section.append(useWallet)}else if(e.code==='INSUFFICIENT_BALANCE'&&walletOnly){const link=node('a','Recargar mi billetera');link.href='/billetera.html?recargar=1';section.append(link)}pay.disabled=false}}
   finally{if(my===epoch)setBusy(false)}
+  }
+  await startCheckout();
 };
 })();
