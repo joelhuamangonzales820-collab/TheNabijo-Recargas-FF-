@@ -3,7 +3,8 @@ const headers={'Cache-Control':'private, no-store, max-age=0','X-Content-Type-Op
 const root='https://github.com/joelhuamangonzales820-collab/TheNabijo-Recargas-FF-';
 const esc=v=>String(v??'—').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 export function backupState(marker,now){
- if(!marker||marker.version!==1||marker.localRestore!==true||!Number.isSafeInteger(marker.verifiedAt)||marker.verifiedAt<=0||marker.verifiedAt>now+60000||typeof marker.key!=='string'||!/^d1\/[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{6}Z-[0-9]+\.sql\.gpg$/.test(marker.key))return 'unknown';
+ if(!marker||![1,2].includes(marker.version)||marker.localRestore!==true||!Number.isSafeInteger(marker.verifiedAt)||marker.verifiedAt<=0||marker.verifiedAt>now+60000||typeof marker.key!=='string'||!/^d1\/[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{6}Z-[0-9]+\.sql\.gpg$/.test(marker.key))return 'unknown';
+ if(marker.version===2&&(!Number.isSafeInteger(marker.encryptedBytes)||marker.encryptedBytes<1||!/^[a-f0-9]{64}$/.test(marker.sha256||'')))return 'unknown';
  const age=now-marker.verifiedAt;return age>48*3600000?'bad':age>30*3600000?'warn':'good';
 }
 export async function backupSummary(env){
@@ -12,8 +13,8 @@ export async function backupSummary(env){
   const obj=await env.BACKUPS.get('status/latest.json');
   if(obj&&obj.size<=4096){marker=JSON.parse(await obj.text());state=backupState(marker,Date.now());
    const file=state!=='unknown'?await env.BACKUPS.head(marker.key):null;
-   if(state!=='unknown'&&(!file||!Number.isSafeInteger(file.size)||file.size<=0)){state='bad';reason='El archivo del último respaldo ya no está disponible.'}
-   else reason=state==='unknown'?'Registro de verificación inválido.':'Última copia y ensayo local registrados; no acredita restauración en D1 de producción.';
+   if(state!=='unknown'&&(!file||!Number.isSafeInteger(file.size)||file.size<=0||(marker.version===2&&file.size!==marker.encryptedBytes))){state='bad';reason='El archivo del último respaldo falta, está vacío o su tamaño no coincide.'}
+   else reason=state==='unknown'?'Registro de verificación inválido.':'Última copia y ensayo local registrados; el tamaño del objeto se comprueba si hay metadatos. No acredita restauración en D1 de producción.';
   }else reason='Todavía no hay un registro de copia verificada.';
  }catch{state='unknown';marker=null;reason='No se pudo consultar el almacenamiento privado.'}}
  return {marker,state,reason};
