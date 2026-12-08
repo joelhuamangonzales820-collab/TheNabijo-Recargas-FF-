@@ -54,6 +54,6 @@ jobs:
           python3 scripts/verify-d1-backup.py "$work/restored.sql"
           rm -f "$work/restored.sql"
           # Publish only a non-personal verification marker inside the private bucket.
-          python3 -c 'import json,time,sys; print(json.dumps({"version":1,"verifiedAt":int(time.time()*1000),"key":sys.argv[1],"run":sys.argv[2],"localRestore":True}))' "${object#*/}" "$GITHUB_RUN_ID" >"$work/status.json"
+          python3 -c 'import hashlib,json,os,time,sys; p=sys.argv[3]; f=open(p,"rb"); digest=hashlib.file_digest(f,"sha256").hexdigest(); f.close(); print(json.dumps({"version":2,"verifiedAt":int(time.time()*1000),"key":sys.argv[1],"run":sys.argv[2],"localRestore":True,"encryptedBytes":os.path.getsize(p),"sha256":digest}))' "${object#*/}" "$GITHUB_RUN_ID" "$work/remote.gpg" >"$work/status.json"
           npx --yes wrangler@4 r2 object put "$BACKUP_R2_BUCKET/status/latest.json" --remote --file="$work/status.json" --content-type=application/json >"$work/status.log" 2>&1 || { echo 'Copia verificada, pero no se pudo registrar su estado.'; exit 1; }
           echo 'Copia cifrada y restauración local verificadas. Falta ensayo D1 y conciliación antes de una recuperación real.'
