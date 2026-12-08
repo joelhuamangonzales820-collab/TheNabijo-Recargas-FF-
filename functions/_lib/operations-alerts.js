@@ -1,7 +1,8 @@
 import {operationsSixoStatus,operationsSupplierStatus} from '../api/ciru.js';
 import {backupSummary} from '../respaldos.js';
+import {backupSummary} from '../respaldos.js';
 const MIN=60000;
-export const criticalLabels={macro_offline:'MacroDroid sin señal reciente',yape_disabled:'Verificación automática de Yape deshabilitada',supplier_unavailable:'CiruStore no responde',supplier_low:'Saldo de CiruStore bajo o insuficiente',supplier_plan:'Plan o despacho de CiruStore no disponible',delivery_issue:'Pedidos pagados requieren atención',sync_error:'Error en la sincronización de entregas',sixo_unavailable:'Sixolabs sin conexión o permiso de pedidos',backup_stale:'Respaldo D1 vencido o no verificable'};
+export const criticalLabels={macro_offline:'MacroDroid sin señal reciente',yape_disabled:'Verificación automática de Yape deshabilitada',supplier_unavailable:'CiruStore no responde',supplier_low:'Saldo de CiruStore bajo o insuficiente',supplier_plan:'Plan o despacho de CiruStore no disponible',delivery_issue:'Pedidos pagados requieren atención',sync_error:'Error en la sincronización de entregas',sixo_unavailable:'Sixolabs sin respuesta o permiso de pedidos',sixo_pass:'Disponibilidad del pase no confirmada',backup_stale:'Respaldo D1 vencido o sin verificar',security_locks:'Tres o más cuentas con bloqueo de seguridad activo',supplier_price_rise:'CiruStore: aumento de costo detectado',sixo_unavailable:'Sixolabs sin conexión o permiso de pedidos',backup_stale:'Respaldo D1 vencido o no verificable'};
 export async function collectCriticalAlerts(env,result){
  const db=env.DB,now=Date.now();
  await db.batch([
@@ -29,6 +30,31 @@ export async function collectCriticalAlerts(env,result){
   backup_stale:backup?backup.state==='bad':null,
   sync_error:Number.isSafeInteger(result?.errors)?result.errors>0:null
  };
+ // Slow checks share the existing authenticated scheduler and never make purchases.
+ const slow=['sixo_unavailable','sixo_pass','backup_stale','security_locks','supplier_price_rise'];
+ const stateRows=(await db.prepare("SELECT kind,last_checked FROM operations_alert_state WHERE kind IN ('sixo_unavailable','sixo_pass','backup_stale','security_locks','supplier_price_rise')").all()).results;
+ const due=kind=>now-(stateRows.find(x=>x.kind===kind)?.last_checked||0)>=10*MIN;
+ if(due('sixo_unavailable')||due('sixo_pass')){
+  const s=await operationsSixoStatus(env);
+  if(s.configured){checks.sixo_unavailable=!s.ok||!s.permission;if(s.ok&&s.permission)checks.sixo_pass=!s.passReady;}
+ }
+ if(due('backup_stale')&&env.BACKUPS){const b=await backupSummary(env);checks.backup_stale=b.state==='bad'||b.state==='unknown';}
+ if(due('security_locks')&&names.has('yape_security_lock')){
+  const locks=await db.prepare("SELECT COUNT(*) AS n FROM (SELECT 1 FROM yape_security_lock WHERE blocked_until>? LIMIT 3)").bind(now).first();checks.security_locks=locks.n>=3;
+ }
+ // Independent price baseline; a genuine increase generates one event per changed snapshot.
+ if(due('supplier_price_rise')&&env.CIRU_API_KEY){
+  try{
+   const products=await evoProviderLimits(env,true);
+   await db.prepare("CREATE TABLE IF NOT EXISTS operations_price_baseline (id TEXT PRIMARY KEY,cents INTEGER NOT NULL,previous INTEGER,changed INTEGER NOT NULL)").run();
+   const previous=(await db.prepare("SELECT id,cents FROM operations_price_baseline").all()).results,known=new Map(previous.map(x=>[x.id,x.cents]));
+   const updates=[];let increase=false;
+   for(const p of products.values()){const old=known.get(p.id);if(old===p.precioCent)continue;if(old!==undefined&&p.precioCent>old)increase=true;updates.push(db.prepare("INSERT INTO operations_price_baseline(id,cents,previous,changed) VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET previous=operations_price_baseline.cents,cents=excluded.cents,changed=excluded.changed WHERE operations_price_baseline.cents<>excluded.cents").bind(p.id,p.precioCent,old??null,now));}
+   if(increase)updates.push(db.prepare("INSERT OR IGNORE INTO operations_alert_events(id,kind,occurred) VALUES(?,'supplier_price_rise',?)").bind('critical:supplier_price_rise:'+now,now));
+   for(let i=0;i<updates.length;i+=30)await db.batch(updates.slice(i,i+30));
+   checks.supplier_price_rise=false;
+  }catch(e){console.error('Price baseline unavailable',e?.name);checks.supplier_price_rise=false;}
+ }
  for(const [kind,failed] of Object.entries(checks)){
   if(failed===null)continue;
   // Two failed observations on distinct scheduled runs, then one incident until recovery.
