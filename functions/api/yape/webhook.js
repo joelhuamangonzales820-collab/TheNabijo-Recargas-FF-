@@ -4,9 +4,19 @@ export async function onRequestPost({request,env,waitUntil}){
 const reply=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store'}});
 if(!env.YAPE_WEBHOOK_SECRET||env.YAPE_WEBHOOK_SECRET.length<32||!env.DB)return reply({error:'Webhook no configurado'},503);
 const enc=new TextEncoder(),hash=async s=>new Uint8Array(await crypto.subtle.digest('SHA-256',enc.encode(s)));
-const a=await hash(request.headers.get('X-Webhook-Secret')||''),b=await hash(env.YAPE_WEBHOOK_SECRET);let diff=0;for(let i=0;i<a.length;i++)diff|=a[i]^b[i];if(diff)return reply({error:'No autorizado'},401);
+const supplied=request.headers.get('X-Webhook-Secret')||'';
+if(!supplied||supplied.length>1024)return reply({error:'No autorizado'},401);
+const a=await hash(supplied),b=await hash(env.YAPE_WEBHOOK_SECRET);let diff=0;for(let i=0;i<a.length;i++)diff|=a[i]^b[i];if(diff)return reply({error:'No autorizado'},401);
 try{
-const raw=await request.text();if(raw.length>4000)return reply({error:'Mensaje demasiado largo'},400);
+// Bound bytes before allocating a body, including chunked requests without Content-Length.
+const maxBytes=16000,declared=Number(request.headers.get('Content-Length')||0);
+if(!Number.isFinite(declared)||declared<0||declared>maxBytes)return reply({error:'Mensaje demasiado largo'},413);
+let raw='';if(request.body){
+ const reader=request.body.getReader(),decoder=new TextDecoder('utf-8',{fatal:true});let size=0;
+ try{while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>maxBytes){await reader.cancel();return reply({error:'Mensaje demasiado largo'},413)}raw+=decoder.decode(value,{stream:true});}raw+=decoder.decode();}
+ catch{return reply({error:'Mensaje inválido'},400)}finally{reader.releaseLock()}
+}
+if(raw.length>4000)return reply({error:'Mensaje demasiado largo'},400);
 const work=task=>waitUntil(task.catch(e=>console.error('Ciru queue operation failed',e?.name)));
 const reconcile=async()=>{
  const results=await Promise.allSettled([sweepVerifiedPayments(env,work),processSupplierQueue(env)]);
