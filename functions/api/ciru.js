@@ -100,7 +100,7 @@ export async function diamondAvailability(env,items){
  if(!enabled(env)||env.YAPE_CHECKOUT_ENABLED!=='true')return result;
  try{const [products,account]=await Promise.all([evoProviderLimits(env,true),ciru(env,'/saldo',undefined,5000)]);
  const margins=await priceSettings(env.DB);
- for(const local of items){const p=diamondProduct(local,products);if(p&&profitable(p.precioCent,local.cents,margins.diamonds)&&Number.isSafeInteger(account.saldoCent)&&account.saldoCent>=p.precioCent&&account.plan?.activo===true)result.set(local.id,p);}
+ for(const local of items){const p=diamondProduct(local,products);if(p&&profitable(p.precioCent,local.cents,local.id===6&&local.cents===12000&&Date.now()<Date.parse('2026-12-08T23:30:00-05:00')?Math.min(margins.diamonds,9):margins.diamonds)&&Number.isSafeInteger(account.saldoCent)&&account.saldoCent>=p.precioCent&&account.plan?.activo===true)result.set(local.id,p);}
  }catch{}return result;
 }
 export async function diamondCheckout(env,local,total){
