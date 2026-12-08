@@ -42,3 +42,16 @@ body.tn-owner-admin p{color:#d9cdb8}
 .tn-owner-admin .admin-nav button:not(:disabled){color:var(--ad-light);border-color:var(--ad-edge)!important;box-shadow:0 3px 0 #49351a,0 6px 14px #0005}
 .tn-owner-admin .owner-hero #admin-notifications-slot button:not(:disabled){background:linear-gradient(145deg,#45321a,#1b160f);color:var(--ad-light);border-color:var(--ad-edge);box-shadow:0 3px 0 #523a16}
 .tn-owner-admin .owner-emblem img{object-fit:contain;border-radius:12px}
+
+/* Navigation shortcuts: explicit contrast overrides global save/action button rules. */
+body.tn-owner-admin .admin-nav > :is(a,button){color:#fff0c5!important;background:linear-gradient(145deg,#392c1b,#1b160f)!important;border:1px solid #a78443!important;box-shadow:0 3px 0 #49351a,0 6px 14px #0005,inset 0 1px 0 #ffe3a333;min-height:74px;gap:12px;padding:13px 12px;line-height:1.35;font-weight:750;opacity:1;position:relative;isolation:isolate}
+body.tn-owner-admin .admin-nav > a[href="/"]{color:#21170c!important;background:linear-gradient(145deg,#ffecb5,#d3a248)!important;border-color:#fff0c5!important}
+body.tn-owner-admin .admin-nav > a[href="/campanas.html"]{background:linear-gradient(145deg,#543b1b,#21190f)!important;border-color:#edc773!important}
+body.tn-owner-admin .admin-nav > :is(a,button) .tn-admin-nav-label{flex:1;min-width:0;color:inherit!important;overflow-wrap:anywhere}
+body.tn-owner-admin .admin-nav > :is(a,button) .tn-admin-nav-icon{width:32px;height:32px;flex:0 0 32px;display:grid;place-items:center;border:1px solid #a7844370;border-radius:10px;background:linear-gradient(145deg,#604820,#23190e);box-shadow:inset 0 1px 0 #ffdc7d50,0 2px 4px #0008}
+body.tn-owner-admin .admin-nav > :is(a,button) .tn-admin-nav-icon svg{width:23px;height:23px;display:block;filter:drop-shadow(0 1px 1px #000b)}
+body.tn-owner-admin .admin-nav > a[href="/"] .tn-admin-nav-icon{background:linear-gradient(145deg,#fff1c6,#bf8c31);border-color:#96713d;box-shadow:inset 0 1px 0 #fff5d5,0 2px 4px #63430d50}
+body.tn-owner-admin .admin-nav > button:disabled{opacity:.72;cursor:wait;color:#fff0c5!important;transform:none;filter:none}
+body.tn-owner-admin .admin-nav > :is(a,button):focus-visible{outline:2px solid #fff0c5;outline-offset:3px}
+@media(max-width:550px){body.tn-owner-admin .admin-nav > :is(a,button){gap:8px;padding:11px 8px;font-size:12px;min-height:78px}body.tn-owner-admin .admin-nav > :is(a,button) .tn-admin-nav-icon{width:27px;height:27px;flex-basis:27px;border-radius:8px}body.tn-owner-admin .admin-nav > :is(a,button) .tn-admin-nav-icon svg{width:20px;height:20px}}
+@media(max-width:330px){body.tn-owner-admin .admin-nav{grid-template-columns:1fr}}
