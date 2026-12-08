@@ -1,6 +1,7 @@
-import {operationsSupplierStatus} from '../api/ciru.js';
+import {operationsSixoStatus,operationsSupplierStatus} from '../api/ciru.js';
+import {backupSummary} from '../respaldos.js';
 const MIN=60000;
-export const criticalLabels={macro_offline:'MacroDroid sin señal reciente',yape_disabled:'Verificación automática de Yape deshabilitada',supplier_unavailable:'CiruStore no responde',supplier_low:'Saldo de CiruStore bajo o insuficiente',supplier_plan:'Plan o despacho de CiruStore no disponible',delivery_issue:'Pedidos pagados requieren atención',sync_error:'Error en la sincronización de entregas'};
+export const criticalLabels={macro_offline:'MacroDroid sin señal reciente',yape_disabled:'Verificación automática de Yape deshabilitada',supplier_unavailable:'CiruStore no responde',supplier_low:'Saldo de CiruStore bajo o insuficiente',supplier_plan:'Plan o despacho de CiruStore no disponible',delivery_issue:'Pedidos pagados requieren atención',sync_error:'Error en la sincronización de entregas',sixo_unavailable:'Sixolabs sin conexión o permiso de pedidos',backup_stale:'Respaldo D1 vencido o no verificable'};
 export async function collectCriticalAlerts(env,result){
  const db=env.DB,now=Date.now();
  await db.batch([
@@ -10,10 +11,10 @@ export async function collectCriticalAlerts(env,result){
  ]);
  const names=new Set((await db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all()).results.map(x=>x.name));
  const read=async(table,sql)=>names.has(table)?await db.prepare(sql).first():null;
- const [hb,dispatch,provider]=await Promise.all([
+ const [hb,dispatch,provider,sixo,backup]=await Promise.all([
   read('yape_heartbeat','SELECT received FROM yape_heartbeat WHERE id=1'),
   names.has('yape_orders')?read('ciru_dispatch',"SELECT COUNT(*) AS n FROM ciru_dispatch d JOIN yape_orders o ON o.id=d.order_id WHERE o.status='paid' AND o.payment_id IS NOT NULL AND (d.state IN ('needs_review','failed','cancelled') OR d.remote_state IN ('fallido','cancelado'))"):null,
-  operationsSupplierStatus(env)
+  operationsSupplierStatus(env),operationsSixoStatus(env).catch(()=>null),backupSummary(env).catch(()=>null)
  ]);
  const configured=env.YAPE_CHECKOUT_ENABLED==='true'&&env.YAPE_AUTO_ENABLED!=='false'&&typeof env.YAPE_WEBHOOK_SECRET==='string'&&env.YAPE_WEBHOOK_SECRET.length>=32;
  const balanceKnown=provider.ok&&Number.isSafeInteger(provider.saldoCent)&&Number.isSafeInteger(provider.reserveCent)&&provider.reserveCent>=0;
@@ -24,6 +25,8 @@ export async function collectCriticalAlerts(env,result){
   supplier_low:balanceKnown?provider.saldoCent<=provider.reserveCent+2000:null,
   supplier_plan:provider.ok?!(provider.planActive&&provider.dispatchConfigured):null,
   delivery_issue:dispatch?dispatch.n>0:null,
+  sixo_unavailable:sixo?(!sixo.ok||!sixo.permission):null,
+  backup_stale:backup?backup.state==='bad':null,
   sync_error:Number.isSafeInteger(result?.errors)?result.errors>0:null
  };
  for(const [kind,failed] of Object.entries(checks)){
