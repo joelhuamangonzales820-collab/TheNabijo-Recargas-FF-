@@ -59,7 +59,7 @@ export async function supplierSalesOpen(env){
 // Read-only provider limits; never expose supplier prices or credentials in the public catalog.
 let evoLimitsCache=null;
 const DEFAULT_MARGIN=10;
-const marginGroup=p=>p.category==='diamonds'?'diamonds':p.sku==='evo-token'?'tokens':p.sku==='evo-crate'?'crates':/^evo-max-/.test(p.sku||'')?'maxeo':'passes';
+const marginGroup=p=>p.category==='diamonds'?'diamonds':['evo-token','evo-token-1000'].includes(p.sku)?'tokens':p.sku==='evo-crate'?'crates':/^evo-max-/.test(p.sku||'')?'maxeo':'passes';
 const groups=['diamonds','tokens','crates','maxeo','passes'];
 async function priceSettings(db){await db.prepare('CREATE TABLE IF NOT EXISTS ciru_price_settings (category TEXT PRIMARY KEY, margin INTEGER NOT NULL)').run();const rows=(await db.prepare('SELECT category,margin FROM ciru_price_settings').all()).results;return Object.fromEntries(groups.map(g=>[g,rows.find(r=>r.category===g)?.margin??DEFAULT_MARGIN]));}
 export function profitable(cost,sale,margin){return Number.isSafeInteger(cost)&&cost>0&&Number.isSafeInteger(sale)&&sale>0&&cost<sale&&cost<=Math.floor(sale*(100-margin)/100);}
@@ -120,6 +120,7 @@ export async function evoProviderLimits(env,fresh=false){
 }
 function isBooyah(local){return local.category==='passes'&&!local.unit&&/^pase\s+booyah$/i.test(String(local.name||'').trim())}
 export function evoSelection(local,quantity){
+ if(local.sku==='evo-token-1000')return {id:'token',quantity:1000,unit:true};
  if(isBooyah(local))return {id:'pase-booyah',quantity:1,unit:false};
  if(local.sku==='evo-token'||local.sku==='evo-crate')return {id:local.sku==='evo-crate'?'crate':'token',quantity,unit:true};
  const match=/^evo-max-([1-6])-7$/.exec(local.sku||'');
@@ -219,7 +220,7 @@ export async function onRequest({request,env}){
   }
   if(b.action==='map'){
    const p=eligible.find(x=>x.id===b.productId);
-   if(!p||p.category==='diamonds'||isBooyah(p)||p.unit||/^evo-max-[1-6]-7$/.test(p.sku||'')||typeof b.providerId!=='string'||!GIFT_PRODUCTS.has(b.providerId)||!Number.isSafeInteger(b.quantity)||b.quantity<1||b.quantity>10000||!Number.isSafeInteger(b.maxCost)||b.maxCost<1||b.maxCost>p.cents)return json({error:'Mapeo o límite de costo inválido'},400);
+   if(!p||p.category==='diamonds'||isBooyah(p)||p.unit||p.sku==='evo-token-1000'||/^evo-max-[1-6]-7$/.test(p.sku||'')||typeof b.providerId!=='string'||!GIFT_PRODUCTS.has(b.providerId)||!Number.isSafeInteger(b.quantity)||b.quantity<1||b.quantity>10000||!Number.isSafeInteger(b.maxCost)||b.maxCost<1||b.maxCost>p.cents)return json({error:'Mapeo o límite de costo inválido'},400);
    await env.DB.prepare("INSERT INTO ciru_mapping VALUES(?,?,?,?) ON CONFLICT(product_id) DO UPDATE SET provider_id=excluded.provider_id,quantity=excluded.quantity,max_cost=excluded.max_cost").bind(p.id,b.providerId,b.quantity,b.maxCost).run();
    return json({ok:true});
   }
@@ -319,6 +320,7 @@ async function backupAvailable(env,local,qty,total){
 const SIXO_BASE='https://api.sixolabs.com/v1';
 const SIXO_IDS={pass:'cmxall00j3gf42enxdqit3lcz',token:'cmxaln91r3ggs2enxnk22tjgw',crate:'cmxaloajp3gi42enx063izhw0'};
 function sixoSelection(local,qty){
+ if(local.sku==='evo-token-1000')return {id:SIXO_IDS.token,quantity:1000};
  if(isBooyah(local))return {id:SIXO_IDS.pass,quantity:1};
  if(local.sku==='evo-token'||local.sku==='evo-crate')return {id:local.sku==='evo-token'?SIXO_IDS.token:SIXO_IDS.crate,quantity:qty};
  if(/^evo-max-[1-6]-7$/.test(local.sku||''))return {id:SIXO_IDS.token,quantity:local.min_qty};
@@ -413,6 +415,7 @@ async function dispatchPaidOrderCore(env,orderId,backup=false){
     if(!snap)return json({error:'Pedido antiguo o sin vínculo directo confirmado. Revisión del propietario necesaria.'},409);
     m={provider_id:snap.provider_id,quantity:1,max_cost:snap.max_cost,diamond_amount:snap.diamond_amount};
    }else if(isBooyah(local)){m={provider_id:'pase-booyah',quantity:1,max_cost:o.cents};}
+   else if(local.sku==='evo-token-1000'){m={provider_id:'token',quantity:1000,max_cost:o.cents-1};}
    else if(local.unit){
     const units=await env.DB.prepare("SELECT quantity FROM yape_order_quantities WHERE order_id=?").bind(o.id).first();
     if(!units||!Number.isSafeInteger(units.quantity)||units.quantity<1)return json({error:'Cantidad de unidades no confirmada.'},409);
@@ -428,7 +431,7 @@ async function dispatchPaidOrderCore(env,orderId,backup=false){
    if(!p||!Number.isSafeInteger(p.min)||!Number.isSafeInteger(p.max)||!Number.isSafeInteger(p.precioCent)||p.precioCent<=0||typeof p.porUnidad!=='boolean'||m.quantity<p.min||m.quantity>p.max)return json({error:'Producto o cantidad no confirmados en el catálogo del proveedor.'},409);
    if(direct&&(p.porUnidad!==false||diamondAmount(p.nombre)!==m.diamond_amount))return json({error:'El paquete directo cambió. Revisión necesaria.'},409);
    if(isBooyah(local)&&p.porUnidad!==false)return json({error:'El proveedor no confirma el precio fijo del pase.'},409);
-   if(local.unit&&p.porUnidad!==true)return json({error:'CiruStore no confirma el precio unitario del producto.'},409);
+   if((local.unit||local.sku==='evo-token-1000')&&p.porUnidad!==true)return json({error:'CiruStore no confirma el precio unitario del producto.'},409);
    if(/^evo-max-[1-6]-7$/.test(local.sku||'')&&p.porUnidad!==false)return json({error:'CiruStore no confirma el precio fijo del maxeo completo.'},409);
    const cost=p.porUnidad?p.precioCent*m.quantity:p.precioCent;
    if(!Number.isSafeInteger(cost)||cost<=0||cost>m.max_cost||cost>=o.cents)return json({error:'El costo actual supera el límite autorizado.'},409);
