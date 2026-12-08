@@ -123,8 +123,8 @@ await db.batch([
  ...['fragments','crates','maxeo'].map(group=>db.prepare("INSERT INTO store_stock(stock_group,paused) SELECT ?,1 WHERE NOT EXISTS(SELECT 1 FROM catalog_migrations WHERE name='only-passes-diamonds-stock-dec07') ON CONFLICT(stock_group) DO UPDATE SET paused=1").bind(group)),
  db.prepare("INSERT OR IGNORE INTO catalog_migrations(name) VALUES('only-passes-diamonds-stock-dec07')")
 ]);
-const limitedSaleRows=(await db.prepare('SELECT c.*,g.category AS saved_category,u.sku FROM catalog c LEFT JOIN catalog_categories g ON g.product_id=c.id LEFT JOIN catalog_units u ON u.product_id=c.id WHERE c.active=1').all()).results;
 if(!await db.prepare("SELECT 1 FROM catalog_migrations WHERE name='only-passes-diamonds-other-dec07'").first()){
+ const limitedSaleRows=(await db.prepare('SELECT c.*,g.category AS saved_category,u.sku FROM catalog c LEFT JOIN catalog_categories g ON g.product_id=c.id LEFT JOIN catalog_units u ON u.product_id=c.id WHERE c.active=1').all()).results;
  await db.batch([
  ...limitedSaleRows.filter(p=>!['diamonds','passes','evo'].includes(effectiveCategory(p))).map(p=>db.prepare("UPDATE catalog SET active=0 WHERE id=? AND NOT EXISTS(SELECT 1 FROM catalog_migrations WHERE name='only-passes-diamonds-other-dec07')").bind(p.id)),
  db.prepare("INSERT OR IGNORE INTO catalog_migrations(name) VALUES('only-passes-diamonds-other-dec07')")
@@ -134,7 +134,7 @@ return (await db.prepare('SELECT c.*,g.category AS saved_category,u.sku,u.min_qt
 export async function onRequestGet({env}){
  try{
   const all=await catalog(env.DB),paused=await stockState(env.DB),items=all.filter(p=>p.active===1);
-  let limits,diamondReady=new Map(),sixoReady=new Set(),salesOpen=false;try{const {publicCatalogAvailability}=await import('./ciru.js');({limits,diamondReady,sixoReady,salesOpen}=await publicCatalogAvailability(env,items))}catch{}
+  let limits,diamondReady=new Map(),sixoReady=new Set(),salesOpen=false;try{const {publicCatalogAvailability}=await import('./ciru.js');({limits,diamondReady,sixoReady,salesOpen}=await publicCatalogAvailability(env,items.filter(p=>!paused.has(productGroup(p)))))}catch{}
   await ensureBooyahFlash(env.DB);
   const products=items.map(({id,name,cents,old,image,category,unit,min_qty,max_qty,sku})=>{
    const remote=unit?limits?.get(sku==='evo-crate'?'crate':'token'):null;
