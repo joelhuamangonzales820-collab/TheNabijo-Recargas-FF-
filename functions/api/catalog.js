@@ -102,7 +102,12 @@ await db.batch([
  db.prepare("INSERT OR IGNORE INTO catalog_units(product_id,sku,min_qty,max_qty) SELECT id,'evo-token-1000',1000,1000 FROM catalog WHERE lower(trim(name))='1000 fragmentos evolutivos' AND NOT EXISTS(SELECT 1 FROM catalog_units WHERE sku='evo-token-1000') AND NOT EXISTS(SELECT 1 FROM catalog_units u WHERE u.product_id=catalog.id) ORDER BY id LIMIT 1"),
  db.prepare("UPDATE catalog SET cents=8500,active=1 WHERE id=(SELECT product_id FROM catalog_units WHERE sku='evo-token-1000') AND NOT EXISTS(SELECT 1 FROM catalog_migrations WHERE name='evo-token-1000-dec07')"),
  db.prepare("INSERT OR IGNORE INTO catalog_migrations(name) SELECT 'evo-token-1000-dec07' WHERE EXISTS(SELECT 1 FROM catalog_units WHERE sku='evo-token-1000')")
-]);await stockState(db);
+]);// One-time flash offer; future prices remain editable in the admin panel.
+await db.batch([
+ db.prepare("UPDATE catalog SET old=CASE WHEN cents>12000 THEN cents WHEN old>12000 THEN old ELSE 0 END,cents=12000 WHERE id=6 AND lower(trim(name))='6160 diamantes' AND NOT EXISTS(SELECT 1 FROM catalog_migrations WHERE name='diamond-6160-flash-dec08-v1')"),
+ db.prepare("INSERT OR IGNORE INTO catalog_migrations(name) SELECT 'diamond-6160-flash-dec08-v1' WHERE EXISTS(SELECT 1 FROM catalog WHERE id=6 AND lower(trim(name))='6160 diamantes')")
+]);
+await stockState(db);
 await db.batch([
  db.prepare("INSERT INTO store_stock(stock_group,paused) SELECT 'passes',0 WHERE NOT EXISTS(SELECT 1 FROM catalog_migrations WHERE name='booyah-restock-dec07') ON CONFLICT(stock_group) DO UPDATE SET paused=0"),
  db.prepare("INSERT OR IGNORE INTO catalog_migrations(name) VALUES('booyah-flash-retired-dec07')"),
