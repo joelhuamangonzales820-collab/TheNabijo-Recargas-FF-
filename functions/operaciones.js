@@ -1,4 +1,5 @@
-import {ownerSession,operationsSupplierStatus} from './api/ciru.js';
+import {ownerSession,operationsSupplierStatus,operationsSixoStatus} from './api/ciru.js';
+import {backupSummary} from './respaldos.js';
 const headers={'Cache-Control':'private, no-store, max-age=0','X-Content-Type-Options':'nosniff','X-Robots-Tag':'noindex, nofollow','Referrer-Policy':'no-referrer','Content-Type':'text/html; charset=utf-8'};
 const esc=v=>String(v??'—').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const date=v=>Number.isFinite(v)&&v>0?new Date(v).toLocaleString('es-PE',{timeZone:'America/Lima'}):'Sin registro';
@@ -15,24 +16,24 @@ export async function onRequest({request,env}){
  const db=env.DB,now=Date.now(),cards=[];
  const card=(name,state,value,detail,link='',label='Consultar')=>cards.push({name,state,value,detail,link,label});
  const safe=async f=>{try{return await f()}catch{return null}};
- const supplierPromise=safe(()=>operationsSupplierStatus(env));
+ const supplierPromise=safe(()=>operationsSupplierStatus(env)),sixoPromise=safe(()=>operationsSixoStatus(env)),backupPromise=safe(()=>backupSummary(env));
  const schema=await safe(async()=>new Set((await db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all()).results.map(x=>x.name)));
  const has=(...tables)=>schema&&tables.every(t=>schema.has(t));
  const read=(tables,sql,...args)=>has(...tables)?safe(()=>{let p=db.prepare(sql);return (args.length?p.bind(...args):p).first()}):null;
  const list=(tables,sql,...args)=>has(...tables)?safe(async()=>{let p=db.prepare(sql);return (await (args.length?p.bind(...args):p).all()).results}):null;
- const [hb,pay,audit,sync,orders,dispatch,recovery,maint,manual,emergency,stock,supplier]=await Promise.all([
+ const [hb,pay,audit,sync,orders,dispatch,recovery,maint,manual,emergency,stock,supplier,sixo,backup]=await Promise.all([
   read(['yape_heartbeat'],'SELECT received FROM yape_heartbeat WHERE id=1'),
   read(['yape_inbox'],"SELECT MAX(received) AS latest,COUNT(CASE WHEN status='review' AND received<? AND received>=? THEN 1 END) AS unmatched FROM yape_inbox",now-15*MIN,now-1440*MIN),
   read(['yape_auto_audit'],'SELECT MAX(approved_at) AS latest FROM yape_auto_audit'),
   read(['ciru_sync_health'],'SELECT started,finished,checked,delivered,errors FROM ciru_sync_health WHERE id=1'),
   read(['yape_orders'],"SELECT COUNT(CASE WHEN status='paid' AND product_id>0 AND payment_id IS NOT NULL THEN 1 END) AS pending,COUNT(CASE WHEN status='paid' AND product_id>0 AND payment_id IS NOT NULL AND created<? THEN 1 END) AS older,COUNT(CASE WHEN status='review' THEN 1 END) AS review FROM yape_orders",now-15*MIN),
-  read(['ciru_dispatch','yape_orders'],"SELECT COUNT(CASE WHEN d.state IN ('needs_review','failed','cancelled') OR d.remote_state IN ('fallido','cancelado') THEN 1 END) AS attention,COUNT(CASE WHEN d.state='submitted' THEN 1 END) AS submitted,COUNT(CASE WHEN d.state='sending' THEN 1 END) AS sending FROM ciru_dispatch d JOIN yape_orders o ON o.id=d.order_id WHERE o.status='paid' AND o.product_id>0 AND o.payment_id IS NOT NULL"),
+  read(['ciru_dispatch','yape_orders'],"SELECT COUNT(CASE WHEN d.state IN ('needs_review','failed','cancelled','sixo_rejected') OR d.remote_state IN ('fallido','cancelado') THEN 1 END) AS attention,COUNT(CASE WHEN d.state='submitted' THEN 1 END) AS submitted,COUNT(CASE WHEN d.state='sending' THEN 1 END) AS sending FROM ciru_dispatch d JOIN yape_orders o ON o.id=d.order_id WHERE o.status='paid' AND o.product_id>0 AND o.payment_id IS NOT NULL"),
   read(['ciru_recovery','yape_orders','ciru_dispatch'],"SELECT COUNT(*) AS total FROM ciru_recovery r JOIN yape_orders o ON o.id=r.order_id WHERE o.status='paid' AND o.product_id>0 AND o.payment_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM ciru_dispatch d WHERE d.order_id=o.id)"),
   read(['store_maintenance'],'SELECT enabled FROM store_maintenance WHERE id=1'),
   read(['store_sales_pause'],'SELECT paused FROM store_sales_pause WHERE id=1'),
   read(['ciru_emergency_pause'],'SELECT paused FROM ciru_emergency_pause WHERE id=1'),
   list(['store_stock'],'SELECT stock_group FROM store_stock WHERE paused=1 ORDER BY stock_group'),
-  supplierPromise
+  supplierPromise,sixoPromise,backupPromise
  ]);
  card('Base de datos',schema?'good':'bad',schema?'Consulta correcta':'No disponible','Verifica que la base de datos responde; no certifica la integridad de todos sus registros.');
  const configured=env.YAPE_CHECKOUT_ENABLED==='true'&&env.YAPE_AUTO_ENABLED!=='false'&&typeof env.YAPE_WEBHOOK_SECRET==='string'&&env.YAPE_WEBHOOK_SECRET.length>=32;
@@ -42,6 +43,10 @@ export async function onRequest({request,env}){
  card('Pagos en revisión',orders&&pay?(pay.unmatched>0?'warn':orders.review>0?'warn':'good'):'unknown',orders?orders.review+' pedidos en revisión':'Sin datos','Notificaciones no conciliadas de entre 15 minutos y 24 horas: '+(pay?.unmatched??'sin datos')+'. Pueden corresponder a pagos externos.','/yape-review.html?pending=1','Revisar pagos');
  const supplierOk=supplier?.ok===true;
  card('API de CiruStore',supplierOk?'good':'bad',supplierOk?'Respuesta válida':supplier?.configured===false?'Sin configurar':'No se pudo comprobar','Consulta de saldo autenticada y de solo lectura; no crea pedidos.','/cirustore','Abrir CiruStore');
+ const passPaused=stock?.some(x=>x.stock_group==='passes');
+ card('Sixolabs · pases',!sixo?'unknown':!sixo.ok||!sixo.permission?'bad':passPaused?'warn':sixo.passReady?'good':'warn',!sixo?'Sin verificar':!sixo.configured?'Sin configurar':!sixo.ok?'API sin respuesta válida':!sixo.permission?'Sin permiso de pedidos':passPaused?'Pases pausados':sixo.passReady?'Pase disponible según API':'Pase no confirmado','Productos informados: '+(sixo?.catalogSize??'—')+'. Verifica el catálogo y el permiso de pedidos; no acredita stock físico ni entrega real.','/sixolabs','Abrir Sixolabs');
+ card('Respaldos D1',backup?.state||'unknown',backup?.state==='good'?'Copia reciente verificada':backup?.state==='warn'?'Copia retrasada':backup?.state==='bad'?'Copia vencida o no disponible':'Sin verificar',(backup?.reason||'Estado de respaldo no disponible')+' Última verificación: '+date(backup?.marker?.verifiedAt)+'.','/respaldos','Ver respaldos');
+ card('Control de gastos','unknown','Consultar consumo real','La facturación se consulta en Cloudflare; este panel no inventa importes ni límites utilizados.','/gastos','Abrir control de gastos');
  const reserve=supplier?.reserveCent;
  const balanceValid=supplierOk&&Number.isSafeInteger(supplier.saldoCent)&&supplier.saldoCent>=0&&Number.isSafeInteger(reserve)&&reserve>=0;
  card('Saldo de CiruStore',!balanceValid?'unknown':supplier.saldoCent<=reserve?'bad':supplier.saldoCent-reserve<=2000?'warn':'good',money(supplier?.saldoCent),'Reserva de seguridad configurada: '+money(reserve)+'. Aviso preventivo al quedar S/ 20 o menos por encima de la reserva. No verifica el costo de cada producto.','/admin','Gestionar saldo');
