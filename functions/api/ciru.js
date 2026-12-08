@@ -87,7 +87,7 @@ export async function publicCatalogAvailability(env,items){
  for(const local of items){const m=sixoSelection(local,local.unit?local.min_qty:1);if(!m)continue;const p=products.value.find(x=>x.id===m.id);
  if(sixoProductReady(p,account.value,m))result.sixoReady.add(local.id);}
  }
- if(await sixoBackupEnabled(env.DB)&&env.CIRU_API_KEY&&enabled(env)){
+ if(items.some(local=>!isBooyah(local)&&!result.sixoReady.has(local.id)&&!!sixoSelection(local,1))&&await sixoBackupEnabled(env.DB)&&env.CIRU_API_KEY&&enabled(env)){
  try{const [p,a]=await Promise.all([evoProviderLimits(env),ciru(env,'/saldo',undefined,5000)]);
  for(const local of items){if(isBooyah(local)||result.sixoReady.has(local.id)||!sixoSelection(local,1))continue;const qty=local.unit?local.min_qty:1;if(await backupQuote(env,local,qty,local.cents*qty,p,a))result.sixoReady.add(local.id);}
  }catch{}
@@ -239,7 +239,9 @@ export async function recoverySchema(db){
  await db.batch([
   db.prepare("CREATE TABLE IF NOT EXISTS ciru_recovery (order_id TEXT PRIMARY KEY, attempted INTEGER NOT NULL, error TEXT NOT NULL)"),
   db.prepare("CREATE TABLE IF NOT EXISTS ciru_queue_health (id INTEGER PRIMARY KEY CHECK(id=1), finished INTEGER NOT NULL, checked INTEGER NOT NULL, delivered INTEGER NOT NULL, errors INTEGER NOT NULL)"),
-  db.prepare("CREATE TABLE IF NOT EXISTS ciru_dispatch (order_id TEXT PRIMARY KEY, reference TEXT NOT NULL UNIQUE, provider_id TEXT NOT NULL, quantity INTEGER NOT NULL, state TEXT NOT NULL, remote_id TEXT, remote_state TEXT, updated INTEGER NOT NULL)")
+  db.prepare("CREATE TABLE IF NOT EXISTS ciru_dispatch (order_id TEXT PRIMARY KEY, reference TEXT NOT NULL UNIQUE, provider_id TEXT NOT NULL, quantity INTEGER NOT NULL, state TEXT NOT NULL, remote_id TEXT, remote_state TEXT, updated INTEGER NOT NULL)"),
+ db.prepare("CREATE INDEX IF NOT EXISTS ciru_dispatch_pending_v2 ON ciru_dispatch(updated,order_id) WHERE state='submitted' AND remote_id IS NOT NULL"),
+ db.prepare("CREATE INDEX IF NOT EXISTS ciru_recovery_attempted_v2 ON ciru_recovery(attempted,order_id)")
  ]);
  // Queue the delivery atomically with payment confirmation, before any external call.
  const orders=await db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='yape_orders'").first();
@@ -267,29 +269,29 @@ export async function recoverPaidOrder(env,orderId){
  if(claim.meta.changes!==1)return false;
  await dispatchPaidOrder(env,orderId);return true;
 }
-export async function recoverPendingOrders(env){
- if(!env.DB)return;
- if(await emergencyPaused(env.DB))return;
+export async function recoverPendingOrders(env,limit=2){
+ if(!env.DB)return 0;
+ if(await emergencyPaused(env.DB))return 0;
  await recoverySchema(env.DB);
  const exists=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='ciru_dispatch'").first();
  if(!exists)return;
- const rows=(await env.DB.prepare("SELECT r.order_id FROM ciru_recovery r JOIN yape_orders o ON o.id=r.order_id LEFT JOIN ciru_dispatch d ON d.order_id=o.id WHERE o.status='paid' AND d.order_id IS NULL AND r.attempted<=? ORDER BY r.attempted LIMIT 2").bind(Date.now()-60000).all()).results;
- for(const row of rows)await recoverPaidOrder(env,row.order_id);
+ const rows=(await env.DB.prepare("SELECT r.order_id FROM ciru_recovery r JOIN yape_orders o ON o.id=r.order_id LEFT JOIN ciru_dispatch d ON d.order_id=o.id WHERE o.status='paid' AND o.payment_id IS NOT NULL AND o.product_id>0 AND d.order_id IS NULL AND r.attempted<=? ORDER BY r.attempted,r.order_id LIMIT ?").bind(Date.now()-60000,Math.max(1,Math.min(2,limit))).all()).results;
+ let attempted=0;for(const row of rows)if(await recoverPaidOrder(env,row.order_id))attempted++;return attempted;
 }
 // Server-side authenticated heartbeat; never sends an order with a previous provider claim.
-export async function processSupplierQueue(env,{reconcileOnly=false}={}){
+export async function processSupplierQueue(env,{reconcileOnly=false,recoveryLimit=2}={}){
  if(!env.DB)throw Error('Base de datos no disponible');
  await recoverySchema(env.DB);
  // A stopped invocation after the unique claim is ambiguous: never resend it.
  await env.DB.prepare("UPDATE ciru_dispatch SET state='needs_review',updated=? WHERE state='sending' AND remote_id IS NULL AND updated<=?").bind(Date.now(),Date.now()-120000).run();
  // Read-only delivery reconciliation is safe even if new sales have been disabled.
  const pending=(await env.DB.prepare("SELECT d.order_id FROM ciru_dispatch d JOIN yape_orders o ON o.id=d.order_id WHERE o.status='paid' AND o.payment_id IS NOT NULL AND d.remote_id IS NOT NULL AND d.state='submitted' AND d.updated<=? ORDER BY d.updated,d.order_id LIMIT 8").bind(Date.now()-20000).all()).results;
- let recoveryError=0;const recovery=reconcileOnly?Promise.resolve():recoverPendingOrders(env).catch(e=>{recoveryError=1;console.error('Ciru recovery failed',e?.name)});
+ let recoveryError=0,recoveryAttempted=0;const recovery=reconcileOnly?Promise.resolve():recoverPendingOrders(env,recoveryLimit).then(n=>{recoveryAttempted=n||0}).catch(e=>{recoveryError=1;console.error('Ciru recovery failed',e?.name)});
  const results=[];
  for(let i=0;i<pending.length;i+=4)results.push(...await Promise.allSettled(pending.slice(i,i+4).map(row=>syncDelivery(env,row.order_id))));
  await recovery;
  let referralRewards=0;try{referralRewards=await settleReferralRewards(env.DB)}catch(e){console.error('Referral settlement failed',e?.name)}
- const summary={referralRewards,queued:pending.length,checked:results.filter(x=>x.status==='fulfilled'&&x.value.checked).length,delivered:results.filter(x=>x.status==='fulfilled'&&x.value.checked&&x.value.state==='delivered').length,errors:recoveryError+results.filter(x=>x.status==='rejected').length};
+ const summary={referralRewards,recoveryAttempted,queued:pending.length,checked:results.filter(x=>x.status==='fulfilled'&&x.value.checked).length,delivered:results.filter(x=>x.status==='fulfilled'&&x.value.checked&&x.value.state==='delivered').length,errors:recoveryError+results.filter(x=>x.status==='rejected').length};
  if(!reconcileOnly)await env.DB.prepare('INSERT INTO ciru_queue_health(id,finished,checked,delivered,errors) VALUES(1,?,?,?,?) ON CONFLICT(id) DO UPDATE SET finished=excluded.finished,checked=excluded.checked,delivered=excluded.delivered,errors=excluded.errors').bind(Date.now(),summary.checked,summary.delivered,summary.errors).run();
  return summary;
 }
