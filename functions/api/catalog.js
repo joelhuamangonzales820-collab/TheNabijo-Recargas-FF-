@@ -102,10 +102,16 @@ await db.batch([
  db.prepare("INSERT OR IGNORE INTO catalog_units(product_id,sku,min_qty,max_qty) SELECT id,'evo-token-1000',1000,1000 FROM catalog WHERE lower(trim(name))='1000 fragmentos evolutivos' AND NOT EXISTS(SELECT 1 FROM catalog_units WHERE sku='evo-token-1000') AND NOT EXISTS(SELECT 1 FROM catalog_units u WHERE u.product_id=catalog.id) ORDER BY id LIMIT 1"),
  db.prepare("UPDATE catalog SET cents=8500,active=1 WHERE id=(SELECT product_id FROM catalog_units WHERE sku='evo-token-1000') AND NOT EXISTS(SELECT 1 FROM catalog_migrations WHERE name='evo-token-1000-dec07')"),
  db.prepare("INSERT OR IGNORE INTO catalog_migrations(name) SELECT 'evo-token-1000-dec07' WHERE EXISTS(SELECT 1 FROM catalog_units WHERE sku='evo-token-1000')")
-]);// One-time flash offer; future prices remain editable in the admin panel.
+]);// December 8 timed offers: preserve the previous prices, restore once at expiry.
+const flashEnd=Date.parse('2026-12-08T23:30:00-05:00'),flashNow=Date.now();
+await db.prepare("CREATE TABLE IF NOT EXISTS dec08_flash_prices (product_id INTEGER PRIMARY KEY,normal_cent INTEGER NOT NULL,normal_old INTEGER NOT NULL,offer_cent INTEGER NOT NULL,restored INTEGER NOT NULL DEFAULT 0)").run();
 await db.batch([
- db.prepare("UPDATE catalog SET old=CASE WHEN cents>12000 THEN cents WHEN old>12000 THEN old ELSE 0 END,cents=12000 WHERE id=6 AND lower(trim(name))='6160 diamantes' AND NOT EXISTS(SELECT 1 FROM catalog_migrations WHERE name='diamond-6160-flash-dec08-v1')"),
- db.prepare("INSERT OR IGNORE INTO catalog_migrations(name) SELECT 'diamond-6160-flash-dec08-v1' WHERE EXISTS(SELECT 1 FROM catalog WHERE id=6 AND lower(trim(name))='6160 diamantes')")
+ db.prepare("INSERT OR IGNORE INTO dec08_flash_prices(product_id,normal_cent,normal_old,offer_cent) SELECT id,CASE WHEN cents=12000 AND EXISTS(SELECT 1 FROM catalog_migrations WHERE name='diamond-6160-flash-dec08-v1') THEN CASE WHEN old>12000 THEN old ELSE 12500 END ELSE cents END,CASE WHEN cents=12000 AND EXISTS(SELECT 1 FROM catalog_migrations WHERE name='diamond-6160-flash-dec08-v1') THEN CASE WHEN old=12500 OR old<=12000 THEN 13000 ELSE 0 END ELSE old END,12000 FROM catalog WHERE id=6 AND lower(trim(name))='6160 diamantes' AND (?< ? OR (cents=12000 AND EXISTS(SELECT 1 FROM catalog_migrations WHERE name='diamond-6160-flash-dec08-v1')))").bind(flashNow,flashEnd),
+ db.prepare("INSERT OR IGNORE INTO dec08_flash_prices(product_id,normal_cent,normal_old,offer_cent) SELECT id,cents,old,450 FROM catalog WHERE id=7 AND lower(trim(name))='pase booyah' AND ?< ?").bind(flashNow,flashEnd),
+ db.prepare("UPDATE catalog SET old=CASE WHEN (SELECT normal_cent FROM dec08_flash_prices WHERE product_id=catalog.id)>cents THEN (SELECT normal_cent FROM dec08_flash_prices WHERE product_id=catalog.id) WHEN cents>(SELECT offer_cent FROM dec08_flash_prices WHERE product_id=catalog.id) THEN cents ELSE old END,cents=(SELECT offer_cent FROM dec08_flash_prices WHERE product_id=catalog.id) WHERE id IN (SELECT product_id FROM dec08_flash_prices WHERE restored=0) AND ?< ? AND NOT EXISTS(SELECT 1 FROM catalog_migrations WHERE name='dec08-timed-flash-applied-v1')").bind(flashNow,flashEnd),
+ db.prepare("INSERT OR IGNORE INTO catalog_migrations(name) SELECT 'dec08-timed-flash-applied-v1' WHERE ?< ?").bind(flashNow,flashEnd),
+ db.prepare("UPDATE catalog SET cents=(SELECT normal_cent FROM dec08_flash_prices WHERE product_id=catalog.id),old=(SELECT normal_old FROM dec08_flash_prices WHERE product_id=catalog.id) WHERE id IN (SELECT product_id FROM dec08_flash_prices WHERE restored=0 AND offer_cent=catalog.cents) AND ?>=?").bind(flashNow,flashEnd),
+ db.prepare("UPDATE dec08_flash_prices SET restored=1 WHERE restored=0 AND ?>=?").bind(flashNow,flashEnd)
 ]);
 await stockState(db);
 await db.batch([
