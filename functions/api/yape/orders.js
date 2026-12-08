@@ -6,7 +6,7 @@ import {catalog,productGroup,stockState} from '../catalog.js';
 import {dispatchPaidOrder,syncDelivery,checkEvoCheckout,diamondCheckout,supplierSalesOpen,recoverPaidOrder,reconcileSupplierCosts,evoProviderLimits,diamondProduct,evoSelection} from '../ciru.js';
 import {autoSchema,autoDiagnostics,tryAutoApprove,rejectAmountMismatch,sweepUnmatchedReviews} from '../../_lib/yape-auto.js';
 
-import {campaignSchema,campaignAdmin,createCampaign,setCampaign,setPrizes,chooseCampaign,campaignGuard,monthlyWinners,isFlashBooyah,booyahFlashChoice,booyahFlashGuard,BOOYAH_FLASH_ID} from '../../_lib/campaigns.js';
+import {campaignSchema,campaignAdmin,createCampaign,setCampaign,setPrizes,chooseCampaign,campaignGuard,monthlyWinners,isFlashBooyah,ensureBooyahFlash} from '../../_lib/campaigns.js';
 import {vipSchema,vipProfile,saveVip,isQueenEmail} from '../../_lib/vip.js';
 
 const ORIGIN='https://thenabijo.pages.dev';
@@ -624,7 +624,8 @@ export async function onRequest({request,env,waitUntil}){
  if(!Number.isSafeInteger(body.expectedBaseCents)||body.expectedBaseCents!==base)return json({error:'El precio cambió o tu tienda está desactualizada. Actualiza la página antes de pagar.',code:'PRICE_CHANGED'},409);
  if(body.coupon!==undefined&&typeof body.coupon!=='string')return json({error:'Cupón inválido'},400);
  const campaignReady=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='sale_campaigns'").first();
- const discount=isFlashBooyah(p)?await booyahFlashChoice(env.DB,p,base,now):campaignReady&&(p.category==='diamonds'||evoSelection(p,qty))?await chooseCampaign(env.DB,p,base,body.coupon,u.sub,now):body.coupon?.trim()?{error:'Cupón no disponible para este producto.'}:{total:base,discount:0,campaign:null};
+ if(isFlashBooyah(p))await ensureBooyahFlash(env.DB);
+ const discount=campaignReady&&(p.category==='diamonds'||evoSelection(p,qty))?await chooseCampaign(env.DB,p,base,body.coupon,u.sub,now):body.coupon?.trim()?{error:'Cupón no disponible para este producto.'}:{total:base,discount:0,campaign:null};
  if(discount.error)return json({error:discount.error},409);
  const total=discount.total;
       // Explicit wallet-only orders never open a Yape payment window.
@@ -633,7 +634,7 @@ export async function onRequest({request,env,waitUntil}){
       const diamond=p.category==='diamonds'?await diamondCheckout(env,p,total):null;
       if(p.category==='diamonds'&&!diamond)return json({error:'Paquete temporalmente no disponible. No realices pagos todavía.'},409);
       const supplierError=await checkEvoCheckout(env,p,qty,total,isFlashBooyah(p));if(supplierError)return json({error:supplierError},409);
-      const id=crypto.randomUUID(),expires=now+TTL,guard=discount.campaign?.id===BOOYAH_FLASH_ID?booyahFlashGuard(Date.now()):discount.campaign?campaignGuard(discount.campaign,u.sub,Date.now()):{sql:'',args:[]};
+      const id=crypto.randomUUID(),expires=now+TTL,guard=discount.campaign?campaignGuard(discount.campaign,u.sub,Date.now()):{sql:'',args:[]};
       // One atomic statement bounds new orders even for simultaneous requests.
       const statements=[env.DB.prepare("INSERT INTO yape_orders(id,user_id,product_id,product_name,player_id,nickname,cents,created,expires) SELECT ?,?,?,?,?,?,?,?,? WHERE (SELECT COUNT(*) FROM yape_orders WHERE user_id=? AND created>?)<5 AND NOT EXISTS(SELECT 1 FROM store_stock WHERE stock_group=? AND paused=1) AND ("+amountFree+" OR ?=1) AND "+unlockedSQL+guard.sql).bind(id,u.sub,p.id,productName,body.playerId,String(player.nickname||'').slice(0,120),total,now,expires,u.sub,now-TTL,productGroup(p),total,now,now,walletOnly?1:0,u.sub,Date.now(),...guard.args)];
       if(p.unit)statements.push(env.DB.prepare("INSERT INTO yape_order_quantities(order_id,quantity) SELECT id,? FROM yape_orders WHERE id=? AND changes()=1").bind(qty,id));
