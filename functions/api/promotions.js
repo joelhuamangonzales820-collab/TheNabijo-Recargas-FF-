@@ -13,6 +13,10 @@ export async function promotionRows(db){
  db.prepare("INSERT INTO storefront_promotions(title,product_id,layout,position) SELECT '6160 diamantes',6,'product',30 WHERE NOT EXISTS(SELECT 1 FROM storefront_promo_meta WHERE key='seed-v1')"),
  db.prepare("INSERT OR IGNORE INTO storefront_promo_meta(key) VALUES('seed-v1')")
  ]);
+ await db.batch([
+ db.prepare("UPDATE storefront_promotions SET active=0 WHERE (product_id IN (SELECT id FROM catalog WHERE lower(trim(name))='pase booyah') OR lower(title) LIKE '%booyah%' OR lower(trim(title))='pase') AND NOT EXISTS(SELECT 1 FROM storefront_promo_meta WHERE key='retire-booyah-promo-dec07')"),
+ db.prepare("INSERT OR IGNORE INTO storefront_promo_meta(key) VALUES('retire-booyah-promo-dec07')")
+ ]);
  return {products,rows:(await db.prepare("SELECT * FROM storefront_promotions ORDER BY position,id").all()).results};
 }
 export async function onRequestGet({env}){
