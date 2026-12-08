@@ -17,6 +17,16 @@ export async function promotionRows(db){
  db.prepare("UPDATE storefront_promotions SET active=0 WHERE (product_id IN (SELECT id FROM catalog WHERE lower(trim(name))='pase booyah') OR lower(title) LIKE '%booyah%' OR lower(trim(title))='pase') AND NOT EXISTS(SELECT 1 FROM storefront_promo_meta WHERE key='retire-booyah-promo-dec07')"),
  db.prepare("INSERT OR IGNORE INTO storefront_promo_meta(key) VALUES('retire-booyah-promo-dec07')")
  ]);
+ // Publish the 6160-diamond offer first in the carousel, once only.
+ const diamond=products.find(p=>p.id===6&&p.name.toLowerCase().trim()==='6160 diamantes');
+ if(diamond){
+ await db.batch([
+ db.prepare("UPDATE storefront_promotions SET title='⚡ Oferta relámpago · 6160 diamantes',layout='product',image='',position=-10,active=1 WHERE id=(SELECT id FROM storefront_promotions WHERE product_id=6 ORDER BY active DESC,position,id LIMIT 1) AND NOT EXISTS(SELECT 1 FROM storefront_promo_meta WHERE key='diamond-6160-flash-dec08-v1')"),
+ db.prepare("INSERT INTO storefront_promotions(title,product_id,layout,position) SELECT '⚡ Oferta relámpago · 6160 diamantes',6,'product',-10 WHERE NOT EXISTS(SELECT 1 FROM storefront_promotions WHERE product_id=6) AND NOT EXISTS(SELECT 1 FROM storefront_promo_meta WHERE key='diamond-6160-flash-dec08-v1')"),
+ db.prepare("UPDATE storefront_promotions SET active=0 WHERE product_id=6 AND id<>(SELECT id FROM storefront_promotions WHERE product_id=6 ORDER BY active DESC,position,id LIMIT 1) AND NOT EXISTS(SELECT 1 FROM storefront_promo_meta WHERE key='diamond-6160-flash-dec08-v1')"),
+ db.prepare("INSERT OR IGNORE INTO storefront_promo_meta(key) VALUES('diamond-6160-flash-dec08-v1')")
+ ]);
+ }
  return {products,rows:(await db.prepare("SELECT * FROM storefront_promotions ORDER BY position,id").all()).results};
 }
 export async function onRequestGet({env}){
