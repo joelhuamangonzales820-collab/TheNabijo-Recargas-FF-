@@ -9,7 +9,7 @@ export function categoryFor(name){
 }
 // An explicit direct diamond package name overrides an erroneous saved category, not membership labels.
 export function effectiveCategory(p){
- if(['evo-token','evo-crate'].includes(p.sku)||/^evo-max-[1-6]-7$/.test(p.sku||''))return 'evo';
+ if(['evo-token','evo-crate','evo-token-1000'].includes(p.sku)||/^evo-max-[1-6]-7$/.test(p.sku||''))return 'evo';
  const n=String(p.name||'').trim().toLowerCase();
  if(/^(?:diamantes?\s*[:\-]?\s*[0-9][0-9., +]*|[0-9][0-9., +]*\s*diamantes?)$/.test(n))return 'diamonds';
  if(categoryFor(n)==='cards')return 'cards';
@@ -17,7 +17,7 @@ export function effectiveCategory(p){
 }
 export const STOCK_GROUPS={diamonds:'Diamantes',fragments:'Fragmentos evolutivos',crates:'Cajas evolutivas',maxeo:'Maxeos de armas',passes:'Pases Booyah'};
 export function productGroup(p){
- if(p.sku==='evo-token')return 'fragments';
+ if(['evo-token','evo-token-1000'].includes(p.sku))return 'fragments';
  if(p.sku==='evo-crate')return 'crates';
  if(/^evo-max-[1-6]-7$/.test(p.sku||''))return 'maxeo';
  if(p.category!=='evo')return p.category;
@@ -97,6 +97,11 @@ await db.batch([
 ]);await db.batch([
  db.prepare("UPDATE catalog SET cents=11500 WHERE id=(SELECT product_id FROM catalog_units WHERE sku='evo-max-1-7') AND NOT EXISTS(SELECT 1 FROM catalog_migrations WHERE name='maxeo-1-7-price-115-dec05')"),
  db.prepare("INSERT OR IGNORE INTO catalog_migrations(name) SELECT 'maxeo-1-7-price-115-dec05' WHERE EXISTS(SELECT 1 FROM catalog_units WHERE sku='evo-max-1-7')")
+]);await db.batch([
+ db.prepare("INSERT INTO catalog(name,cents,cost,old,active) SELECT '1000 fragmentos evolutivos',8500,0,0,1 WHERE NOT EXISTS(SELECT 1 FROM catalog_units WHERE sku='evo-token-1000') AND NOT EXISTS(SELECT 1 FROM catalog WHERE lower(trim(name))='1000 fragmentos evolutivos')"),
+ db.prepare("INSERT OR IGNORE INTO catalog_units(product_id,sku,min_qty,max_qty) SELECT id,'evo-token-1000',1000,1000 FROM catalog WHERE lower(trim(name))='1000 fragmentos evolutivos' AND NOT EXISTS(SELECT 1 FROM catalog_units WHERE sku='evo-token-1000') AND NOT EXISTS(SELECT 1 FROM catalog_units u WHERE u.product_id=catalog.id) ORDER BY id LIMIT 1"),
+ db.prepare("UPDATE catalog SET cents=8500,active=1 WHERE id=(SELECT product_id FROM catalog_units WHERE sku='evo-token-1000') AND NOT EXISTS(SELECT 1 FROM catalog_migrations WHERE name='evo-token-1000-dec07')"),
+ db.prepare("INSERT OR IGNORE INTO catalog_migrations(name) SELECT 'evo-token-1000-dec07' WHERE EXISTS(SELECT 1 FROM catalog_units WHERE sku='evo-token-1000')")
 ]);return (await db.prepare('SELECT c.*,g.category AS saved_category,u.sku,u.min_qty,u.max_qty FROM catalog c LEFT JOIN catalog_categories g ON g.product_id=c.id LEFT JOIN catalog_units u ON u.product_id=c.id ORDER BY c.id').all()).results.map(p=>({...p,category:effectiveCategory(p),unit:['evo-token','evo-crate'].includes(p.sku)}))}
 export async function onRequestGet({env}){
  try{
@@ -106,7 +111,7 @@ export async function onRequestGet({env}){
   const products=items.map(({id,name,cents,old,image,category,unit,min_qty,max_qty,sku})=>{
    const remote=unit?limits?.get(sku==='evo-crate'?'crate':'token'):null;
    if(remote?.porUnidad===true){min_qty=remote.min;max_qty=remote.max;}
-   return {id,name,cents,old,image,category,unit,min_qty,max_qty,sku,flashPrice:isFlashBooyah({name,category})?350:undefined,flashRemaining:isFlashBooyah({name,category})?flash?.remaining??0:undefined,stockPaused:(isFlashBooyah({name,category})&&!(flash?.remaining>0))||!salesOpen||paused.has(productGroup({name,category,sku}))||(category==='diamonds'?!diamondReady.has(id):['passes','evo'].includes(category)?!sixoReady.has(id):false),available:category==='diamonds'?diamondReady.has(id):undefined,bundleQty:/^evo-max-[1-6]-7$/.test(sku||'')?min_qty:null};
+   return {id,name,cents,old,image,category,unit,min_qty,max_qty,sku,flashPrice:isFlashBooyah({name,category})?350:undefined,flashRemaining:isFlashBooyah({name,category})?flash?.remaining??0:undefined,stockPaused:(isFlashBooyah({name,category})&&!(flash?.remaining>0))||!salesOpen||paused.has(productGroup({name,category,sku}))||(category==='diamonds'?!diamondReady.has(id):['passes','evo'].includes(category)?!sixoReady.has(id):false),available:category==='diamonds'?diamondReady.has(id):undefined,bundleQty:sku==='evo-token-1000'?1000:/^evo-max-[1-6]-7$/.test(sku||'')?min_qty:null};
   });
   return Response.json({products},{headers:{'Cache-Control':'no-store'}});
  }catch{return Response.json({error:'Catálogo no disponible'},{status:503})}
