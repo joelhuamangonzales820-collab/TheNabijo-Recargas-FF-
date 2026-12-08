@@ -337,6 +337,17 @@ function sixoNumber(v){return typeof v==='number'||(typeof v==='string'&&v.trim(
 function sixoProductReady(p,me,m){
  return !!p&&p.available===true&&p.reservation?.only!==true&&Array.isArray(p.fields)&&!p.fields.some(x=>x.required&&x.type!=='GAME_ACCOUNT')&&m.quantity>=sixoNumber(p.purchase?.min??1)&&(p.purchase?.max==null||m.quantity<=sixoNumber(p.purchase.max))&&Number.isFinite(sixoNumber(p.price))&&sixoNumber(p.price)>0&&Number.isFinite(sixoNumber(me?.customer?.balance))&&sixoNumber(me.customer.balance)+1e-8>=sixoNumber(p.price)*m.quantity&&me.license?.permissions?.includes('orders:create');
 }
+export async function operationsSixoStatus(env){
+ const configured=!!env.SIXOLABS_API_KEY&&String(env.SIXOLABS_API_URL||'').replace(/\/$/,'')===SIXO_BASE;
+ if(!configured)return {configured:false,ok:false};
+ try{
+  const [products,me]=await Promise.all([sixo(env,'/products'),sixo(env,'/me')]);
+  if(!Array.isArray(products)||!me?.license)return {configured:true,ok:false};
+  const permission=me.license.permissions?.includes('orders:create')===true;
+  const pass=products.find(p=>p.id===SIXO_IDS.pass);
+  return {configured:true,ok:true,permission,passReady:!!sixoProductReady(pass,me,{id:SIXO_IDS.pass,quantity:1}),catalogSize:products.length};
+ }catch{return {configured:true,ok:false}}
+}
 export async function supplierDiagnostics(env,items){
  const [manual,emergency,products,me]=await Promise.allSettled([manualSalesPaused(env.DB),emergencyPaused(env.DB),sixo(env,'/products'),sixo(env,'/me')]);
  const data=products.status==='fulfilled'?products.value:null,account=me.status==='fulfilled'?me.value:null;
