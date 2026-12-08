@@ -1,4 +1,5 @@
 import {settleReferralRewards} from '../_lib/referrals.js';
+import {maintenanceEnabled} from '../_lib/maintenance.js';
 import {isOwner} from '../_lib/admin-access.js';
 import {catalog} from './catalog.js';
 const BASE='https://cirustore-api.cirustore-api.workers.dev/v1';
@@ -259,13 +260,13 @@ export async function dispatchPaidOrder(env,orderId){
 }
 // Only retry orders created with the new recovery audit, never historical/manual orders without evidence.
 export async function recoverPaidOrder(env,orderId){
- if(!env.DB)return false;
- if(await emergencyPaused(env.DB))return false;
+ if(!env.DB||typeof orderId!=='string'||!/^[a-f0-9-]{36}$/i.test(orderId))return false;
+ if(await emergencyPaused(env.DB)||await maintenanceEnabled(env.DB))return false;
  await recoverySchema(env.DB);
  const table=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='ciru_dispatch'").first();
  if(!table)return false;
  const now=Date.now();
- const claim=await env.DB.prepare("UPDATE ciru_recovery SET attempted=? WHERE order_id=? AND attempted<=? AND EXISTS(SELECT 1 FROM yape_orders o WHERE o.id=ciru_recovery.order_id AND o.status='paid' AND o.payment_id IS NOT NULL) AND NOT EXISTS(SELECT 1 FROM ciru_dispatch d WHERE d.order_id=ciru_recovery.order_id)").bind(now,orderId,now-60000).run();
+ const claim=await env.DB.prepare("UPDATE ciru_recovery SET attempted=? WHERE order_id=? AND attempted<=? AND EXISTS(SELECT 1 FROM yape_orders o WHERE o.id=ciru_recovery.order_id AND o.status='paid' AND o.product_id>0 AND o.payment_id IS NOT NULL) AND NOT EXISTS(SELECT 1 FROM ciru_dispatch d WHERE d.order_id=ciru_recovery.order_id)").bind(now,orderId,now-60000).run();
  if(claim.meta.changes!==1)return false;
  await dispatchPaidOrder(env,orderId);return true;
 }
