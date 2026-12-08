@@ -106,7 +106,9 @@ await db.batch([
 await db.batch([
  db.prepare("INSERT INTO store_stock(stock_group,paused) SELECT 'passes',0 WHERE NOT EXISTS(SELECT 1 FROM catalog_migrations WHERE name='booyah-restock-dec07') ON CONFLICT(stock_group) DO UPDATE SET paused=0"),
  db.prepare("INSERT OR IGNORE INTO catalog_migrations(name) VALUES('booyah-flash-retired-dec07')"),
- db.prepare("INSERT OR IGNORE INTO catalog_migrations(name) VALUES('booyah-restock-dec07')")
+ db.prepare("INSERT OR IGNORE INTO catalog_migrations(name) VALUES('booyah-restock-dec07')"),
+ db.prepare("INSERT INTO store_stock(stock_group,paused) SELECT 'fragments',1 WHERE NOT EXISTS(SELECT 1 FROM catalog_migrations WHERE name='fragments-pause-dec07') ON CONFLICT(stock_group) DO UPDATE SET paused=1"),
+ db.prepare("INSERT OR IGNORE INTO catalog_migrations(name) VALUES('fragments-pause-dec07')")
 ]);return (await db.prepare('SELECT c.*,g.category AS saved_category,u.sku,u.min_qty,u.max_qty FROM catalog c LEFT JOIN catalog_categories g ON g.product_id=c.id LEFT JOIN catalog_units u ON u.product_id=c.id ORDER BY c.id').all()).results.map(p=>({...p,category:effectiveCategory(p),unit:['evo-token','evo-crate'].includes(p.sku)}))}
 export async function onRequestGet({env}){
  try{
