@@ -1,4 +1,4 @@
-import {booyahFlashStatus,isFlashBooyah} from '../_lib/campaigns.js';
+import {ensureBooyahFlash} from '../_lib/campaigns.js';
 export function categoryFor(name){
  const n=String(name).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
  if(/fragment|token|evolutiv|maxeo|maxear|caja.*evo/.test(n))return 'evo';
@@ -102,16 +102,20 @@ await db.batch([
  db.prepare("INSERT OR IGNORE INTO catalog_units(product_id,sku,min_qty,max_qty) SELECT id,'evo-token-1000',1000,1000 FROM catalog WHERE lower(trim(name))='1000 fragmentos evolutivos' AND NOT EXISTS(SELECT 1 FROM catalog_units WHERE sku='evo-token-1000') AND NOT EXISTS(SELECT 1 FROM catalog_units u WHERE u.product_id=catalog.id) ORDER BY id LIMIT 1"),
  db.prepare("UPDATE catalog SET cents=8500,active=1 WHERE id=(SELECT product_id FROM catalog_units WHERE sku='evo-token-1000') AND NOT EXISTS(SELECT 1 FROM catalog_migrations WHERE name='evo-token-1000-dec07')"),
  db.prepare("INSERT OR IGNORE INTO catalog_migrations(name) SELECT 'evo-token-1000-dec07' WHERE EXISTS(SELECT 1 FROM catalog_units WHERE sku='evo-token-1000')")
+]);await stockState(db);
+await db.batch([
+ db.prepare("INSERT INTO store_stock(stock_group,paused) SELECT 'passes',1 WHERE NOT EXISTS(SELECT 1 FROM catalog_migrations WHERE name='booyah-flash-retired-dec07') ON CONFLICT(stock_group) DO UPDATE SET paused=1"),
+ db.prepare("INSERT OR IGNORE INTO catalog_migrations(name) VALUES('booyah-flash-retired-dec07')")
 ]);return (await db.prepare('SELECT c.*,g.category AS saved_category,u.sku,u.min_qty,u.max_qty FROM catalog c LEFT JOIN catalog_categories g ON g.product_id=c.id LEFT JOIN catalog_units u ON u.product_id=c.id ORDER BY c.id').all()).results.map(p=>({...p,category:effectiveCategory(p),unit:['evo-token','evo-crate'].includes(p.sku)}))}
 export async function onRequestGet({env}){
  try{
-  const [all,paused]=await Promise.all([catalog(env.DB),stockState(env.DB)]),items=all.filter(p=>p.active===1);
+  const all=await catalog(env.DB),paused=await stockState(env.DB),items=all.filter(p=>p.active===1);
   let limits,diamondReady=new Map(),sixoReady=new Set(),salesOpen=false;try{const {publicCatalogAvailability}=await import('./ciru.js');({limits,diamondReady,sixoReady,salesOpen}=await publicCatalogAvailability(env,items))}catch{}
-  const flash=await booyahFlashStatus(env.DB);
+  await ensureBooyahFlash(env.DB);
   const products=items.map(({id,name,cents,old,image,category,unit,min_qty,max_qty,sku})=>{
    const remote=unit?limits?.get(sku==='evo-crate'?'crate':'token'):null;
    if(remote?.porUnidad===true){min_qty=remote.min;max_qty=remote.max;}
-   return {id,name,cents,old,image,category,unit,min_qty,max_qty,sku,flashPrice:isFlashBooyah({name,category})?350:undefined,flashRemaining:isFlashBooyah({name,category})?flash?.remaining??0:undefined,stockPaused:(isFlashBooyah({name,category})&&!(flash?.remaining>0))||!salesOpen||paused.has(productGroup({name,category,sku}))||(category==='diamonds'?!diamondReady.has(id):['passes','evo'].includes(category)?!sixoReady.has(id):false),available:category==='diamonds'?diamondReady.has(id):undefined,bundleQty:sku==='evo-token-1000'?1000:/^evo-max-[1-6]-7$/.test(sku||'')?min_qty:null};
+   return {id,name,cents,old,image,category,unit,min_qty,max_qty,sku,stockPaused:!salesOpen||paused.has(productGroup({name,category,sku}))||(category==='diamonds'?!diamondReady.has(id):['passes','evo'].includes(category)?!sixoReady.has(id):false),available:category==='diamonds'?diamondReady.has(id):undefined,bundleQty:sku==='evo-token-1000'?1000:/^evo-max-[1-6]-7$/.test(sku||'')?min_qty:null};
   });
   return Response.json({products},{headers:{'Cache-Control':'no-store'}});
  }catch{return Response.json({error:'Catálogo no disponible'},{status:503})}
