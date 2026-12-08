@@ -6,6 +6,8 @@ const page="<!doctype html><html lang=\"es\"><meta charset=\"utf-8\"><meta name=
 export async function onRequest(context){
  const {request,env,next}=context;
  const path=new URL(request.url).pathname,method=request.method;
+ // Reject cross-site browser mutations. External payment and cron webhooks use their own secrets.
+ if(path.startsWith('/api/')&&!['GET','HEAD','OPTIONS'].includes(method)&&request.headers.get('Sec-Fetch-Site')==='cross-site'&&!['/api/yape/webhook','/api/ciru-sync'].includes(path))return Response.json({error:'Solicitud de otro sitio no autorizada'},{status:403,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
  // Public static assets do not need database checks; all HTML and transaction APIs remain gated.
  if((method==='GET'||method==='HEAD')&&path.startsWith('/assets/'))return next();
  // Preserve the login flow and authenticated payment notifications.
@@ -19,7 +21,7 @@ export async function onRequest(context){
  if(!active||await ownerSession(request,env)){
   const response=await next();
   if(response.headers.get('Content-Type')?.includes('text/html')){
-   const copy=new Response(response.body,response);copy.headers.set('Cache-Control','private, no-store, max-age=0');return copy;
+   const copy=new Response(response.body,response);copy.headers.set('Cache-Control','private, no-store, max-age=0');copy.headers.set('X-Frame-Options','DENY');copy.headers.set('X-Content-Type-Options','nosniff');if(!copy.headers.has('Referrer-Policy'))copy.headers.set('Referrer-Policy','strict-origin-when-cross-origin');return copy;
   }
   return response;
  }
