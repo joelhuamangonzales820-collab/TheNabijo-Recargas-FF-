@@ -6,14 +6,16 @@ const page="<!doctype html><html lang=\"es\"><meta charset=\"utf-8\"><meta name=
 export async function onRequest(context){
  const {request,env,next}=context;
  const path=new URL(request.url).pathname,method=request.method;
- // Preserve only the login flow, the public logo, and authenticated payment notifications.
+ // Public static assets do not need database checks; all HTML and transaction APIs remain gated.
+ if((method==='GET'||method==='HEAD')&&path.startsWith('/assets/'))return next();
+ // Preserve the login flow and authenticated payment notifications.
  if((method==='GET'&&['/api/auth/login','/api/auth/callback','/assets/thenabijo-christmas-icon.png'].includes(path))||(method==='POST'&&['/api/auth/logout','/api/yape/webhook','/api/ciru-sync'].includes(path)))return next();
  if(path.startsWith('/api/')&&path!=='/api/auth/delete-account'){
   try{if(await closedSession(request,env))return Response.json(path==='/api/auth/me'?{authenticated:false}:{error:'Esta cuenta fue eliminada.'},{status:path==='/api/auth/me'?200:401,headers:{'Cache-Control':'no-store'}})}
   catch{return Response.json({error:'No se pudo comprobar la sesión.'},{status:503,headers:{'Cache-Control':'no-store'}})}
  }
- let active;
- try{active=await maintenanceEnabled(env.DB)}catch{active=true;}
+ let active,unavailable=false;
+ try{active=await maintenanceEnabled(env.DB)}catch{active=true;unavailable=true;}
  if(!active||await ownerSession(request,env)){
   const response=await next();
   if(response.headers.get('Content-Type')?.includes('text/html')){
@@ -21,6 +23,7 @@ export async function onRequest(context){
   }
   return response;
  }
- if(path.startsWith('/api/'))return Response.json({error:'Tienda en mantenimiento. No realices pagos.',maintenance:true},{status:503,headers});
- return new Response(method==='HEAD'?null:page,{status:503,headers:{...headers,'Content-Type':'text/html; charset=utf-8'}});
+ if(path.startsWith('/api/'))return Response.json(unavailable?{error:'Servicio temporalmente no disponible. No realices pagos.',unavailable:true}:{error:'Tienda en mantenimiento. No realices pagos.',maintenance:true},{status:503,headers});
+ const notice=unavailable?page.replace('TheNabijo Store | Mantenimiento','TheNabijo Store | Servicio no disponible').replace('Estamos en mantenimiento','Servicio temporalmente no disponible').replace('Vuelve más adelante.','No se pudo conectar con el servicio. No realices pagos por ahora.'):page;
+ return new Response(method==='HEAD'?null:notice,{status:503,headers:{...headers,'Content-Type':'text/html; charset=utf-8'}});
 }
