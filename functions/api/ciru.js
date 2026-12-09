@@ -274,6 +274,9 @@ export async function dispatchPaidOrder(env,orderId){
  return response;
 }
 // Only retry orders created with the new recovery audit, never historical/manual orders without evidence.
+// Only explicit pre-acceptance rejects are retryable; never retry a timeout or a remote order.
+const safeSixoPassReject=(alias='d')=>alias+".state='sixo_rejected' AND "+alias+".reference='sixo-'||"+alias+".order_id AND "+alias+".provider_id='cmxall00j3gf42enxdqit3lcz' AND "+alias+".quantity=1 AND "+alias+".remote_id IS NULL AND "+alias+".remote_state IN ('OUT_OF_STOCK','PRODUCT_UNAVAILABLE','INSUFFICIENT_BALANCE')";
+const recoverableDispatch="(NOT EXISTS(SELECT 1 FROM ciru_dispatch d WHERE d.order_id=o.id) OR (lower(trim(o.product_name))='pase booyah' AND EXISTS(SELECT 1 FROM ciru_dispatch d WHERE d.order_id=o.id AND "+safeSixoPassReject()+")))";
 export async function recoverPaidOrder(env,orderId){
  if(!env.DB||typeof orderId!=='string'||!/^[a-f0-9-]{36}$/i.test(orderId))return false;
  if(await emergencyPaused(env.DB)||await maintenanceEnabled(env.DB))return false;
@@ -281,7 +284,7 @@ export async function recoverPaidOrder(env,orderId){
  const table=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='ciru_dispatch'").first();
  if(!table)return false;
  const now=Date.now();
- const claim=await env.DB.prepare("UPDATE ciru_recovery SET attempted=? WHERE order_id=? AND attempted<=? AND EXISTS(SELECT 1 FROM yape_orders o WHERE o.id=ciru_recovery.order_id AND o.status='paid' AND o.product_id>0 AND o.payment_id IS NOT NULL) AND NOT EXISTS(SELECT 1 FROM ciru_dispatch d WHERE d.order_id=ciru_recovery.order_id)").bind(now,orderId,now-60000).run();
+ const claim=await env.DB.prepare("UPDATE ciru_recovery SET attempted=? WHERE order_id=? AND attempted<=? AND EXISTS(SELECT 1 FROM yape_orders o WHERE o.id=ciru_recovery.order_id AND o.status='paid' AND o.product_id>0 AND o.payment_id IS NOT NULL AND "+recoverableDispatch+")").bind(now,orderId,now-60000).run();
  if(claim.meta.changes!==1)return false;
  await dispatchPaidOrder(env,orderId);return true;
 }
@@ -291,7 +294,9 @@ export async function recoverPendingOrders(env,limit=2){
  await recoverySchema(env.DB);
  const exists=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='ciru_dispatch'").first();
  if(!exists)return;
- const rows=(await env.DB.prepare("SELECT r.order_id FROM ciru_recovery r JOIN yape_orders o ON o.id=r.order_id LEFT JOIN ciru_dispatch d ON d.order_id=o.id WHERE o.status='paid' AND o.payment_id IS NOT NULL AND o.product_id>0 AND d.order_id IS NULL AND r.attempted<=? ORDER BY r.attempted,r.order_id LIMIT ?").bind(Date.now()-60000,Math.max(1,Math.min(2,limit))).all()).results;
+ // Restore the queue only for documented, definitively rejected pass requests.
+ await env.DB.prepare("INSERT OR IGNORE INTO ciru_recovery(order_id,attempted,error) SELECT o.id,d.updated,'Sixolabs rechazó sin aceptar; pendiente de stock.' FROM ciru_dispatch d JOIN yape_orders o ON o.id=d.order_id WHERE o.status='paid' AND o.payment_id IS NOT NULL AND o.product_id>0 AND lower(trim(o.product_name))='pase booyah' AND "+safeSixoPassReject()).run();
+ const rows=(await env.DB.prepare("SELECT r.order_id FROM ciru_recovery r JOIN yape_orders o ON o.id=r.order_id WHERE o.status='paid' AND o.payment_id IS NOT NULL AND o.product_id>0 AND "+recoverableDispatch+" AND r.attempted<=? ORDER BY r.attempted,r.order_id LIMIT ?").bind(Date.now()-60000,Math.max(1,Math.min(2,limit))).all()).results;
  let attempted=0;for(const row of rows)if(await recoverPaidOrder(env,row.order_id))attempted++;return attempted;
 }
 // Server-side authenticated heartbeat; never sends an order with a previous provider claim.
@@ -390,7 +395,7 @@ async function sixoSave(env,row,p){
  if(state==='delivered')await settleReferralRewards(env.DB,row.order_id);
  return {state,remoteState:p.status,checked:true};
 }
-async function dispatchSixo(env,o,local){
+async function dispatchSixo(env,o,local,retryRejectedPass=false){
  if(!/^\d{8,12}$/.test(o.player_id))return json({error:'UID Sixolabs inválido'},409);
  const units=local.unit?await env.DB.prepare('SELECT quantity FROM yape_order_quantities WHERE order_id=?').bind(o.id).first():null;
  if(local.unit&&!units)return json({error:'Cantidad no confirmada'},409);
@@ -401,7 +406,9 @@ async function dispatchSixo(env,o,local){
   return json({error:'Sixolabs no disponible y respaldo no autorizado o sin margen.'},409)
  }
  const reference='sixo-'+o.id;
- const claim=await env.DB.prepare("INSERT OR IGNORE INTO ciru_dispatch(order_id,reference,provider_id,quantity,state,updated) SELECT id,?,?,?,'sending',? FROM yape_orders WHERE id=? AND status='paid' AND payment_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM ciru_emergency_pause WHERE id=1 AND paused=1)").bind(reference,m.id,m.quantity,Date.now(),o.id).run();
+ const claim=retryRejectedPass?
+ await env.DB.prepare("UPDATE ciru_dispatch AS d SET state='sending',remote_state=NULL,updated=? WHERE order_id=? AND "+safeSixoPassReject()+" AND updated<=? AND EXISTS(SELECT 1 FROM yape_orders o WHERE o.id=d.order_id AND o.status='paid' AND o.payment_id IS NOT NULL AND o.product_id>0 AND lower(trim(o.product_name))='pase booyah') AND NOT EXISTS(SELECT 1 FROM ciru_emergency_pause WHERE id=1 AND paused=1) AND NOT EXISTS(SELECT 1 FROM store_maintenance WHERE id=1 AND enabled=1)").bind(Date.now(),o.id,Date.now()-60000).run():
+ await env.DB.prepare("INSERT OR IGNORE INTO ciru_dispatch(order_id,reference,provider_id,quantity,state,updated) SELECT id,?,?,?,'sending',? FROM yape_orders WHERE id=? AND status='paid' AND payment_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM ciru_emergency_pause WHERE id=1 AND paused=1)").bind(reference,m.id,m.quantity,Date.now(),o.id).run();
  if(claim.meta.changes!==1)return json({error:'Pedido ya reclamado o suspendido'},409);
  try{const p=await sixo(env,'/orders',{productId:m.id,quantity:m.quantity,playerId:o.player_id,requestId:reference,giftMessage:'Gracias por comprar en TheNabijo Store'});
  const result=await sixoSave(env,{order_id:o.id,reference},p);
@@ -430,8 +437,14 @@ async function dispatchPaidOrderCore(env,orderId,backup=false){
    if(!o||!/^\d{5,20}$/.test(o.player_id)||!eligible.some(x=>x.id===o.product_id))return json({error:'Pedido pagado no disponible para CiruStore.'},409);
    const local=eligible.find(x=>x.id===o.product_id);
    if(sixoSelection(local,1)&&!backup){
-    const prior=await env.DB.prepare('SELECT state,reference FROM ciru_dispatch WHERE order_id=?').bind(o.id).first();
-    if(prior?.state==='sixo_rejected'&&prior.reference==='sixo-'+o.id)return await dispatchPaidOrderCore(env,o.id,true);
+    const prior=await env.DB.prepare('SELECT state,reference,remote_id,remote_state,provider_id,quantity FROM ciru_dispatch WHERE order_id=?').bind(o.id).first();
+    if(prior?.state==='sixo_rejected'&&prior.reference==='sixo-'+o.id){
+     if(isBooyah(local)){
+      if(prior.remote_id!==null||prior.provider_id!==SIXO_IDS.pass||prior.quantity!==1||!['OUT_OF_STOCK','PRODUCT_UNAVAILABLE','INSUFFICIENT_BALANCE'].includes(prior.remote_state)||await maintenanceEnabled(env.DB))return json({error:'Pase pendiente de revisión; no se repetirá un envío incierto.'},409);
+      return await dispatchSixo(env,o,local,true);
+     }
+     return await dispatchPaidOrderCore(env,o.id,true);
+    }
     if(prior)return json({error:'Pedido ya reclamado; consulta su estado.'},409);
     return await dispatchSixo(env,o,local);
    }
