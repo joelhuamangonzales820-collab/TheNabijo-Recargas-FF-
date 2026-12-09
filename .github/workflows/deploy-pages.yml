@@ -20,6 +20,8 @@ jobs:
           set -eu
           for file in index.html perfil.html billetera.html mis-pedidos.html yape-review.html assets/yape-checkout.js assets/public-reviews.js functions/api/yape/orders.js functions/api/yape/webhook.js; do test -s "$file"; done
           find functions assets -name '*.js' -type f -exec sh -c 'for f do node --input-type=module --check < "$f" || exit 1; done' sh {} +
+      - name: Probar bloqueo del programa de revendedores
+        run: node --experimental-default-type=module --test scripts/test-store-features.mjs
       - name: Probar regresiones de pago en SQLite aislada
         run: python3 scripts/test-payment-regressions.py
       - name: Ensayar restauración de respaldo con datos ficticios

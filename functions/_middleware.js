@@ -21,7 +21,7 @@ export async function onRequest(context){
  if(!active||await ownerSession(request,env)){
   const response=await next();
   if(response.headers.get('Content-Type')?.includes('text/html')){
-   const copy=new Response(response.body,response);copy.headers.set('Cache-Control','private, no-store, max-age=0');copy.headers.set('X-Frame-Options','DENY');copy.headers.set('X-Content-Type-Options','nosniff');if(!copy.headers.has('Referrer-Policy'))copy.headers.set('Referrer-Policy','strict-origin-when-cross-origin');return copy;
+   const copy=new Response(response.body,response);copy.headers.set('Cache-Control','private, no-store, max-age=0');copy.headers.set('X-Frame-Options','DENY');copy.headers.set('X-Content-Type-Options','nosniff');if(path!=='/'&&path!=='/index.html')copy.headers.set('X-Robots-Tag','noindex, nofollow');if(!copy.headers.has('Referrer-Policy'))copy.headers.set('Referrer-Policy','strict-origin-when-cross-origin');return copy;
   }
   return response;
  }
