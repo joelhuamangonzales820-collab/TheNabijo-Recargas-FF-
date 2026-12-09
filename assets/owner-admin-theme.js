@@ -18,4 +18,23 @@ for(const el of document.querySelectorAll('.admin-nav>a,.admin-nav>button')){
  defs.append(gradient);svg.append(defs,create('path',{d,stroke:'url(#'+id+')'}));icon.append(svg);
  el.replaceChildren(icon,label);
 }
+
+const nav=document.querySelector('.admin-nav');
+if(nav){
+ const links=[...nav.querySelectorAll(':scope>a,:scope>button')];
+ const groups=[
+ ['Operaciones y tienda',['/','/operaciones','/yape-review.html?pending=1','/yape-review.html','/soporte.html?admin=1','/cirustore','/sixolabs']],
+ ['Finanzas e inventario',['/ganancias.html','/estadisticas','/planificacion','/gastos','/historial-clientes.html','ciru-balance-btn','ciru-price-btn']],
+ ['Clientes y marketing',['/clientes.html','/cumpleanos.html','/promociones','/campanas.html','/marketing']],
+ ['Seguridad y configuración',['/seguridad','/seguridad-yape.html','/administradores.html','/auditoria','/historial-admin','/respaldos','/laboratorio','#feature-admin']]
+ ];
+ const used=new Set(),blocks=[];
+ const search=document.createElement('input');search.type='search';search.placeholder='Buscar una herramienta administrativa…';search.setAttribute('aria-label','Buscar herramienta administrativa');search.className='tn-admin-search';nav.before(search);
+ function add(title,items){if(!items.length)return;const heading=document.createElement('h2');heading.className='tn-admin-group-title';heading.textContent=title;nav.append(heading);for(const item of items){nav.append(item);used.add(item)}blocks.push({heading,items})}
+ for(const [title,keys] of groups)add(title,links.filter(el=>keys.includes(el.getAttribute('href')||el.id)));
+ add('Otras herramientas',links.filter(el=>!used.has(el)));
+ const empty=document.createElement('p');empty.textContent='No se encontraron herramientas.';empty.hidden=true;empty.className='tn-admin-group-title';nav.append(empty);
+ const norm=v=>v.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+ search.addEventListener('input',()=>{const q=norm(search.value.trim());let found=0;for(const {heading,items} of blocks){let n=0;for(const el of items){el.hidden=!!q&&!norm(el.textContent+' '+heading.textContent).includes(q);if(!el.hidden)n++}heading.hidden=n===0;found+=n}empty.hidden=found!==0});
+}
 })();
