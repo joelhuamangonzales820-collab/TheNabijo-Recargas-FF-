@@ -37,8 +37,8 @@ export async function customerCenter(r,env,u){
  if(enabled&&progress>=target)notices.unshift({id:'mission:month:'+month,title:'¡Misión mensual completada!',detail:config?.label||'Comprador constante',link:'/#tienda'});
  if(enabled&&weeklyProgress>=weeklyTarget)notices.unshift({id:'mission:week:'+week,title:'¡Misión semanal completada!',detail:'Constancia semanal · reconocimiento visual.',link:'/#tienda'});
  if(has('support_tickets')&&has('support_messages')){
- const replies=(await db.prepare("SELECT m.id,t.subject FROM support_tickets t JOIN support_messages m ON m.ticket_id=t.id WHERE t.user_id=? AND m.author='owner' AND m.created>=? ORDER BY m.created DESC LIMIT 5").bind(u.sub,now-30*86400000).all()).results;
- for(const x of replies)notices.unshift({id:'support:'+x.id,title:'Respuesta de soporte',detail:x.subject,link:'/soporte.html'});
+ const replies=(await db.prepare("SELECT m.id,t.id AS ticket_id,t.subject FROM support_tickets t JOIN support_messages m ON m.ticket_id=t.id WHERE t.user_id=? AND m.author='owner' AND m.created>=? ORDER BY m.created DESC LIMIT 5").bind(u.sub,now-30*86400000).all()).results;
+ for(const x of replies)notices.unshift({id:'support:'+x.id,title:'Respuesta de soporte',detail:x.subject,link:'/soporte.html?ticket='+encodeURIComponent(x.ticket_id)});
  }
  const ids=notices.map(x=>x.id);let reads=new Set();
  if(ids.length&&has('customer_notice_reads'))reads=new Set((await db.prepare('SELECT event_id FROM customer_notice_reads WHERE user_id=? AND event_id IN ('+ids.map(()=>'?').join(',')+')').bind(u.sub,...ids).all()).results.map(x=>x.event_id));
