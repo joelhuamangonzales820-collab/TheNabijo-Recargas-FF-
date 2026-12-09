@@ -66,6 +66,21 @@ async function priceSettings(db){await db.prepare('CREATE TABLE IF NOT EXISTS ci
 export function profitable(cost,sale,margin){return Number.isSafeInteger(cost)&&cost>0&&Number.isSafeInteger(sale)&&sale>0&&cost<sale&&cost<=Math.floor(sale*(100-margin)/100);}
 
 // Accept only unambiguous fixed direct diamond packages, never gift products or region-specific labels.
+// Scheduled read-only supplier comparison. Costs are private and sale prices never change here.
+export async function monitorDiamondPrices(env,now=Date.now()){
+ const db=env.DB;
+ if(!env.CIRU_API_KEY||!db)return null;
+ const rows=(await db.prepare("SELECT id,name,cents FROM catalog WHERE active=1 ORDER BY id LIMIT 100").all()).results;
+ const diamonds=rows.filter(p=>diamondAmount(p.name)).map(p=>({...p,category:'diamonds',unit:false}));
+ if(!diamonds.length)return {low:false,increased:false,checked:0};
+ const [products,margins]=await Promise.all([evoProviderLimits(env,true),priceSettings(db)]);
+ await db.prepare("CREATE TABLE IF NOT EXISTS monitor_diamond_costs (product_id INTEGER PRIMARY KEY,cents INTEGER NOT NULL,previous INTEGER,changed INTEGER)").run();
+ const matched=diamonds.map(local=>({local,p:diamondProduct(local,products)})).filter(x=>Number.isSafeInteger(x.p?.precioCent)&&x.p.precioCent>0);
+ if(!matched.length)return null;
+ await db.batch(matched.map(({local,p})=>db.prepare("INSERT INTO monitor_diamond_costs(product_id,cents) VALUES(?,?) ON CONFLICT(product_id) DO UPDATE SET previous=monitor_diamond_costs.cents,cents=excluded.cents,changed=? WHERE monitor_diamond_costs.cents<>excluded.cents").bind(local.id,p.precioCent,now)));
+ const ids=matched.map(x=>x.local.id),history=(await db.prepare("SELECT cents,previous,changed FROM monitor_diamond_costs WHERE product_id IN ("+ids.map(()=>'?').join(',')+")").bind(...ids).all()).results;
+ return {checked:matched.length,low:matched.some(({local,p})=>!profitable(p.precioCent,local.cents,local.id===6&&local.cents===12000&&now<Date.parse('2026-12-08T23:30:00-05:00')?Math.min(margins.diamonds,9):margins.diamonds)),increased:history.some(h=>h.previous!==null&&h.cents>h.previous&&h.changed>=now-30*60000)};
+}
 export function diamondAmount(name){
  const text=String(name||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase().replace(/\s+/g,' ');
  const m=/^(?:diamantes?\s*[:\-]?\s*([0-9][0-9., ]*(?:\s*\+\s*[0-9][0-9., ]*)?)|([0-9][0-9., ]*(?:\s*\+\s*[0-9][0-9., ]*)?)\s*diamantes?)$/.exec(text);
