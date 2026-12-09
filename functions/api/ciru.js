@@ -288,6 +288,26 @@ export async function recoverPaidOrder(env,orderId){
  if(claim.meta.changes!==1)return false;
  await dispatchPaidOrder(env,orderId);return true;
 }
+// Owner-targeted pass diagnosis; no new charge, no override of uncertain dispatches.
+export async function inspectPaidPass(env,id){
+ if(!env.DB||typeof id!=='string'||!/^[a-f0-9-]{36}$/i.test(id))return null;
+ await recoverySchema(env.DB);
+ const row=await env.DB.prepare("SELECT o.id,o.status,o.player_id,o.cents,o.payment_id IS NOT NULL AS paid,d.state,d.remote_id,d.remote_state,d.reference,r.attempted,r.error,CASE WHEN "+recoverableDispatch+" THEN 1 ELSE 0 END AS safe_dispatch FROM yape_orders o LEFT JOIN ciru_dispatch d ON d.order_id=o.id LEFT JOIN ciru_recovery r ON r.order_id=o.id WHERE o.id=? AND o.product_id>0 AND lower(trim(o.product_name))='pase booyah'").bind(id).first();
+ if(!row)return null;
+ const rejected=row.state==='sixo_rejected'&&row.safe_dispatch===1;
+ return {...row,retryable:row.status==='paid'&&row.paid===1&&row.safe_dispatch===1&&(row.attempted!=null||rejected),syncable:row.status==='paid'&&row.paid===1&&!!row.remote_id&&row.reference==='sixo-'+id&&['submitted','needs_review'].includes(row.state)};
+}
+export async function recoverSpecificPass(env,id){
+ const row=await inspectPaidPass(env,id);
+ if(!row)return json({error:'No se encontró el pase indicado.'},404);
+ if(row.status==='delivered')return json({ok:true,status:'delivered'});
+ if(row.syncable){await syncDelivery(env,id);return json({ok:true,order:await inspectPaidPass(env,id)});}
+ if(!row.retryable)return json({error:'No existe evidencia suficiente para repetir este envío. Revisa la referencia en Sixolabs.',order:row},409);
+ if(await emergencyPaused(env.DB)||await maintenanceEnabled(env.DB))return json({error:'Envíos suspendidos por mantenimiento o seguridad.'},409);
+ if(row.state==='sixo_rejected')await env.DB.prepare("INSERT OR IGNORE INTO ciru_recovery(order_id,attempted,error) SELECT order_id,updated,'Rechazo explícito de Sixolabs' FROM ciru_dispatch d WHERE order_id=? AND "+safeSixoPassReject()).bind(id).run();
+ const attempted=await recoverPaidOrder(env,id);
+ return json({ok:true,attempted,order:await inspectPaidPass(env,id)});
+}
 export async function recoverPendingOrders(env,limit=2){
  if(!env.DB)return 0;
  if(await emergencyPaused(env.DB))return 0;
