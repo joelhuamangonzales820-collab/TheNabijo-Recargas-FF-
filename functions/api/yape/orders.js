@@ -134,6 +134,7 @@ async function schema(db){
     db.prepare("CREATE INDEX IF NOT EXISTS wallet_adjustments_user ON wallet_adjustments(user_id,created)"),
     db.prepare("CREATE INDEX IF NOT EXISTS yape_orders_user_created ON yape_orders(user_id,created)"),
     db.prepare("CREATE INDEX IF NOT EXISTS yape_orders_amount_expiry ON yape_orders(cents,expires)"),
+    db.prepare("CREATE INDEX IF NOT EXISTS yape_paid_delivery_age ON yape_orders(created,id) WHERE status=\'paid\' AND product_id>0 AND payment_id IS NOT NULL"),
     db.prepare("CREATE INDEX IF NOT EXISTS yape_orders_user_player_created ON yape_orders(user_id,player_id,created DESC,id DESC)"),
     db.prepare("CREATE INDEX IF NOT EXISTS yape_inbox_match ON yape_inbox(cents,code,received)")
   ]);
