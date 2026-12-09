@@ -2,7 +2,7 @@ import {operationsSixoStatus,operationsSupplierStatus} from '../api/ciru.js';
 import {backupSummary} from '../respaldos.js';
 import {backupSummary} from '../respaldos.js';
 const MIN=60000;
-export const criticalLabels={macro_offline:'MacroDroid sin señal reciente',yape_disabled:'Verificación automática de Yape deshabilitada',supplier_unavailable:'CiruStore no responde',supplier_low:'Saldo de CiruStore bajo o insuficiente',supplier_plan:'Plan o despacho de CiruStore no disponible',delivery_issue:'Pedidos pagados requieren atención',sync_error:'Error en la sincronización de entregas',sixo_unavailable:'Sixolabs sin respuesta o permiso de pedidos',sixo_pass:'Disponibilidad del pase no confirmada',backup_stale:'Respaldo D1 vencido o sin verificar',security_locks:'Tres o más cuentas con bloqueo de seguridad activo',supplier_price_rise:'CiruStore: aumento de costo detectado',sixo_unavailable:'Sixolabs sin conexión o permiso de pedidos',backup_stale:'Respaldo D1 vencido o no verificable'};
+export const criticalLabels={macro_offline:'MacroDroid sin señal reciente',yape_disabled:'Verificación automática de Yape deshabilitada',supplier_unavailable:'CiruStore no responde',supplier_low:'Saldo de CiruStore bajo o insuficiente',supplier_plan:'Plan o despacho de CiruStore no disponible',delivery_issue:'Pedidos pagados requieren atención',sync_error:'Error en la sincronización de entregas',sixo_unavailable:'Sixolabs no responde o no tiene permiso de pedidos',sixo_stock:'Pase Booyah no disponible en Sixolabs',backup_issue:'Respaldo D1 vencido o no verificado',diamond_margin:'Margen insuficiente en diamantes',diamond_cost_up:'Aumento de costo de diamantes detectado',sixo_unavailable:'Sixolabs sin respuesta o permiso de pedidos',sixo_pass:'Disponibilidad del pase no confirmada',backup_stale:'Respaldo D1 vencido o sin verificar',security_locks:'Tres o más cuentas con bloqueo de seguridad activo',supplier_price_rise:'CiruStore: aumento de costo detectado',sixo_unavailable:'Sixolabs sin conexión o permiso de pedidos',backup_stale:'Respaldo D1 vencido o no verificable'};
 export async function collectCriticalAlerts(env,result){
  const db=env.DB,now=Date.now();
  await db.batch([
@@ -54,6 +54,20 @@ export async function collectCriticalAlerts(env,result){
    for(let i=0;i<updates.length;i+=30)await db.batch(updates.slice(i,i+30));
    checks.supplier_price_rise=false;
   }catch(e){console.error('Price baseline unavailable',e?.name);checks.supplier_price_rise=false;}
+ }
+ // Expensive external checks run at most every five minutes, separately from payment processing.
+ const last=await db.prepare("SELECT last_checked FROM operations_alert_state WHERE kind='extended_probe'").first();
+ if(!last||now-last.last_checked>=5*MIN){
+  const claimed=await db.prepare("INSERT INTO operations_alert_state(kind,failures,active,changed,last_checked) VALUES('extended_probe',0,0,?,?) ON CONFLICT(kind) DO UPDATE SET last_checked=excluded.last_checked WHERE operations_alert_state.last_checked<=?").bind(now,now,now-5*MIN).run();
+  if(claimed.meta.changes===1){
+   const [sixo,backup,prices]=await Promise.allSettled([operationsSixoStatus(env),backupSummary(env),monitorDiamondPrices(env,now)]);
+   const s=sixo.status==='fulfilled'?sixo.value:null,b=backup.status==='fulfilled'?backup.value:null,p=prices.status==='fulfilled'?prices.value:null;
+   checks.sixo_unavailable=s?(!s.ok||!s.permission):true;
+   checks.sixo_stock=s?.ok&&s.permission?!s.passReady:null;
+   checks.backup_issue=b?b.state!=='good':true;
+   checks.diamond_margin=p?p.low:null;
+   checks.diamond_cost_up=p?p.increased:null;
+  }
  }
  for(const [kind,failed] of Object.entries(checks)){
   if(failed===null)continue;
