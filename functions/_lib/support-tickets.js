@@ -35,6 +35,8 @@ export async function supportRoute(r,env,u,owner){
  const now=Date.now();
  if(b?.action==='create'&&!all){
   const subject=text(b.subject,4,100),body=text(b.body,10,2000),order=b.orderId||null;
+  // Reseller program temporarily paused; existing tickets remain available.
+  if(subject&&/^solicitud\s+de\s+revendedor(?:es)?$/i.test(subject.normalize('NFKC')))return json({error:'El programa de revendedores está temporalmente desactivado.'},409);
   if(!subject||!body||order!==null&&!uuid(order))return json({error:'Completa el asunto y mensaje; el pedido es opcional.'},400);
   if(order){const valid=await db.prepare("SELECT id FROM yape_orders WHERE id=? AND user_id=?").bind(order,u.sub).first();if(!valid)return json({error:'Pedido no disponible en tu cuenta'},404)}
   const id=crypto.randomUUID();
