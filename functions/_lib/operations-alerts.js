@@ -1,7 +1,7 @@
 import {operationsSixoStatus,operationsSupplierStatus,monitorDiamondPrices} from '../api/ciru.js';
 import {backupSummary} from '../respaldos.js';
 const MIN=60000;
-export const criticalLabels={macro_offline:'MacroDroid sin señal reciente',yape_disabled:'Verificación automática de Yape deshabilitada',supplier_unavailable:'CiruStore no responde',supplier_low:'Saldo de CiruStore bajo o insuficiente',supplier_plan:'Plan o despacho de CiruStore no disponible',delivery_issue:'Pedidos pagados requieren atención',sync_error:'Error en la sincronización de entregas',sixo_unavailable:'Sixolabs sin respuesta o permiso de pedidos',sixo_stock:'Pase Booyah no disponible en Sixolabs',backup_issue:'Respaldo D1 vencido o no verificado',diamond_margin:'Margen insuficiente en diamantes',diamond_cost_up:'Aumento de costo de diamantes detectado',security_locks:'Tres o más cuentas con bloqueo de seguridad activo'};
+export const criticalLabels={macro_offline:'MacroDroid sin señal reciente',yape_disabled:'Verificación automática de Yape deshabilitada',supplier_unavailable:'CiruStore no responde',supplier_low:'Saldo de CiruStore bajo o insuficiente',supplier_plan:'Plan o despacho de CiruStore no disponible',delivery_issue:'Pedidos pagados requieren atención',sync_error:'Error en la sincronización de entregas',sixo_unavailable:'Sixolabs sin respuesta o permiso de pedidos',sixo_stock:'Pase Booyah no disponible en Sixolabs',backup_issue:'Respaldo D1 vencido o no verificado',diamond_margin:'Margen insuficiente en diamantes',diamond_cost_up:'Aumento de costo de diamantes detectado',security_locks:'Tres o más cuentas con bloqueo de seguridad activo',delivery_overdue:'Pedido pagado sin entrega después de 30 minutos desde su creación',backup_unconfigured:'Almacenamiento privado de respaldos no vinculado'};
 export async function collectCriticalAlerts(env,result){
  const db=env.DB,now=Date.now();
  await db.batch([
@@ -25,7 +25,8 @@ export async function collectCriticalAlerts(env,result){
   supplier_low:balanceKnown?provider.saldoCent<=provider.reserveCent+2000:null,
   supplier_plan:provider.ok?!(provider.planActive&&provider.dispatchConfigured):null,
   delivery_issue:dispatch?dispatch.n>0:null,
-  sync_error:Number.isSafeInteger(result?.errors)?result.errors>0:null
+  sync_error:Number.isSafeInteger(result?.errors)?result.errors>0:null,
+  delivery_overdue:names.has('yape_orders')?!!(await db.prepare("SELECT 1 AS n FROM yape_orders o WHERE o.status='paid' AND o.product_id>0 AND o.payment_id IS NOT NULL AND o.created<=?"+(names.has('royal_test_orders')?" AND NOT EXISTS(SELECT 1 FROM royal_test_orders t WHERE t.order_id=o.id)":"")+" LIMIT 1").bind(now-30*MIN).first()):null
  };
  // Expensive external checks run at most every five minutes, separately from payment processing.
  const last=await db.prepare("SELECT last_checked FROM operations_alert_state WHERE kind='extended_probe'").first();
@@ -36,6 +37,7 @@ export async function collectCriticalAlerts(env,result){
    const s=sixo.status==='fulfilled'?sixo.value:null,b=backup.status==='fulfilled'?backup.value:null,p=prices.status==='fulfilled'?prices.value:null;
    checks.sixo_unavailable=s?.configured?(!s.ok||!s.permission):s===null?true:null;
    checks.sixo_stock=s?.ok&&s.permission?!s.passReady:null;
+   checks.backup_unconfigured=!env.BACKUPS;
    checks.backup_issue=env.BACKUPS?(b?b.state!=='good':true):null;
    if(names.has('yape_security_lock')){const locks=await db.prepare("SELECT COUNT(*) AS n FROM (SELECT 1 FROM yape_security_lock WHERE blocked_until>? LIMIT 3)").bind(now).first();checks.security_locks=locks.n>=3;}
    checks.diamond_margin=p?p.low:null;
