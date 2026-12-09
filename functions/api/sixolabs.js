@@ -1,5 +1,5 @@
 import {catalog as localCatalog,stockState} from './catalog.js';
-import {ownerSession,sixoBackupEnabled,setSixoBackup,supplierDiagnostics} from './ciru.js';
+import {ownerSession,sixoBackupEnabled,setSixoBackup,supplierDiagnostics,inspectPaidPass,recoverSpecificPass} from './ciru.js';
 const json=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
 const BASE='https://api.sixolabs.com/v1';
 async function query(env,path){
@@ -19,10 +19,17 @@ export async function onRequest({request,env}){
   if(request.headers.get('Origin')!=='https://thenabijo.pages.dev')return json({error:'Origen inválido'},403);
   const raw=await request.text();if(raw.length>256)return json({error:'Solicitud inválida'},400);
   let body;try{body=JSON.parse(raw)}catch{return json({error:'Solicitud inválida'},400)}
+  if(body?.action==='recover-pass'){
+   if(body.confirmed!==true||typeof body.orderId!=='string'||!/^[a-f0-9-]{36}$/i.test(body.orderId))return json({error:'Pedido inválido'},400);
+   try{return await recoverSpecificPass(env,body.orderId)}catch{return json({error:'No se pudo comprobar la recuperación. Consulta el estado antes de repetir.'},503)}
+  }
   if(typeof body?.backupEnabled!=='boolean')return json({error:'Estado inválido'},400);
   await setSixoBackup(env.DB,body.backupEnabled);return json({ok:true,backupEnabled:body.backupEnabled});
  }
  if(request.method!=='GET')return json({error:'Método no permitido'},405);
+ const passOrder=new URL(request.url).searchParams.get('passOrder');
+ if(passOrder!==null){try{const order=await inspectPaidPass(env,passOrder);return order?json({ok:true,order}):json({error:'Pase no encontrado'},404)}catch{return json({error:'No se pudo consultar el pedido'},503)}}
+
  if(!env.SIXOLABS_API_KEY||String(env.SIXOLABS_API_URL||'').replace(/\/$/,'')!==BASE)return json({connected:false,error:'Configuración de Sixolabs pendiente'},503);
  if(new URL(request.url).searchParams.get('diagnostics')==='1'){const items=await localCatalog(env.DB);return json({...(await supplierDiagnostics(env,items.filter(x=>x.active===1))),pausedGroups:[...await stockState(env.DB)]});}
  const me=await query(env,'/me');
