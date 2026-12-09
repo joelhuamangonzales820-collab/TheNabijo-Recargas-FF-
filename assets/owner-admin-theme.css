@@ -55,3 +55,12 @@ body.tn-owner-admin .admin-nav > button:disabled{opacity:.72;cursor:wait;color:#
 body.tn-owner-admin .admin-nav > :is(a,button):focus-visible{outline:2px solid #fff0c5;outline-offset:3px}
 @media(max-width:550px){body.tn-owner-admin .admin-nav > :is(a,button){gap:8px;padding:11px 8px;font-size:12px;min-height:78px}body.tn-owner-admin .admin-nav > :is(a,button) .tn-admin-nav-icon{width:27px;height:27px;flex-basis:27px;border-radius:8px}body.tn-owner-admin .admin-nav > :is(a,button) .tn-admin-nav-icon svg{width:20px;height:20px}}
 @media(max-width:330px){body.tn-owner-admin .admin-nav{grid-template-columns:1fr}}
+
+/* Executive surface and grouped navigation: owner only. */
+.tn-owner-admin .tn-exec-heading{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px}.tn-owner-admin .tn-exec-heading small{color:#dec58c}
+.tn-owner-admin .tn-exec-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:10px}
+.tn-owner-admin .tn-exec-tile{min-width:0;display:flex;flex-direction:column;gap:9px;text-decoration:none;color:#fff0c5;background:linear-gradient(145deg,#45341e,#19150f);border:1px solid #a78443;border-radius:15px;padding:15px;box-shadow:0 4px 0 #49351a,inset 0 1px 0 #ffe3a333;overflow-wrap:anywhere}
+.tn-owner-admin .tn-exec-tile strong{font-size:clamp(18px,4.8vw,27px);color:#ffda83;line-height:1.2}.tn-owner-admin .tn-exec-tile small,.tn-owner-admin .tn-exec-tile span{font-size:12px;color:#e0cfaa}
+.tn-owner-admin .tn-executive a:not(.tn-exec-tile),.tn-owner-admin #feature-admin a{color:#ffdc8d}.tn-owner-admin .tn-admin-group-title{grid-column:1/-1;font-size:16px;color:#e9c77d;letter-spacing:.04em;margin:14px 0 0;padding:0 0 7px;border-bottom:1px solid #806331}
+.tn-owner-admin .tn-admin-search{margin:18px 0 0!important;min-height:48px}.tn-owner-admin .tn-exec-tile:hover{filter:brightness(1.1)}
+@media(max-width:550px){.tn-owner-admin .tn-exec-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.tn-owner-admin .tn-exec-tile{padding:11px;gap:6px}.tn-owner-admin .tn-exec-tile strong{font-size:18px}.tn-owner-admin .tn-exec-heading small{font-size:11px}}
