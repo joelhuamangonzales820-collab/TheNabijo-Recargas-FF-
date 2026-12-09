@@ -31,3 +31,32 @@ body:has(#googleLogin) #login-required{background:linear-gradient(145deg,#243e5f
 body:has(#googleLogin) :is(#googleLogin,#account-prompt a,#login-required a,#drawer-login,#menu-open,.whatsapp-group,#birthday-promo,#tn-track-launch):focus-visible{outline:3px solid #ffe08a;outline-offset:3px}
 @media(max-width:600px){body:has(#googleLogin) #cuentaGoogle{width:100%}body:has(#googleLogin) #googleLogin{flex:1 1 100%;width:100%;min-width:0}body:has(#googleLogin) .tn-guest-trust{justify-content:center;text-align:center;font-size:11px}}
 @media(prefers-reduced-motion:reduce){body:has(#googleLogin) :is(#googleLogin,#account-prompt a,#login-required a,#drawer-login)::after{animation:none!important;display:none}body:has(#googleLogin) :is(#googleLogin,#account-prompt a,#login-required a,#drawer-login){transition:none!important}}
+
+/* Final storefront polish, scoped to the actual store. Preserve seasonal and VIP colors. */
+body:has(#catalogo){--tn-space:clamp(10px,2.5vw,16px);--tn-focus:#ffe3a0}
+body:has(#catalogo) main{padding-inline:clamp(12px,3vw,20px);min-width:0}
+body:has(#catalogo) #tienda{font-size:clamp(22px,5vw,30px);line-height:1.2;letter-spacing:-.025em;margin:20px 0 7px;text-wrap:balance}
+body:has(#catalogo) #tienda+p{margin:0 0 12px;line-height:1.5}
+body:has(#catalogo) #catalogo{gap:var(--tn-space)}
+body:has(#catalogo) #catalogo article{min-width:0;display:flex;flex-direction:column;align-items:stretch;gap:6px;padding:clamp(10px,2.5vw,16px);border-radius:17px}
+body:has(#catalogo) #catalogo article>img{width:100%;height:clamp(95px,31vw,160px);object-fit:contain;flex:none;align-self:center}
+body:has(#catalogo) #catalogo article>h2{font-size:clamp(13px,3.5vw,18px);line-height:1.3;overflow-wrap:anywhere;margin:4px 0;min-height:2.6em;display:flex;align-items:center;justify-content:center}
+body:has(#catalogo) #catalogo article>strong{font-size:clamp(19px,5vw,25px);line-height:1.2;letter-spacing:-.025em;font-variant-numeric:tabular-nums;margin:2px 0 5px}
+body:has(#catalogo) #catalogo article>del{font-size:12px;margin:0;color:#c5d1df}
+body:has(#catalogo) #catalogo article>button:not(.tn-cart-add):not(.tn-favorite){margin-top:auto;min-height:44px;padding:10px 6px;font-size:13px}
+body:has(#catalogo) #catalogo article>.tn-cart-add,body:has(#catalogo) #catalogo article>.tn-favorite{min-height:44px;margin-top:0!important;font-size:12px}
+body:has(#catalogo) #catalogo article>button:disabled{opacity:.85}
+body:has(#catalogo) .category-tabs{gap:7px;overscroll-behavior-x:contain;scroll-padding-inline:8px}
+body:has(#catalogo) .category-tabs button{min-height:44px;border-radius:12px;padding:9px 13px;font-size:13px;white-space:nowrap}
+body:has(#catalogo) .tn-shop-toolbar{gap:8px;margin:12px 0 6px}
+body:has(#catalogo) .tn-shop-toolbar :is(button,a){min-width:0;min-height:46px;overflow-wrap:anywhere}
+body:has(#catalogo) .tn-shop-toolbar [hidden]{display:none!important}
+body:has(#catalogo) #promotions-carousel .slides{border-radius:17px}
+body:has(#catalogo) #pedido #cerrar{width:42px;height:42px;top:8px;right:10px}
+body:has(#catalogo) #pedido{max-height:calc(100dvh - 24px);overscroll-behavior:contain;scroll-padding:12px;padding-bottom:max(18px,env(safe-area-inset-bottom))}
+body:has(#catalogo) #pedido :is(input,select,textarea){max-width:100%;scroll-margin-block:16px}
+body:has(#catalogo) :is(#catalogo,.tn-shop-toolbar,.category-tabs,#pedido) :is(a,button,input,select):focus-visible{outline:2px solid var(--tn-focus);outline-offset:3px}
+@media(min-width:750px){body:has(#catalogo) #catalogo article>img{height:175px}}
+@media(max-width:600px){body:has(#catalogo) #pedido{width:min(94vw,420px);padding-inline:14px}body:has(#catalogo) #pedido :is(input,select,textarea){font-size:16px}body:has(#catalogo) .tn-shop-modal{max-height:calc(100dvh - 30px)}}
+@media(hover:none){body:has(#catalogo) #catalogo article:hover{transform:none}}
+@media(prefers-reduced-motion:reduce){body:has(#catalogo) :is(#catalogo article,.tn-shop-modal,#pedido,.category-tabs button,.tn-shop-toolbar button){animation:none!important;transition:none!important}body:has(#catalogo) .slides{scroll-behavior:auto}}
