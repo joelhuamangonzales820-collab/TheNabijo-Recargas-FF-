@@ -1,3 +1,4 @@
+import {publicFeatures} from './store-features.js';
 // Private support conversations. No payment or balance writes.
 const json=(v,status=200)=>Response.json(v,{status,headers:{'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
 const uuid=v=>typeof v==='string'&&/^[a-f0-9-]{36}$/i.test(v);
@@ -28,7 +29,7 @@ export async function supportRoute(r,env,u,owner){
   const where=(all?'1=1':'user_id=?')+(filter==='all'?'':' AND status=?')+(reseller?" AND subject='Solicitud de revendedor'":"");
   const args=[...(all?[]:[u.sub]),...(filter==='all'?[]:[filter]),offset];
   const rows=await db.prepare("SELECT id,subject,order_id,status,created,updated"+(all?",user_id":"")+" FROM support_tickets WHERE "+where+" ORDER BY (status='open') DESC,updated DESC,id LIMIT 31 OFFSET ?").bind(...args).all();
-  return json({tickets:rows.results.slice(0,30),next:rows.results.length>30?offset+30:null,owner:!!owner});
+  return json({tickets:rows.results.slice(0,30),next:rows.results.length>30?offset+30:null,owner:!!owner,resellerEnabled:(await publicFeatures(db)).resellers});
  }
  if(r.method!=='POST'||r.headers.get('Origin')!==new URL(r.url).origin)return json({error:'Solicitud no autorizada'},403);
  let b;try{const raw=await r.text();if(raw.length>9000)throw Error();b=JSON.parse(raw)}catch{return json({error:'Solicitud inválida'},400)}
@@ -36,7 +37,7 @@ export async function supportRoute(r,env,u,owner){
  if(b?.action==='create'&&!all){
   const subject=text(b.subject,4,100),body=text(b.body,10,2000),order=b.orderId||null;
   // Reseller program temporarily paused; existing tickets remain available.
-  if(subject&&/^solicitud\s+de\s+revendedor(?:es)?$/i.test(subject.normalize('NFKC')))return json({error:'El programa de revendedores está temporalmente desactivado.'},409);
+  if(subject&&/^solicitud\s+de\s+revendedor(?:es)?$/i.test(subject.normalize('NFKC'))&&!(await publicFeatures(db)).resellers)return json({error:'El programa de revendedores está temporalmente desactivado.'},409);
   if(!subject||!body||order!==null&&!uuid(order))return json({error:'Completa el asunto y mensaje; el pedido es opcional.'},400);
   if(order){const valid=await db.prepare("SELECT id FROM yape_orders WHERE id=? AND user_id=?").bind(order,u.sub).first();if(!valid)return json({error:'Pedido no disponible en tu cuenta'},404)}
   const id=crypto.randomUUID();
