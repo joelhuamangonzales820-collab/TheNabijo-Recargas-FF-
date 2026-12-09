@@ -1,3 +1,4 @@
+import {publicFeatures} from '../_lib/store-features.js';
 import {ensureBooyahFlash} from '../_lib/campaigns.js';
 export function categoryFor(name){
  const n=String(name).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
@@ -141,6 +142,6 @@ export async function onRequestGet({env}){
    if(remote?.porUnidad===true){min_qty=remote.min;max_qty=remote.max;}
    return {id,name,cents,old,image,category,unit,min_qty,max_qty,sku,stockPaused:!salesOpen||paused.has(productGroup({name,category,sku}))||(category==='diamonds'?!diamondReady.has(id):['passes','evo'].includes(category)?!sixoReady.has(id):false),available:category==='diamonds'?diamondReady.has(id):undefined,bundleQty:sku==='evo-token-1000'?1000:/^evo-max-[1-6]-7$/.test(sku||'')?min_qty:null};
   });
-  return Response.json({products},{headers:{'Cache-Control':'no-store'}});
+  return Response.json({products,features:await publicFeatures(env.DB)},{headers:{'Cache-Control':'no-store'}});
  }catch{return Response.json({error:'Catálogo no disponible'},{status:503})}
 }
