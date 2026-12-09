@@ -196,7 +196,7 @@ function render(o){
   let selected=null,available=null;const my=epoch;
   function choose(method){selected=method;yape.setAttribute('aria-pressed',String(method==='yape'));wallet.setAttribute('aria-pressed',String(method==='wallet'));proceed.hidden=method==='wallet';proceed.disabled=method!=='yape';walletPay.hidden=method!=='wallet';hint.textContent=method==='yape'?'Paga con Yape y verifica tu operación.':available!==null&&available<o.cents?'Saldo insuficiente. Podrás recargar lo que te falta.':'Confirma para pagar desde tu billetera.';}
   yape.setAttribute('aria-pressed','false');wallet.setAttribute('aria-pressed','false');yape.onclick=()=>{if(!busy)choose('yape')};wallet.onclick=()=>{if(!busy)choose('wallet')};proceed.onclick=()=>{if(!busy&&selected==='yape'){if(Date.now()>=o.expires)expire(o);else renderYape(o)}};
-  fetch('/api/yape/orders?view=wallet',{cache:'no-store'}).then(async r=>{const j=await r.json();if(!r.ok||!Number.isSafeInteger(j.balanceCent))throw Error('Saldo no disponible');if(my!==epoch||!balance.isConnected)return;available=j.balanceCent;balance.textContent='S/ '+(available/100).toFixed(2);if(selected==='wallet')choose('wallet')}).catch(()=>{if(my===epoch&&balance.isConnected)balance.textContent='No disponible'});
+  fetch('/api/yape/orders?view=wallet_balance',{cache:'no-store'}).then(async r=>{const j=await r.json();if(!r.ok||!Number.isSafeInteger(j.balanceCent))throw Error('Saldo no disponible');if(my!==epoch||!balance.isConnected)return;available=j.balanceCent;balance.textContent='S/ '+(available/100).toFixed(2);if(selected==='wallet')choose('wallet')}).catch(()=>{if(my===epoch&&balance.isConnected)balance.textContent='No disponible'});
   cancelOrderOption(o);
   startCountdown(o,timer,clock);
 }
