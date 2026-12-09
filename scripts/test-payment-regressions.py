@@ -91,3 +91,57 @@ except sqlite3.IntegrityError:
 else:
     raise AssertionError('Payment assignment changed')
 print('PASS: same-amount checkout, cancellation, wallet-only windows, ambiguity, immutable payment and atomic delivery queue.')
+
+
+# Exercise the actual production wallet debit SQL, not a mock checkout.
+import concurrent.futures
+import tempfile
+balance_expr = literal(orders, 'balanceSQL')
+account_line = next(x for x in orders.splitlines() if x.startswith('const accountBalanceSQL='))
+def interpolate(line, variables):
+    return ''.join(json.loads(t) if t.startswith('"') else variables[t]
+                   for t in re.findall(r'"(?:\\.|[^"\\])*"|\b(?:balanceSQL|accountBalanceSQL|unlockedSQL)\b', line))
+account_sql = interpolate(account_line.split('=', 1)[1], {'balanceSQL': balance_expr})
+debit_line = next(x for x in orders.splitlines() if 'const debit=await env.DB.prepare("UPDATE OR IGNORE yape_orders' in x)
+debit_sql = interpolate(debit_line.split('.prepare(', 1)[1].split('.bind(', 1)[0], {
+    'accountBalanceSQL': account_sql, 'unlockedSQL': literal(orders, 'unlockedSQL')
+})
+with tempfile.TemporaryDirectory(prefix='tn-wallet-test-') as tmp:
+    filename = str(Path(tmp) / 'wallet.sqlite')
+    with sqlite3.connect(filename) as w:
+        w.executescript("""
+CREATE TABLE yape_orders(id TEXT PRIMARY KEY,user_id TEXT,product_id INTEGER,cents INTEGER,created INTEGER,expires INTEGER,status TEXT,code TEXT,submitted INTEGER,payment_id TEXT UNIQUE,bank_ref TEXT UNIQUE);
+CREATE TABLE wallet_adjustments(user_id TEXT,delta_cent INTEGER);
+CREATE TABLE store_stock(stock_group TEXT PRIMARY KEY,paused INTEGER);
+CREATE TABLE yape_security_lock(user_id TEXT PRIMARY KEY,blocked_until INTEGER);
+CREATE TABLE ciru_recovery(order_id TEXT PRIMARY KEY,attempted INTEGER,error TEXT);
+CREATE INDEX yape_orders_amount_expiry ON yape_orders(cents,expires);
+""")
+        w.execute(trigger(ciru, 'ciru_enqueue_paid_v1'))
+        w.execute("INSERT INTO wallet_adjustments VALUES('buyer',1000)")
+        w.execute("INSERT INTO wallet_adjustments VALUES('other',1000)")
+        for k in range(16):
+            w.execute("INSERT INTO yape_orders VALUES(?,?,?,?,?,?,?,?,?,?,?)",(str(k),'buyer',1,600,now,now+900000,'awaiting',None,None,None,None))
+        w.execute("INSERT INTO yape_orders VALUES(?,?,?,?,?,?,?,?,?,?,?)",('expired','buyer',1,100,now-1000,now-1,'awaiting',None,None,None,None))
+    def buy(order_id, buyer='buyer', cents=600, timestamp=now):
+        with sqlite3.connect(filename, timeout=10) as conn:
+            return conn.execute(debit_sql,('wallet:'+order_id,order_id,buyer,cents,timestamp,buyer,buyer,cents,'diamonds',buyer,timestamp)).rowcount
+    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+        winners = list(pool.map(buy, map(str, range(16))))
+    assert sum(winners)==1, 'Concurrent purchases overspent wallet'
+    assert buy(str(winners.index(1)))==0, 'Duplicate debit'
+    assert buy('expired',cents=100)==0, 'Expired order was debited'
+    assert buy(str((winners.index(1)+1)%16),buyer='other')==0, 'Cross-account debit'
+    with sqlite3.connect(filename) as w:
+        assert w.execute('SELECT '+account_sql,('buyer','buyer')).fetchone()[0]==400
+        assert w.execute('SELECT '+account_sql,('other','other')).fetchone()[0]==1000
+        assert w.execute("SELECT COUNT(*) FROM ciru_recovery").fetchone()[0]==1
+        w.execute("INSERT INTO wallet_adjustments VALUES('buyer',1000)")
+        w.execute("INSERT INTO store_stock VALUES('diamonds',1)")
+    loser = str((winners.index(1)+1)%16)
+    assert buy(loser)==0, 'Paused stock allowed debit'
+    with sqlite3.connect(filename) as w:
+        w.execute("UPDATE store_stock SET paused=0")
+        w.execute("INSERT INTO yape_security_lock VALUES('buyer',?)",(now+100000,))
+    assert buy(loser)==0, 'Security lock allowed debit'
+print('PASS: 16 concurrent wallet debits, account isolation, expiration, stock and security lock.')
