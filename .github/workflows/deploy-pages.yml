@@ -22,5 +22,7 @@ jobs:
           find functions assets -name '*.js' -type f -exec sh -c 'for f do node --input-type=module --check < "$f" || exit 1; done' sh {} +
       - name: Probar regresiones de pago en SQLite aislada
         run: python3 scripts/test-payment-regressions.py
+      - name: Ensayar restauración de respaldo con datos ficticios
+        run: python3 scripts/test-backup-restore.py
       # Cloudflare Pages' existing Git integration publishes the whole repository.
       # Do not upload an assets-only dist directory over the live Functions deployment.
