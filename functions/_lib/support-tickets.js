@@ -23,7 +23,11 @@ export async function supportRoute(r,env,u,owner){
    return json({ticket:t,messages:rows.results.slice(0,200),full:rows.results.length>200,owner:!!owner});
   }
   const offset=Number(q.get('offset')||0);if(!Number.isSafeInteger(offset)||offset<0||offset>100000||offset%30)return json({error:'Página inválida'},400);
-  const rows=await db.prepare("SELECT id,subject,order_id,status,created,updated"+(all?",user_id":"")+" FROM support_tickets WHERE (?=1 OR user_id=?) ORDER BY (status='open') DESC,updated DESC,id LIMIT 31 OFFSET ?").bind(all?1:0,u.sub,offset).all();
+  const filter=q.get('status')||'all',reseller=q.get('reseller')==='1';
+  if(!['all','open','answered','closed'].includes(filter))return json({error:'Filtro inválido'},400);
+  const where=(all?'1=1':'user_id=?')+(filter==='all'?'':' AND status=?')+(reseller?" AND subject='Solicitud de revendedor'":"");
+  const args=[...(all?[]:[u.sub]),...(filter==='all'?[]:[filter]),offset];
+  const rows=await db.prepare("SELECT id,subject,order_id,status,created,updated"+(all?",user_id":"")+" FROM support_tickets WHERE "+where+" ORDER BY (status='open') DESC,updated DESC,id LIMIT 31 OFFSET ?").bind(...args).all();
   return json({tickets:rows.results.slice(0,30),next:rows.results.length>30?offset+30:null,owner:!!owner});
  }
  if(r.method!=='POST'||r.headers.get('Origin')!==new URL(r.url).origin)return json({error:'Solicitud no autorizada'},403);
