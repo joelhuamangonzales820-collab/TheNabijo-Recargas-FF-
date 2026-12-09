@@ -133,6 +133,7 @@ async function schema(db){
     db.prepare("CREATE INDEX IF NOT EXISTS yape_manual_claims_created ON yape_manual_claims(created)"),
     db.prepare("CREATE INDEX IF NOT EXISTS wallet_adjustments_user ON wallet_adjustments(user_id,created)"),
     db.prepare("CREATE INDEX IF NOT EXISTS yape_orders_user_created ON yape_orders(user_id,created)"),
+    db.prepare("CREATE INDEX IF NOT EXISTS yape_orders_amount_expiry ON yape_orders(cents,expires)"),
     db.prepare("CREATE INDEX IF NOT EXISTS yape_orders_user_player_created ON yape_orders(user_id,player_id,created DESC,id DESC)"),
     db.prepare("CREATE INDEX IF NOT EXISTS yape_inbox_match ON yape_inbox(cents,code,received)")
   ]);
@@ -305,6 +306,7 @@ export async function onRequest({request,env,waitUntil}){
         const totals=await env.DB.prepare(cte+"SELECT COALESCE(SUM(CASE WHEN deltaCent>0 THEN deltaCent ELSE 0 END),0) AS credits,COALESCE(SUM(CASE WHEN deltaCent<0 THEN -deltaCent ELSE 0 END),0) AS debits FROM movements").bind(...args.slice(0,5)).first();
         return json({movements:rows.results.slice(0,50),next:rows.results.length>50?offset+50:null,totals});
       }
+      if(query.get('view')==='wallet_balance')return json({balanceCent:await balance(env.DB,u.sub)});
       if(query.get('view')==='wallet'){
         const rows=await env.DB.prepare("SELECT id,product_name,cents,created,expires,(SELECT reason FROM yape_cancel_audit WHERE order_id=yape_orders.id) AS cancel_reason,CASE WHEN status='awaiting' AND expires<? THEN 'expired' ELSE status END AS status,CASE WHEN product_id=0 THEN 'credit' ELSE 'debit' END AS kind FROM yape_orders WHERE user_id=? AND (product_id=0 OR payment_id LIKE 'wallet:%') ORDER BY created DESC LIMIT 100").bind(Date.now(),u.sub).all();
         const adjustments=await env.DB.prepare("SELECT id,ABS(delta_cent) AS cents,created,'paid' AS status,CASE WHEN admin_id='system:vip' THEN 'cashback' WHEN delta_cent>0 THEN 'adjust_credit' ELSE 'adjust_debit' END AS kind,reason FROM wallet_adjustments WHERE user_id=? ORDER BY created DESC LIMIT 100").bind(u.sub).all();
@@ -589,7 +591,7 @@ export async function onRequest({request,env,waitUntil}){
       }
       const supplierError=await checkEvoCheckout(env,p,qty,o.cents,isFlashBooyah(p));if(supplierError)return json({error:supplierError},409);
       // Transition the existing unpaid order and debit its owner's balance in one atomic statement.
-      const debit=await env.DB.prepare("UPDATE OR IGNORE yape_orders SET status='paid',payment_id=? WHERE id=? AND user_id=? AND product_id>0 AND cents=? AND status='awaiting' AND expires>=? AND payment_id IS NULL AND ("+accountBalanceSQL+")>=? AND NOT EXISTS(SELECT 1 FROM store_stock WHERE stock_group=? AND paused=1) AND "+unlockedSQL).bind(tag,id,u.sub,o.cents,now,u.sub,u.sub,o.cents,productGroup(p),u.sub,Date.now()).run();
+      const debit=await env.DB.prepare("UPDATE OR IGNORE yape_orders SET status='paid',payment_id=? WHERE id=? AND user_id=? AND product_id>0 AND cents=? AND status='awaiting' AND expires>=? AND payment_id IS NULL AND ("+accountBalanceSQL+")>=? AND NOT EXISTS(SELECT 1 FROM store_stock WHERE stock_group=? AND paused=1) AND "+unlockedSQL).bind(tag,id,u.sub,o.cents,Date.now(),u.sub,u.sub,o.cents,productGroup(p),u.sub,Date.now()).run();
       if(debit.meta.changes!==1){const until=await securityLock(env.DB,u.sub);if(until)return blockedReply(until);
         const existing=await env.DB.prepare("SELECT status FROM yape_orders WHERE id=? AND user_id=? AND payment_id=?").bind(id,u.sub,tag).first();
         if(existing&&['paid','delivered'].includes(existing.status))return json({ok:true,orderId:id,status:existing.status,balanceCent:await balance(env.DB,u.sub)});
