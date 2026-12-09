@@ -1,0 +1,31 @@
+name: Monitor externo de tienda 24-7
+on:
+  schedule:
+    - cron: '7,17,27,37,47,57 * * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: tn-external-monitor
+  cancel-in-progress: false
+jobs:
+  salud:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Comprobar sitio y API sin sesión
+        shell: bash
+        run: |
+          set -eu
+          base=https://thenabijo.pages.dev
+          for attempt in 1 2 3; do
+            if curl --fail --silent --show-error --max-time 15 --output /dev/null "$base/" &&
+               curl --fail --silent --show-error --max-time 15 -H 'Cache-Control: no-cache' "$base/api/auth/me" |
+                 python3 -c 'import json,sys; j=json.load(sys.stdin); assert j.get("authenticated") is False'; then
+              echo "Sitio y API de sesión anónima disponibles."
+              exit 0
+            fi
+            sleep 15
+          done
+          echo "::error::No se pudo verificar la tienda. Revisar Cloudflare, mantenimiento y D1. No se realizaron pagos."
+          exit 1
