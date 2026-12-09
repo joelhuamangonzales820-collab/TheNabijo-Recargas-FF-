@@ -1,5 +1,6 @@
 import {ownerSession,operationsSupplierStatus,operationsSixoStatus} from './api/ciru.js';
 import {backupSummary} from './respaldos.js';
+import {criticalLabels} from './_lib/operations-alerts.js';
 const headers={'Cache-Control':'private, no-store, max-age=0','X-Content-Type-Options':'nosniff','X-Robots-Tag':'noindex, nofollow','Referrer-Policy':'no-referrer','Content-Type':'text/html; charset=utf-8'};
 const esc=v=>String(v??'—').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const date=v=>Number.isFinite(v)&&v>0?new Date(v).toLocaleString('es-PE',{timeZone:'America/Lima'}):'Sin registro';
@@ -61,6 +62,9 @@ export async function onRequest({request,env}){
  const gatesKnown=schema&&(!has('store_maintenance')||maint!==null)&&(!has('store_sales_pause')||manual!==null)&&(!has('ciru_emergency_pause')||emergency!==null);
  // Missing rows are deliberately not reported as proof of availability.
  card('Estado comercial',paused?'bad':gatesKnown&&stock?(stock.length?'warn':'good'):'unknown',paused?'Ventas pausadas':gatesKnown&&stock?(stock.length?'Categorías pausadas':'Sin pausas detectadas'):'Estado incompleto','Mantenimiento: '+(maint?.enabled===1?'activo':maint?.enabled===0?'inactivo':'sin registro')+' · Pausa manual: '+(manual?.paused===1?'activa':manual?.paused===0?'inactiva':'sin registro')+' · Pausa de emergencia: '+(emergency?.paused===1?'activa':emergency?.paused===0?'inactiva':'sin registro')+' · Categorías: '+(stock?stock.map(x=>({diamonds:'Diamantes',fragments:'Fragmentos',crates:'Cajas',maxeo:'Maxeos',passes:'Pases'})[x.stock_group]||x.stock_group).join(', ')||'ninguna pausada':'sin datos')+'.','/admin','Gestionar tienda');
+ const incidents=await list(['operations_alert_state'],"SELECT kind,changed,last_checked FROM operations_alert_state WHERE active=1 ORDER BY changed DESC LIMIT 30");
+ const incidentDetail=incidents?incidents.map(x=>(criticalLabels[x.kind]||x.kind)+' · Desde '+date(x.changed)).join(' | '):'Sin registro de alertas programadas.';
+ card('Incidentes programados',!incidents?'unknown':incidents.length?'warn':'good',incidents?incidents.length+' incidentes activos':'Sin datos',incidentDetail,'https://github.com/joelhuamangonzales820-collab/TheNabijo-Recargas-FF-/actions/workflows/monitor-store.yml','Monitor externo · historial');
  const labels={good:'Operativo',warn:'Atención',bad:'Crítico',unknown:'Sin verificar'};
  const counts=Object.fromEntries(Object.keys(labels).map(k=>[k,cards.filter(c=>c.state===k).length]));
  const total=counts.bad?'Requiere atención inmediata':counts.warn||counts.unknown?'Hay servicios por revisar':'Sin alertas en las comprobaciones';
