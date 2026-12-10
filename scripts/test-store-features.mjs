@@ -31,3 +31,15 @@ test('Hexz: rechaza pedidos sin vínculo antes de usar base de datos o red',asyn
  const response=await dispatchHexzDiamond({}, {player_id:'123456789'}, {provider_id:'ciru-old',diamond_amount:110},110,10);
  assert.equal(response.status,409);
 });
+
+import {superSusRetail} from '../functions/_lib/super-sus-retail.js';
+test('Super Sus: 18 approved prices, no supplier secrets or unknown SKU exposure',()=>{
+ const rows=superSusRetail([{name:'Super Sus 128 Goldstar',region:'GLOBAL',in_stock:true,price:'0.6648',product_id:'private'},{name:'Super Sus 7000 Goldstar',region:'LATAM',in_stock:true}]);
+ assert.equal(rows.length,18);
+ assert.equal(rows.find(p=>p.name==='128 Goldstar').cents,280);
+ assert.equal(rows.find(p=>p.name==='128 Goldstar').available,true);
+ assert.equal(rows.find(p=>p.name==='7,000 Goldstar').cents,14000);
+ assert.equal(rows.find(p=>p.name==='7,000 Goldstar').available,false);
+ assert.equal(rows.find(p=>p.name==='SuperVIP').cents,3900);
+ assert.ok(rows.every(p=>!('price' in p)&&!('product_id' in p)));
+});
