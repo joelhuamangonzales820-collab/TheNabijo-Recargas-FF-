@@ -1,6 +1,6 @@
 import {ownerSession} from './ciru.js';
 
-// Hexz API v1: read-only owner diagnostic. No order creation or routing.
+// Hexz API v1: owner diagnostic and strictly sandbox-only order test. No live routing.
 const HOST='https://distribution.hexzrecargas.com';
 const ORIGIN='https://thenabijo.pages.dev';
 const enc=new TextEncoder();
@@ -18,19 +18,21 @@ function credential(value){
  if(/^hxd_(live|test)_[A-Za-z0-9_-]+$/.test(prefix)&&key.slice(-44,-43)==='_'&&/^[A-Za-z0-9_-]{43}$/.test(secret))return {prefix,secret,mode,auth:'hmac'};
  return {key,mode,auth:'bearer'};
 }
-async function read(key,path){
+async function read(key,path,body,idem){
+ const method=body===undefined?'GET':'POST',raw=body===undefined?'':JSON.stringify(body);
  const headers={Accept:'application/json','Content-Type':'application/json'};
+ if(idem)headers['Idempotency-Key']=idem;
  if(key.auth==='hmac'){
   const timestamp=String(Math.floor(Date.now()/1000));
   const nonce=crypto.randomUUID().replace(/-/g,'');
-  const digest=hex(await crypto.subtle.digest('SHA-256',enc.encode('')));
+  const digest=hex(await crypto.subtle.digest('SHA-256',enc.encode(raw)));
   const signingKey=await crypto.subtle.importKey('raw',enc.encode(key.secret),{name:'HMAC',hash:'SHA-256'},false,['sign']);
-  const signature=hex(await crypto.subtle.sign('HMAC',signingKey,enc.encode([timestamp,nonce,'GET',path,digest].join('\n'))));
+  const signature=hex(await crypto.subtle.sign('HMAC',signingKey,enc.encode([timestamp,nonce,method,path,digest].join('\n'))));
   Object.assign(headers,{'X-Hexz-Key':key.prefix,'X-Hexz-Timestamp':timestamp,'X-Hexz-Nonce':nonce,'X-Hexz-Signature':signature});
  }else headers.Authorization='Bearer '+key.key;
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),10000);
  try{
-  const r=await fetch(HOST+path,{method:'GET',redirect:'manual',signal:controller.signal,headers});
+  const r=await fetch(HOST+path,{method,body:body===undefined?undefined:raw,redirect:'manual',signal:controller.signal,headers});
   if(r.status>=300&&r.status<400)return {ok:false,http:r.status,error:'unexpected_redirect'};
   let data;try{data=await r.json()}catch{return {ok:false,http:r.status,error:'non_json_response'}}
   if(!r.ok||data?.error)return {ok:false,http:r.status,error:typeof data?.error?.code==='string'&&/^[a-z0-9_]{1,80}$/.test(data.error.code)?data.error.code:'provider_error'};
@@ -46,12 +48,36 @@ function summarizeCatalog(result){
 export async function onRequest({request,env}){
  const url=new URL(request.url);
  if(url.origin!==ORIGIN||!await ownerSession(request,env))return json({error:'Acceso restringido al propietario'},403);
- if(request.method!=='GET')return json({error:'Método no permitido'},405);
+ if(!['GET','POST'].includes(request.method))return json({error:'Método no permitido'},405);
+ if(request.method==='POST'&&request.headers.get('Origin')!==ORIGIN)return json({error:'Origen no autorizado'},403);
  const rawKey=env.HEXZ_API_KEY;
  if(typeof rawKey!=='string'||!rawKey.trim())return json({connected:false,error:'HEXZ_API_KEY no disponible en este despliegue. Revisa el secreto de Producción en Cloudflare.',dispatchEnabled:false},503);
  const key=credential(rawKey);
  if(!key)return json({connected:false,error:'El secreto existe, pero no empieza con hxd_live_ o hxd_test_ en un formato válido. Copia la llave API completa, no su ID ni el secreto de webhook.',dispatchEnabled:false},503);
  try{
+  if(request.method==='POST'||url.searchParams.has('sandboxOrder')){
+   // Fail closed before any sandbox order action when a live key is configured.
+   if(key.mode!=='test')return json({error:'Pruebas bloqueadas: se requiere una llave hxd_test_.'},403);
+   if(request.method==='GET'){
+    const id=url.searchParams.get('sandboxOrder');
+    if(!/^[A-Za-z0-9_-]{1,128}$/.test(id||''))return json({error:'ID inválido'},400);
+    const result=await read(key,'/api/v1/orders/'+encodeURIComponent(id));
+    return result.ok&&result.data?.order?json({ok:true,order:result.data.order}):json({error:result.error||'Respuesta inválida'},502);
+   }
+   let payload;try{const raw=await request.text();if(raw.length>512)return json({error:'Solicitud demasiado larga'},400);payload=JSON.parse(raw)}catch{return json({error:'Solicitud inválida'},400)}
+   if(payload?.action!=='sandbox-test'||payload.confirmed!==true||typeof payload.productId!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(payload.productId))return json({error:'Selecciona un producto y confirma la prueba.'},400);
+   const catalog=await read(key,'/api/v1/catalog?family=free-fire&region=LATAM&limit=200');
+   const p=catalog.ok&&catalog.data?.items?.find(x=>x.product_id===payload.productId&&x.family_id==='free-fire'&&x.region==='LATAM'&&x.section==='recharge'&&x.in_stock===true&&x.min_quantity===1&&x.max_quantity===1);
+   if(!p)return json({error:catalog.error||'Producto de prueba no disponible'},409);
+   const target={player_id:'123456789'};
+   const validation=await read(key,'/api/v1/player/validate',{product_id:p.product_id,target_payload:target});
+   if(!validation.ok||validation.data?.status!=='valid')return json({error:validation.error||'Validación de jugador simulado no completada'},502);
+   // A fixed key per product makes button retries safe even after a timeout.
+   const idem='thenabijo-sandbox-v1-'+hex(await crypto.subtle.digest('SHA-256',enc.encode(p.product_id))).slice(0,40);
+   const result=await read(key,'/api/v1/orders',{items:[{catalog_item_id:p.product_id,quantity:1,target_payload:target}],note:'TheNabijo sandbox test',on_failure:'refund'},idem);
+   if(!result.ok||!result.data?.order)return json({error:result.error||'Respuesta inválida; repite el mismo producto para recuperar el pedido.'},502);
+   return json({ok:true,sandbox:true,validation:{status:validation.data.status,player:validation.data.player?.name||null},order:result.data.order});
+  }
   const ping=await read(key,'/api/v1/ping');
   if(!ping.ok||ping.data?.ok!==true)return json({connected:false,mode:key.mode,authentication:key.auth,error:ping.error==='invalid_api_key'?'Hexz rechazó la llave (401). Revisa si está activa, completa y si exige solo solicitudes firmadas.':ping.error||'invalid_ping_response',http:ping.http,dispatchEnabled:false},502);
   const [balance,ff,sus]=await Promise.all([
