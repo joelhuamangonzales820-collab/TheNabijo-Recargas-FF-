@@ -1,0 +1,35 @@
+/* Game Hub Christmas edition: decorative only, no payment or authentication changes. */
+.tn-season-hero{position:relative;isolation:isolate;overflow:hidden;border:1px solid #d6b96c;border-radius:24px;box-shadow:0 8px 25px #0004;margin:16px 0 22px}
+.tn-season-garland{position:absolute;top:0;left:10px;right:10px;display:flex;justify-content:space-around;align-items:flex-start;height:22px;border-top:2px solid #467958;padding-top:2px;pointer-events:none;z-index:2;overflow:hidden}
+.tn-season-garland i{display:block;width:8px;height:13px;background:#ffd260;border-radius:3px 3px 50% 50%;box-shadow:0 0 8px #ffd260;flex:none}
+.tn-season-garland i:nth-child(4n+1){background:#ff5e70;box-shadow:0 0 8px #ff5e70}.tn-season-garland i:nth-child(4n+2){background:#53e0a4;box-shadow:0 0 8px #53e0a4}.tn-season-garland i:nth-child(4n+3){background:#72bbff;box-shadow:0 0 8px #72bbff}
+#tn-ff-hero{display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1.45fr);align-items:center;gap:20px;padding:34px 24px 24px;background:radial-gradient(ellipse at 95% 10%,#235a8277,transparent 65%),linear-gradient(125deg,#102d32,#132945 60%,#272d3d);min-height:235px}
+.tn-season-copy{min-width:0}.tn-season-kicker{font-size:10px;color:#ffdb88;letter-spacing:.13em;font-weight:800;line-height:1.5}
+#tn-ff-hero h2{color:#fff3d4;font-size:clamp(34px,6vw,58px);line-height:1.05;letter-spacing:-.04em;margin:10px 0;text-shadow:0 0 20px #ffcc5b40}
+#tn-ff-hero p{color:#e1e9ec;font-size:14px;line-height:1.5;margin:0 0 17px}
+.tn-season-cta{display:inline-flex;align-items:center;gap:8px;background:linear-gradient(135deg,#f7d983,#efb94a);border:1px solid #ffeab4;color:#142332!important;border-radius:11px;font-weight:800;text-decoration:none;padding:10px 14px;font-size:13px}
+.tn-ff-hero-art{display:block;width:100%;height:auto;object-fit:contain;border-radius:14px;border:1px solid #e2c47e77;box-shadow:0 6px 16px #0005}
+.tn-games-intro{position:relative;padding-top:39px!important}
+#tn-game-home .tn-game-card{box-shadow:0 6px 20px #0004,inset 0 0 0 1px #ffdf7620}
+#tn-game-home .tn-game-card:hover{border-color:#ffdc82}
+.tn-sus-holiday{background:radial-gradient(ellipse at 85% 0,#60328a66,transparent 48%),radial-gradient(ellipse at 0 70%,#1e495a66,transparent 55%),#171329}
+.tn-sus-holiday header{border-bottom:1px solid #d6b96c80;padding-top:22px}
+.tn-sus-holiday header strong{color:#ffda85;text-shadow:0 0 10px #ffda8540}
+.tn-sus-holiday .hero{border-color:#e0bd7f;box-shadow:0 8px 24px #0004,0 0 16px #ffda8520;padding-top:34px}
+.tn-sus-holiday .hero .label{color:#ffe09a}
+.tn-sus-holiday .hero h1{color:#fff7e6}
+.tn-sus-holiday main{position:relative}
+.tn-sus-holiday main::before{content:"";position:absolute;inset:0;pointer-events:none;z-index:-1;background-image:radial-gradient(circle at 21px 33px,#fff6 0 1px,transparent 2px),radial-gradient(circle at 77px 109px,#e7d4ff88 0 1.3px,transparent 2.3px),radial-gradient(circle at 143px 51px,#ffdf8b66 0 1px,transparent 2px);background-size:173px 169px,229px 233px,281px 277px}
+.tn-sus-holiday #products article,.tn-sus-holiday #passes article{border:1px solid #bc99e6;background:radial-gradient(ellipse at 100% 0,#805aab42,transparent 65%),linear-gradient(155deg,#3b285b,#251d42 70%,#202c3c);box-shadow:0 5px 15px #0004}
+.tn-sus-holiday #products article:nth-child(even),.tn-sus-holiday #passes article:nth-child(even){border-color:#bca36a}
+.tn-sus-holiday article::before{content:"";position:absolute;inset:0 9px auto;height:5px;pointer-events:none;background:radial-gradient(circle,#ff6676 0 2px,transparent 3px) 0 0/44px 5px repeat-x,radial-gradient(circle,#68e3ae 0 2px,transparent 3px) 11px 0/44px 5px repeat-x,radial-gradient(circle,#ffda80 0 2px,transparent 3px) 22px 0/44px 5px repeat-x,radial-gradient(circle,#8fbdff 0 2px,transparent 3px) 33px 0/44px 5px repeat-x}
+.tn-sus-holiday #products article,.tn-sus-holiday #passes article{padding-top:16px}
+.tn-sus-holiday article button:not(:disabled){background:linear-gradient(120deg,#a771ee,#6542bd);border:1px solid #e5c47b;color:#fff;font-weight:800;box-shadow:0 2px 0 #412b70}
+.tn-sus-holiday article button:not(:disabled)::before,.tn-sus-holiday article button:not(:disabled)::after{content:"✦";color:#ffe39e;font-size:10px;margin:0 4px}
+.tn-sus-holiday .category-head .category-icon{border-color:#d9bd7b;box-shadow:0 0 10px #ffc95722}
+.tn-sus-holiday .category-head h2{color:#ffe7a9}
+.tn-sus-holiday .catalog-nav a,.tn-sus-holiday .status{border-color:#c9a97088}
+.tn-sus-holiday #verificar-id,.tn-sus-holiday #yape-payment-dialog{border-color:#e5c67b;box-shadow:0 16px 45px #0008,0 0 15px #ffda8522}
+.tn-season-footer{padding:15px;margin:24px 0 0;border:1px solid #bda06088;border-radius:14px;background:linear-gradient(120deg,#38254b,#262a3f,#3a263f);text-align:center;color:#ffe0a0;font-size:13px;font-weight:700}
+@media(max-width:600px){#tn-ff-hero{grid-template-columns:1fr;padding:29px 15px 16px;gap:13px;min-height:0}#tn-ff-hero .tn-ff-hero-art{grid-row:1}#tn-ff-hero h2{margin:6px 0}#tn-ff-hero p{margin-bottom:12px}.tn-sus-holiday .hero{padding-top:218px}.tn-season-garland i{width:7px;height:11px}.tn-season-garland i:nth-child(n+15){display:none}}
+@media(prefers-reduced-motion:reduce){.tn-season-hero,.tn-sus-holiday article{transition:none!important}}
