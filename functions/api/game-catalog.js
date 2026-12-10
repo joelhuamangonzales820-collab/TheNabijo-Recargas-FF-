@@ -8,7 +8,7 @@ export async function onRequestGet({request,env}){
  const key=credential(env.HEXZ_API_KEY);
  if(key?.mode!=='live')return reply({game:'super-sus',products:superSusRetail([]),complete:false,checkoutEnabled:false});
  const cache=typeof caches!=='undefined'?caches.default:null;
- const cacheKey=new Request(url.origin+'/api/game-catalog?game=super-sus&retail=v2');
+ const cacheKey=new Request(url.origin+'/api/game-catalog?game=super-sus&retail=v3');
  try{
  const cached=await cache?.match(cacheKey);if(cached)return cached;
  const result=await read(key,'/api/v1/catalog?q=Super%20Sus&limit=200');

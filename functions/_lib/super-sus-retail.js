@@ -5,7 +5,13 @@ const entries=[
  ["670 Goldstar","670 Goldstar",1390,"goldstar"],
  ["1360 Goldstar","1,360 Goldstar",2800,"goldstar"],
  ["2760 Goldstar","2,760 Goldstar",5790,"goldstar"],
- ["7000 Goldstar","7,000 Goldstar",14000,"goldstar"]
+ ["7000 Goldstar","7,000 Goldstar",14000,"goldstar"],
+ ["Weekly Card","Tarjeta semanal",350,"membership"],
+ ["Monthly Card","Tarjeta mensual",3500,"membership"],
+ ["1+1 Gift Pack","Paquete regalo 1+1",1100,"membership"],
+ ["SuperPass","SuperPass",1800,"membership"],
+ ["SuperPassBundle","SuperPass Bundle",3300,"membership"],
+ ["SuperVIP","SuperVIP",3900,"membership"]
 ];
 const normalize=s=>String(s||'').trim().replace(/\s+/g,' ').toLowerCase();
 export function superSusRetail(items){
