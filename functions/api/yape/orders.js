@@ -1,5 +1,8 @@
 import {purchaseReceipt} from '../../_lib/purchase-receipt.js';
 import {superSusYapeGate} from '../../_lib/super-sus-yape.js';
+import {susId,susProduct,isSusId,susSchema,susMode,susPreflight} from '../../_lib/super-sus-delivery.js';
+import {manualSalesPaused,emergencyPaused} from '../ciru.js';
+import {maintenanceEnabled} from '../../_lib/maintenance.js';
 import {settleReferralRewards} from '../../_lib/referrals.js';
 import {hasAdminAccess,isOwner} from '../../_lib/admin-access.js';
 import {getProfile,ensureProfiles} from '../../_lib/customer-profile.js';
@@ -101,6 +104,10 @@ async function amountBusy(db,cents,now){return !(await db.prepare("SELECT CASE W
 const busyAmount=()=>json({error:'Hay un pago por Yape del mismo importe aún pendiente de confirmación. Podrás intentar nuevamente cuando se confirme, se cancele o venza su plazo (máximo 15 minutos). No realices pagos todavía.',code:'AMOUNT_BUSY'},409);
 async function approvedResult(env,orderId,message){
  const order=await env.DB.prepare('SELECT product_id FROM yape_orders WHERE id=?').bind(orderId).first();
+ if(isSusId(order?.product_id)){
+  try{const response=await dispatchPaidOrder(env,orderId),result=await response.json();return json({ok:true,status:'paid',dispatch:response.ok?result.state:'needs_attention',message:'Pago confirmado. Consulta el estado de entrega en Mis pedidos.'});}
+  catch{return json({ok:true,status:'paid',dispatch:'needs_attention',message:'Pago confirmado. Entrega pendiente de revisión.'})}
+ }
  if(order?.product_id===0)return json({ok:true,status:'paid',message:'Recarga de billetera acreditada.'});
  try{const p=(await catalog(env.DB)).find(x=>x.id===order?.product_id);if(p&&['passes','evo','diamonds'].includes(p.category)){
  const response=await dispatchPaidOrder(env,orderId),result=await response.json();
@@ -571,13 +578,24 @@ export async function onRequest({request,env,waitUntil}){
       return json({orderId:id,cents,expires,receiver,status:'awaiting'});
     }
     if(body.action==='wallet_buy'){
-      if(!await supplierSalesOpen(env))return json({error:'Compras temporalmente suspendidas. No realices pagos todavía. Intenta más tarde.'},503);
       if(!LIVE_PAYMENTS||env.YAPE_CHECKOUT_ENABLED!=='true')return json({error:'Compras con saldo aún no habilitadas'},503);
       if(typeof body.orderId!=='string'||!/^[a-f0-9-]{36}$/i.test(body.orderId)||!Number.isSafeInteger(body.expectedCents)||body.expectedCents<=0)return json({error:'Pedido inválido'},400);
       const id=body.orderId,tag='wallet:'+id;
       const o=await env.DB.prepare('SELECT id,product_id,player_id,cents,status,payment_id FROM yape_orders WHERE id=? AND user_id=? AND product_id>0').bind(id,u.sub).first();
       if(!o||o.cents!==body.expectedCents)return json({error:'Pedido o precio inválido'},409);
       if(o.payment_id===tag&&['paid','delivered'].includes(o.status))return json({ok:true,orderId:id,status:o.status,balanceCent:await balance(env.DB,u.sub)});
+      if(isSusId(o.product_id)){
+       const p=susProduct(o.product_id);
+       if(!await susMode(env,owner,o.product_id)||await manualSalesPaused(env.DB)||await emergencyPaused(env.DB)||await maintenanceEnabled(env.DB))return json({error:'Compras Super Sus suspendidas.'},409);
+       await susSchema(env.DB);
+       const snap=await env.DB.prepare('SELECT * FROM super_sus_orders WHERE order_id=? AND product_id=?').bind(id,o.product_id).first();
+       const q=snap&&p&&p.cents===o.cents?await susPreflight(env,p,o.player_id,snap.rate):null;
+       if(!q||q.pid!==snap.hexz_product_id||q.cost>snap.quoted_cent)return json({error:'Hexz no disponible. No se descontó saldo.'},409);
+       const debit=await env.DB.prepare("UPDATE OR IGNORE yape_orders SET status='paid',payment_id=? WHERE id=? AND user_id=? AND status='awaiting' AND expires>=? AND payment_id IS NULL AND ("+accountBalanceSQL+")>=? AND "+unlockedSQL+" AND NOT EXISTS(SELECT 1 FROM store_sales_pause WHERE id=1 AND paused=1) AND NOT EXISTS(SELECT 1 FROM ciru_emergency_pause WHERE id=1 AND paused=1) AND NOT EXISTS(SELECT 1 FROM store_maintenance WHERE id=1 AND enabled=1)").bind(tag,id,u.sub,Date.now(),u.sub,u.sub,o.cents,u.sub,Date.now()).run();
+       if(debit.meta.changes!==1){const current=await env.DB.prepare("SELECT status FROM yape_orders WHERE id=? AND user_id=? AND payment_id=?").bind(id,u.sub,tag).first();if(current)return json({ok:true,orderId:id,status:current.status,balanceCent:await balance(env.DB,u.sub)});return json({error:'Saldo insuficiente o pedido no disponible.',code:'INSUFFICIENT_BALANCE'},409);}
+       const result=await (await approvedResult(env,id)).json();return json({...result,orderId:id,balanceCent:await balance(env.DB,u.sub)});
+      }
+      if(!await supplierSalesOpen(env))return json({error:'Compras temporalmente suspendidas. No realices pagos todavía. Intenta más tarde.'},503);
       const p=(await catalog(env.DB)).find(x=>x.id===o.product_id&&x.active===1);
       const units=await env.DB.prepare("SELECT quantity FROM yape_order_quantities WHERE order_id=?").bind(id).first();
       const qty=units?.quantity||1;
@@ -606,7 +624,28 @@ export async function onRequest({request,env,waitUntil}){
       return json({...result,ok:true,orderId:id,status:'paid',balanceCent:await balance(env.DB,u.sub)});
     }
     if(body.action==='start'){
-      if(body.game==='super-sus'){const result=superSusYapeGate(body);return json(result.body,result.status);}
+      if(body.game==='super-sus'){
+       if(body.preview===true){const result=superSusYapeGate(body);return json(result.body,result.status);}
+       const pid=susId(body.product),p=susProduct(pid);
+       if(!p||!/^\d{1,24}$/.test(typeof body.playerId==='string'?body.playerId:'')||body.expectedBaseCents!==p.cents||body.quantity!==1)return json({error:'Producto, ID o precio inválido.'},409);
+       if(!await susMode(env,owner,pid))return json({error:'Super Sus en piloto privado. No realices transferencias.',code:'SUPER_SUS_DELIVERY_PENDING'},409);
+       if(await manualSalesPaused(env.DB)||await emergencyPaused(env.DB)||await maintenanceEnabled(env.DB))return json({error:'Compras suspendidas. No realices pagos.'},503);
+       if((await catalog(env.DB)).some(x=>x.id===pid))return json({error:'Conflicto de catálogo. Contacta a soporte.'},409);
+       await susSchema(env.DB);
+       const q=await susPreflight(env,p,body.playerId);
+       if(!q)return json({error:'No se pudo confirmar la cuenta, saldo, stock o margen de Hexz. No realices pagos.'},409);
+       const total=p.cents,walletOnly=body.walletOnly===true;
+       if(walletOnly&&await balance(env.DB,u.sub)<total)return json({error:'Saldo insuficiente',code:'INSUFFICIENT_BALANCE'},409);
+       const id=crypto.randomUUID(),createdAt=Date.now(),expires=createdAt+TTL,productName='Super Sus · '+p.name;
+       const statements=[
+        env.DB.prepare("INSERT INTO yape_orders(id,user_id,product_id,product_name,player_id,nickname,cents,created,expires) SELECT ?,?,?,?,?,?,?,?,? WHERE (SELECT COUNT(*) FROM yape_orders WHERE user_id=? AND created>?)<5 AND ("+amountFree+" OR ?=1) AND "+unlockedSQL+" AND NOT EXISTS(SELECT 1 FROM store_sales_pause WHERE id=1 AND paused=1) AND NOT EXISTS(SELECT 1 FROM ciru_emergency_pause WHERE id=1 AND paused=1) AND NOT EXISTS(SELECT 1 FROM store_maintenance WHERE id=1 AND enabled=1)").bind(id,u.sub,pid,productName,body.playerId,q.name,total,createdAt,expires,u.sub,createdAt-TTL,total,createdAt,createdAt,walletOnly?1:0,u.sub,createdAt),
+        env.DB.prepare("INSERT INTO super_sus_orders(order_id,product_id,hexz_product_id,rate,quoted_cent) SELECT id,?,?,?,? FROM yape_orders WHERE id=? AND changes()=1").bind(pid,q.pid,q.rate,q.cost,id)
+       ];
+       if(walletOnly)statements.push(env.DB.prepare("INSERT INTO yape_closed_windows(order_id,closed_at) SELECT id,created-1 FROM yape_orders WHERE id=?").bind(id));
+       const [created]=await env.DB.batch(statements);
+       if(created.meta.changes!==1){if(!walletOnly&&await amountBusy(env.DB,total,createdAt))return busyAmount();return json({error:'Pedido no disponible. No realices pagos.'},409);}
+       return json({orderId:id,game:'super-sus',product:productName,cents:total,baseCent:total,discountCent:0,quantity:1,expires,walletOnly,receiver:walletOnly?null:receiver,status:'awaiting'});
+      }
       if(!await supplierSalesOpen(env))return json({error:'Compras temporalmente suspendidas. No realices pagos todavía. Intenta más tarde.'},503);
       // Payments stay disabled until the merchant explicitly enables the reviewed checkout.
       const number='927806395',name='Joel Hua*';

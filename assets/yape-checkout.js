@@ -1,6 +1,7 @@
 (()=>{
-const pay=document.querySelector('#pagar'),section=document.querySelector('#yape'),dialog=document.querySelector('#pedido');
-const player=document.querySelector('#jugador'),price=document.querySelector('#precio');
+const sus=!!document.querySelector('#sus-payment');
+const pay=document.querySelector(sus?'#sus-payment':'#pagar'),section=document.querySelector('#yape'),dialog=document.querySelector(sus?'#verificar-id':'#pedido');
+const player=document.querySelector(sus?'#sus-player':'#jugador'),price=document.querySelector(sus?'#sus-order-price':'#precio');
 if(!pay||!section||!dialog||!player||!price)return;
 const storage='thenabijo-yape-pending';
 let epoch=0,busy=false,complete=false,countdown=null;
@@ -121,7 +122,7 @@ function cancelOrderOption(o){
  };
 }
 function trackingPresentation(status,providerState){
- if(status==='delivered')return {key:'sent',icon:'✓',title:'Enviado',message:'Tu producto fue enviado correctamente. Revisa tu cuenta de Free Fire.',progress:3};
+ if(status==='delivered')return {key:'sent',icon:'✓',title:'Enviado',message:'Tu producto fue enviado correctamente. Revisa tu cuenta del juego.',progress:3};
  if(status==='cancelled')return {key:'attention',icon:'!',title:'Pedido cancelado',message:'Contacta a soporte si ya realizaste un pago. No vuelvas a pagar.',progress:0};
  if(status==='expired'||['failed','cancelled','needs_review'].includes(providerState))return {key:'attention',icon:'!',title:'Revisión necesaria',message:'Contacta a soporte con tu número de pedido. No vuelvas a pagar.',progress:status==='paid'?2:1};
  if(status==='paid')return {key:'sending',icon:'◈',title:'En proceso de envío',message:'Pago confirmado. Estamos procesando tu producto.',progress:2};
@@ -253,15 +254,15 @@ pay.onclick=async()=>{
   complete=false;pay.disabled=true;
   const prior=stored();
   if(prior&&prior.expires>Date.now()){
-    if(prior.productId!==productId||prior.playerId!==playerId||(prior.quantity||1)!==quantity){show('Tienes un pedido reciente. Si lo abriste por error y todavía no pagaste, puedes cancelarlo aquí. Si ya pagaste, contacta a soporte.');const summary=node('div',undefined,'yp-summary');summary.append(node('p',prior.product||'Pedido anterior'),node('strong','S/ '+(prior.cents/100).toFixed(2)));section.append(summary);if(prior.paidDeclared!==true)cancelOrderOption(prior);return}
+    if((prior.game||'free-fire')!==(sus?'super-sus':'free-fire')||prior.productId!==productId||prior.playerId!==playerId||(prior.quantity||1)!==quantity){show('Tienes un pedido reciente. Si lo abriste por error y todavía no pagaste, puedes cancelarlo aquí. Si ya pagaste, contacta a soporte.');const summary=node('div',undefined,'yp-summary');summary.append(node('p',prior.product||'Pedido anterior'),node('strong','S/ '+(prior.cents/100).toFixed(2)));section.append(summary);if(prior.paidDeclared!==true)cancelOrderOption(prior);return}
     if(prior.paidDeclared!==true&&!matchesBase(prior,expectedBaseCents)){priceConflict(prior,expectedBaseCents);return;}
     price.textContent='S/ '+(prior.cents/100).toFixed(2);if(prior.paidDeclared===true)renderYapeCode(prior);else render(prior);return;
   }
   async function startCheckout(walletOnly=false){
   setBusy(true);show('Preparando pedido…');
   try{
-    const o=await call({action:'start',productId,quantity,playerId,expectedBaseCents,coupon:document.querySelector('#tn-coupon-code')?.value.trim()||'',mailboxEmpty:document.querySelector('#mailbox-empty')?.checked===true,walletOnly});
-    o.productId=productId;o.playerId=playerId;o.quantity=quantity;remember(o);
+    const o=await call({action:'start',...(sus?{game:'super-sus',product:document.querySelector('#sus-product').value}:{}),productId,quantity,playerId,expectedBaseCents,coupon:document.querySelector('#tn-coupon-code')?.value.trim()||'',mailboxEmpty:document.querySelector('#mailbox-empty')?.checked===true,walletOnly});
+    o.game=sus?'super-sus':'free-fire';o.productId=productId;o.playerId=playerId;o.quantity=quantity;remember(o);
     if(my!==epoch||!dialog.open)return;
     if(!matchesBase(o,expectedBaseCents)){priceConflict(o,expectedBaseCents);return;}
     price.textContent='S/ '+(o.cents/100).toFixed(2);render(o);

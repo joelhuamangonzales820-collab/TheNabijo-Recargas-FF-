@@ -1,5 +1,6 @@
 import {hexzSettings,routesHexz,hexzMarket,hexzQuote,isHexzDiamond,dispatchHexzDiamond,syncHexzDiamond} from '../_lib/hexz-diamonds.js';
 import {settleReferralRewards} from '../_lib/referrals.js';
+import {isSusId,dispatchSus} from '../_lib/super-sus-delivery.js';
 import {maintenanceEnabled} from '../_lib/maintenance.js';
 import {isOwner} from '../_lib/admin-access.js';
 import {catalog} from './catalog.js';
@@ -464,6 +465,10 @@ async function dispatchPaidOrderCore(env,orderId,backup=false){
   ]);
   const eligible=(await catalog(env.DB)).filter(p=>p.active===1&&['passes','evo','diamonds'].includes(p.category));
    const o=await env.DB.prepare("SELECT id,product_id,player_id,cents FROM yape_orders WHERE id=? AND status='paid' AND product_id>0 AND payment_id IS NOT NULL").bind(orderId).first();
+   if(o&&isSusId(o.product_id)){
+    if(await maintenanceEnabled(env.DB))return json({error:'Envíos suspendidos por mantenimiento.'},409);
+    return await dispatchSus(env,o);
+   }
    if(!o||!/^\d{5,20}$/.test(o.player_id)||!eligible.some(x=>x.id===o.product_id))return json({error:'Pedido pagado no disponible para CiruStore.'},409);
    const local=eligible.find(x=>x.id===o.product_id);
    if(sixoSelection(local,1)&&!backup){
