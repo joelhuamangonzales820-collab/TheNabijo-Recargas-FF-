@@ -34,8 +34,12 @@ article .price{color:#ffe09a}
 @media(max-width:600px){.hero{min-height:0;padding:218px 20px 22px}.hero::before{inset:0 0 auto;height:245px;background-size:cover;background-position:center center}.hero::after{background:linear-gradient(180deg,transparent 0%,#23174212 29%,#231742 57%,#231742 100%)}.category-head h2{font-size:22px}}
 
 /* Individual Goldstar artwork: high-DPI images without stretching. */
-#products .goldstar-art{display:block;width:100%;aspect-ratio:1;object-fit:contain;border-radius:12px;background:#103d9b;box-shadow:0 4px 16px #09052355}
-#products article:has(.goldstar-art){gap:10px}
+#products .goldstar-art{display:block;width:100%;max-width:100%;height:auto;aspect-ratio:1 / 1;flex:0 0 auto;min-height:0;object-fit:contain;align-self:center;border-radius:12px;background:#103d9b;box-shadow:0 4px 16px #09052355}
+#products article{min-width:0;padding:12px;gap:9px}
+#products article h2{font-size:clamp(14px,2.6vw,18px)}
+#products article .price{font-size:clamp(21px,4vw,26px)}
+@media(max-width:600px){#products{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}#products article{padding:9px;border-radius:14px}#products .goldstar-art{border-radius:9px}#products article button{padding:9px 5px;font-size:12px}}
+@media(max-width:310px){#products{grid-template-columns:minmax(0,1fr)}}
 
 /* Owner-only artwork manager */
 #goldstar-manager[hidden],#manage-art-link[hidden]{display:none!important}
