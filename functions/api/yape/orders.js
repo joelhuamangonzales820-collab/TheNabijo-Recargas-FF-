@@ -3,6 +3,7 @@ import {settleReferralRewards} from '../../_lib/referrals.js';
 import {hasAdminAccess,isOwner} from '../../_lib/admin-access.js';
 import {getProfile,ensureProfiles} from '../../_lib/customer-profile.js';
 import {catalog,productGroup,stockState} from '../catalog.js';
+import {hexzValidate} from '../../_lib/hexz.js';
 import {dispatchPaidOrder,syncDelivery,checkEvoCheckout,diamondCheckout,supplierSalesOpen,recoverPaidOrder,reconcileSupplierCosts,evoProviderLimits,diamondProduct,evoSelection} from '../ciru.js';
 import {autoSchema,autoDiagnostics,tryAutoApprove,rejectAmountMismatch,sweepUnmatchedReviews} from '../../_lib/yape-auto.js';
 
@@ -212,6 +213,7 @@ export async function onRequest({request,env,waitUntil}){
             const missing=(await env.DB.prepare("SELECT o.product_id,o.product_name,o.cents,COALESCE(aa.approved_at,ma.approved_at,o.submitted,o.created) AS paid_at,d.provider_id,d.quantity AS dispatch_qty,d.state,dd.provider_id AS diamond_provider,oq.quantity AS order_qty FROM yape_orders o LEFT JOIN yape_auto_audit aa ON aa.order_id=o.id LEFT JOIN yape_approval_audit ma ON ma.order_id=o.id LEFT JOIN order_supplier_costs sc ON sc.order_id=o.id LEFT JOIN ciru_dispatch d ON d.order_id=o.id LEFT JOIN ciru_diamond_orders dd ON dd.order_id=o.id LEFT JOIN yape_order_quantities oq ON oq.order_id=o.id WHERE o.product_id>0 AND o.status IN ('paid','delivered') AND sc.order_id IS NULL AND (d.state IS NULL OR d.state IN ('submitted','delivered')) AND COALESCE(aa.approved_at,ma.approved_at,o.submitted,o.created)>=? AND COALESCE(aa.approved_at,ma.approved_at,o.submitted,o.created)<?").bind(start,end).all()).results;
             const byDay=new Map(days.map(r=>[r.day,r]));
             for(const o of missing){
+              if(String(o.dispatch_qty!=null?o.provider_id:o.diamond_provider||'').startsWith('hexz:'))continue;
               let p=null,qty=null,unit=null;
               const localProduct=products.get(o.product_id);
               if(o.provider_id){p=prices.get(o.provider_id);qty=o.dispatch_qty;unit=p?.porUnidad;}
@@ -636,6 +638,7 @@ export async function onRequest({request,env,waitUntil}){
       if(walletOnly){const available=await balance(env.DB,u.sub);if(available<total)return json({error:'Saldo insuficiente para comprar sin esperar el pago por Yape.',code:'INSUFFICIENT_BALANCE',balanceCent:available,missingCent:total-available},409);}
       const diamond=p.category==='diamonds'?await diamondCheckout(env,p,total):null;
       if(p.category==='diamonds'&&!diamond)return json({error:'Paquete temporalmente no disponible. No realices pagos todavía.'},409);
+      if(diamond?.providerId.startsWith('hexz:')){try{const v=await hexzValidate(env,diamond.providerId.slice(5),body.playerId);if(v.status!=='valid')return json({error:'Hexz aún no confirma tu ID y región. Intenta nuevamente antes de pagar.'},409)}catch{return json({error:'Validación del proveedor temporalmente no disponible. No realices pagos.'},503)}}
       const supplierError=await checkEvoCheckout(env,p,qty,total,isFlashBooyah(p));if(supplierError)return json({error:supplierError},409);
       const id=crypto.randomUUID(),expires=now+TTL,guard=discount.campaign?campaignGuard(discount.campaign,u.sub,Date.now()):{sql:'',args:[]};
       // One atomic statement bounds new orders even for simultaneous requests.
