@@ -8,7 +8,7 @@ const hex=b=>Array.from(new Uint8Array(b),x=>x.toString(16).padStart(2,'0')).joi
 const json=(body,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','X-Robots-Tag':'noindex, nofollow'}});
 // Prefer the documented signed format; for an otherwise plausible complete key,
 // let Hexz validate the documented Bearer format rather than reject locally.
-function credential(value){
+export function credential(value){
  let key=typeof value==='string'?value.trim():'';
  if((key.startsWith('"')&&key.endsWith('"'))||(key.startsWith("'")&&key.endsWith("'")))key=key.slice(1,-1).trim();
  key=key.replace(/^Bearer\s+/i,'').trim();
@@ -18,7 +18,7 @@ function credential(value){
  if(/^hxd_(live|test)_[A-Za-z0-9_-]+$/.test(prefix)&&key.slice(-44,-43)==='_'&&/^[A-Za-z0-9_-]{43}$/.test(secret))return {prefix,secret,mode,auth:'hmac'};
  return {key,mode,auth:'bearer'};
 }
-async function read(key,path,body,idem){
+export async function read(key,path,body,idem){
  const method=body===undefined?'GET':'POST',raw=body===undefined?'':JSON.stringify(body);
  const headers={Accept:'application/json','Content-Type':'application/json'};
  if(idem)headers['Idempotency-Key']=idem;
@@ -46,7 +46,7 @@ function summarizeCatalog(result){
  return {ok:true,products:result.data.items.map(p=>({product_id:p.product_id,sku:p.sku,name:p.name,family_id:p.family_id,region:p.region,section:p.section,price:safePrice(p.price),currency:p.currency,in_stock:p.in_stock,available_stock:p.available_stock,min_quantity:p.min_quantity,max_quantity:p.max_quantity})),hasMore:!!result.data.pagination?.next_cursor};
 }
 // Explicit SKUs from the owner's Hexz portal. No automatic substitution of duplicate offers.
-const DIAMOND_PORTAL_SKUS=[[110,'HX-UFSNHD3F'],[341,'HX-KNP9EVXR'],[572,'HX-5HU3ZF5N'],[1166,'HX-BCVYNZD3'],[2398,'HX-NVMGP872'],[6160,'HX-UJX3MDN5']];
+export const DIAMOND_PORTAL_SKUS=[[110,'HX-UFSNHD3F'],[341,'HX-KNP9EVXR'],[572,'HX-5HU3ZF5N'],[1166,'HX-BCVYNZD3'],[2398,'HX-NVMGP872'],[6160,'HX-UJX3MDN5']];
 function diamondPlan(result){
  const products=Array.isArray(result.data?.items)&&result.ok?result.data.items:[];
  return DIAMOND_PORTAL_SKUS.map(([diamonds,sku])=>{
