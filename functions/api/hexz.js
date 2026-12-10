@@ -37,8 +37,10 @@ export async function onRequest({request,env}){
  const url=new URL(request.url);
  if(url.origin!==ORIGIN||!await ownerSession(request,env))return json({error:'Acceso restringido al propietario'},403);
  if(request.method!=='GET')return json({error:'Método no permitido'},405);
- const key=credential(env.HEXZ_API_KEY);
- if(!key)return json({connected:false,error:'HEXZ_API_KEY ausente o formato inválido',dispatchEnabled:false},503);
+ const rawKey=env.HEXZ_API_KEY;
+ if(typeof rawKey!=='string'||!rawKey.trim())return json({connected:false,error:'HEXZ_API_KEY no disponible en este despliegue. Revisa el secreto de Producción en Cloudflare.',dispatchEnabled:false},503);
+ const key=credential(rawKey);
+ if(!key)return json({connected:false,error:'HEXZ_API_KEY presente, pero formato incorrecto. Guarda la llave completa hxd_live_ o hxd_test_ (sin Bearer, comillas ni espacios internos).',dispatchEnabled:false},503);
  try{
   const ping=await read(key,'/api/v1/ping');
   if(!ping.ok||ping.data?.ok!==true)return json({connected:false,mode:key.mode,error:ping.error||'invalid_ping_response',http:ping.http,dispatchEnabled:false},502);
