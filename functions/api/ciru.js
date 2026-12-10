@@ -1,3 +1,4 @@
+import {hexzSettings,routesHexz,hexzMarket,hexzQuote,isHexzDiamond,dispatchHexzDiamond,syncHexzDiamond} from '../_lib/hexz-diamonds.js';
 import {settleReferralRewards} from '../_lib/referrals.js';
 import {maintenanceEnabled} from '../_lib/maintenance.js';
 import {isOwner} from '../_lib/admin-access.js';
@@ -50,7 +51,8 @@ export async function emergencyPaused(db){
 export async function supplierSalesOpen(env){
  try{
   if(await manualSalesPaused(env.DB)||await emergencyPaused(env.DB))return false;
-  const results=await Promise.allSettled([ciru(env,'/saldo',undefined,5000),sixo(env,'/me')]);
+  const hs=await hexzSettings(env.DB);const results=await Promise.allSettled([ciru(env,'/saldo',undefined,5000),sixo(env,'/me'),hs.mode!=='off'?hexzMarket(env):null]);
+   if(results[2].status==='fulfilled'&&results[2].value?.available>0)return true;
   const account=results[0].status==='fulfilled'?results[0].value:null;
   const reserve=env.CIRU_MIN_BALANCE_CENT===undefined?0:Number(env.CIRU_MIN_BALANCE_CENT);
   const me=results[1].status==='fulfilled'?results[1].value:null;
@@ -113,10 +115,18 @@ export async function publicCatalogAvailability(env,items){
 }
 export async function diamondAvailability(env,items){
  const result=new Map();
- if(!enabled(env)||env.YAPE_CHECKOUT_ENABLED!=='true')return result;
- try{const [products,account]=await Promise.all([evoProviderLimits(env,true),ciru(env,'/saldo',undefined,5000)]);
- const margins=await priceSettings(env.DB);
- for(const local of items){const p=diamondProduct(local,products);if(p&&profitable(p.precioCent,local.cents,local.id===6&&local.cents===12000&&Date.now()<Date.parse('2026-12-08T23:30:00-05:00')?Math.min(margins.diamonds,9):margins.diamonds)&&Number.isSafeInteger(account.saldoCent)&&account.saldoCent>=p.precioCent&&account.plan?.activo===true)result.set(local.id,p);}
+ if(env.YAPE_CHECKOUT_ENABLED!=='true')return result;
+ try{
+ const settings=await hexzSettings(env.DB),margins=await priceSettings(env.DB);
+ const hexzItems=items.filter(p=>p.category==='diamonds'&&!p.unit&&routesHexz(settings,diamondAmount(p.name)));
+ if(hexzItems.length){
+  try{const market=await hexzMarket(env);for(const local of hexzItems){const p=hexzQuote(market,diamondAmount(local.name),settings.rate,local.cents,margins.diamonds);if(p)result.set(local.id,p)}}catch{}
+ }
+ const remaining=items.filter(p=>p.category==='diamonds'&&!routesHexz(settings,diamondAmount(p.name)));
+ if(remaining.length&&enabled(env)){
+  try{const [products,account]=await Promise.all([evoProviderLimits(env,true),ciru(env,'/saldo',undefined,5000)]);
+  for(const local of remaining){const p=diamondProduct(local,products);if(p&&profitable(p.precioCent,local.cents,local.id===6&&local.cents===12000&&Date.now()<Date.parse('2026-12-08T23:30:00-05:00')?Math.min(margins.diamonds,9):margins.diamonds)&&Number.isSafeInteger(account.saldoCent)&&account.saldoCent>=p.precioCent&&account.plan?.activo===true)result.set(local.id,p)}}catch{}
+ }
  }catch{}return result;
 }
 export async function diamondCheckout(env,local,total){
@@ -469,7 +479,17 @@ async function dispatchPaidOrderCore(env,orderId,backup=false){
     return await dispatchSixo(env,o,local);
    }
    if(backup&&(isBooyah(local)||!sixoSelection(local,1)||!await sixoBackupEnabled(env.DB)))return json({error:'Respaldo desactivado'},409);
-   if(!env.CIRU_API_KEY||!enabled(env))return json({error:'Envíos CiruStore deshabilitados.'},409);
+   if(local.category==='diamonds'){
+     const table=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='ciru_diamond_orders'").first();
+     const snap=table?await env.DB.prepare('SELECT provider_id,diamond_amount,max_cost FROM ciru_diamond_orders WHERE order_id=?').bind(o.id).first():null;
+     if(snap&&isHexzDiamond(snap.provider_id)){
+      if(await maintenanceEnabled(env.DB))return json({error:'Envíos suspendidos por mantenimiento.'},409);
+      const prior=await env.DB.prepare('SELECT state FROM ciru_dispatch WHERE order_id=?').bind(o.id).first();
+      if(prior)return json({error:'Pedido ya reclamado; consulta su estado.'},409);
+      return await dispatchHexzDiamond(env,o,snap,diamondAmount(local.name),(await priceSettings(env.DB)).diamonds);
+     }
+    }
+    if(!env.CIRU_API_KEY||!enabled(env))return json({error:'Envíos CiruStore deshabilitados.'},409);
    let m;const direct=local.category==='diamonds';
    if(direct){
     const table=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='ciru_diamond_orders'").first();
@@ -525,7 +545,7 @@ async function dispatchPaidOrderCore(env,orderId,backup=false){
 // Historical cost reconciliation: GET only, never sends or repeats a supplier order.
 export async function reconcileSupplierCosts(env,start,end,cursor){
  if(!env.CIRU_API_KEY)throw Error('CiruStore no está configurado.');
- const rows=(await env.DB.prepare("SELECT o.id,o.status,d.state,d.remote_id,d.reference FROM yape_orders o JOIN ciru_dispatch d ON d.order_id=o.id LEFT JOIN order_supplier_costs c ON c.order_id=o.id LEFT JOIN yape_auto_audit aa ON aa.order_id=o.id LEFT JOIN yape_approval_audit ma ON ma.order_id=o.id WHERE o.product_id>0 AND o.status IN ('paid','delivered') AND d.remote_id IS NOT NULL AND d.reference NOT LIKE 'sixo-%' AND d.state NOT IN ('failed','cancelled','needs_review') AND c.order_id IS NULL AND COALESCE(aa.approved_at,ma.approved_at,o.submitted,o.created)>=? AND COALESCE(aa.approved_at,ma.approved_at,o.submitted,o.created)<? AND o.id>? ORDER BY o.id LIMIT 6").bind(start,end,cursor).all()).results;
+ const rows=(await env.DB.prepare("SELECT o.id,o.status,d.state,d.remote_id,d.reference FROM yape_orders o JOIN ciru_dispatch d ON d.order_id=o.id LEFT JOIN order_supplier_costs c ON c.order_id=o.id LEFT JOIN yape_auto_audit aa ON aa.order_id=o.id LEFT JOIN yape_approval_audit ma ON ma.order_id=o.id WHERE o.product_id>0 AND o.status IN ('paid','delivered') AND d.remote_id IS NOT NULL AND d.reference NOT LIKE 'sixo-%' AND d.reference NOT LIKE 'hexz-%' AND d.state NOT IN ('failed','cancelled','needs_review') AND c.order_id IS NULL AND COALESCE(aa.approved_at,ma.approved_at,o.submitted,o.created)>=? AND COALESCE(aa.approved_at,ma.approved_at,o.submitted,o.created)<? AND o.id>? ORDER BY o.id LIMIT 6").bind(start,end,cursor).all()).results;
  const batch=rows.slice(0,5);if(!batch.length)return {checked:0,recovered:0,ledgerRecovered:0,next:null};
  // Match actual debit movements by exact remote order ID, never by price or player alone.
  let movements=[];try{const ledger=await ciru(env,'/movimientos',undefined,5000);if(Array.isArray(ledger.movimientos))movements=ledger.movimientos}catch{}
@@ -560,10 +580,11 @@ export async function syncDelivery(env,orderId){
  const row=await env.DB.prepare('SELECT * FROM ciru_dispatch WHERE order_id=?').bind(orderId).first();
  if(!row?.remote_id)return {state:row?.state||null,remoteState:row?.remote_state||null,checked:false};
  const result=()=>({state:row.state,remoteState:row.remote_state,checked:false});
- if(['delivered','failed','cancelled'].includes(row.state)||(!row.reference.startsWith('sixo-')&&!env.CIRU_API_KEY))return result();
+ if(['delivered','failed','cancelled'].includes(row.state)||(!row.reference.startsWith('sixo-')&&!row.reference.startsWith('hexz-')&&!env.CIRU_API_KEY))return result();
  const now=Date.now();
  const lease=await env.DB.prepare('UPDATE ciru_dispatch SET updated=? WHERE order_id=? AND updated<=? AND state=? AND remote_id=?').bind(now,orderId,now-20000,row.state,row.remote_id).run();
  if(lease.meta.changes!==1)return result();
+ if(row.reference.startsWith('hexz-'))return await syncHexzDiamond(env,row,now);
  if(row.reference.startsWith('sixo-'))return await sixoSave(env,row,await sixo(env,'/orders/'+encodeURIComponent(row.remote_id)));
  const data=await ciru(env,'/pedidos/'+encodeURIComponent(row.remote_id),undefined,8000);
  const p=data.pedido&&typeof data.pedido==='object'?data.pedido:data;
