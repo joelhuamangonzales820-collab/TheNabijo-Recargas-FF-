@@ -16,3 +16,5 @@
 #sus-editor button:disabled,#sus-bulk button:disabled{opacity:.55;cursor:not-allowed}
 .tn-game-public{color:#ffe093}
 @media(max-width:600px){.goldstar-bulk{grid-template-columns:minmax(0,1fr)}.tn-sus-list .tn-product-info{gap:6px}.tn-sus-thumb,.tn-sus-pass-icon{width:36px;height:36px}.tn-game-option{padding:12px}}
+
+.tn-game-option{grid-template-columns:64px minmax(0,1fr) auto;min-height:90px}.tn-game-icon{width:64px;height:64px;object-fit:cover;display:block;border-radius:13px;border:1px solid #d9b870;box-shadow:0 4px 12px #0005;flex:none}@media(max-width:600px){.tn-game-option{grid-template-columns:56px minmax(0,1fr) auto;min-height:80px}.tn-game-icon{width:56px;height:56px}}
