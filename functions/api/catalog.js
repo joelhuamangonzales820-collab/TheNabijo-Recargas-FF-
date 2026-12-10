@@ -114,6 +114,13 @@ await db.batch([
  db.prepare("UPDATE catalog SET cents=(SELECT normal_cent FROM dec08_flash_prices WHERE product_id=catalog.id),old=(SELECT normal_old FROM dec08_flash_prices WHERE product_id=catalog.id) WHERE id IN (SELECT product_id FROM dec08_flash_prices WHERE restored=0 AND offer_cent=catalog.cents) AND ?>=?").bind(flashNow,flashEnd),
  db.prepare("UPDATE dec08_flash_prices SET restored=1 WHERE restored=0 AND ?>=?").bind(flashNow,flashEnd)
 ]);
+ // Owner-approved diamond sale prices from Dec 10; apply once after expired flash restoration.
+ const diamondSaleDec10=[[1,'110 diamantes',320],[2,'341 diamantes',1000],[3,'572 diamantes',1515],[4,'1166 diamantes',2850],[5,'2398 diamantes',5600],[6,'6160 diamantes',12700]];
+ await db.batch([
+  ...diamondSaleDec10.map(([id,name,cents])=>db.prepare("UPDATE catalog SET cents=?,old=CASE WHEN old>? THEN old ELSE 0 END WHERE id=? AND lower(trim(name))=? AND NOT EXISTS(SELECT 1 FROM catalog_migrations WHERE name='diamond-sale-dec10-hexz-v1')").bind(cents,cents,id,name)),
+  db.prepare("INSERT OR IGNORE INTO catalog_migrations(name) SELECT 'diamond-sale-dec10-hexz-v1' WHERE (SELECT COUNT(*) FROM catalog WHERE (id=1 AND lower(trim(name))='110 diamantes') OR (id=2 AND lower(trim(name))='341 diamantes') OR (id=3 AND lower(trim(name))='572 diamantes') OR (id=4 AND lower(trim(name))='1166 diamantes') OR (id=5 AND lower(trim(name))='2398 diamantes') OR (id=6 AND lower(trim(name))='6160 diamantes'))=6")
+ ]);
+
 await stockState(db);
 await db.batch([
  db.prepare("INSERT INTO store_stock(stock_group,paused) SELECT 'passes',0 WHERE NOT EXISTS(SELECT 1 FROM catalog_migrations WHERE name='booyah-restock-dec07') ON CONFLICT(stock_group) DO UPDATE SET paused=0"),
