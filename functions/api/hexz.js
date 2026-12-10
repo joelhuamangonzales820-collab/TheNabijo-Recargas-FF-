@@ -65,6 +65,28 @@ export async function onRequest({request,env}){
  const key=credential(rawKey);
  if(!key)return json({connected:false,error:'El secreto existe, pero no empieza con hxd_live_ o hxd_test_ en un formato válido. Copia la llave API completa, no su ID ni el secreto de webhook.',dispatchEnabled:false},503);
  try{
+  const {hexzSettings,setHexzSettings,hexzMarket,hexzQuote}=await import('../_lib/hexz-diamonds.js');
+  if(request.method==='POST'&&url.searchParams.get('settings')==='1'){
+   let b;try{const raw=await request.text();if(raw.length>256)return json({error:'Solicitud demasiado larga'},400);b=JSON.parse(raw)}catch{return json({error:'Solicitud inválida'},400)}
+   if(b?.confirmed!==true||!['off','pilot','all'].includes(b.mode)||!Number.isSafeInteger(b.rate)||b.rate<10000||b.rate>100000)return json({error:'Confirma el modo y la tasa real de soles por USD.'},400);
+   if(b.mode!=='off'){
+    if(key.mode!=='live'||env.YAPE_CHECKOUT_ENABLED!=='true')return json({error:'Requiere llave real y pagos habilitados.'},409);
+    const market=await hexzMarket(env);
+    if(!market||market.available<=0)return json({error:'Hexz sin conexión o saldo disponible.'},409);
+    if(b.mode==='all'){
+     const done=await env.DB.prepare("SELECT 1 FROM ciru_dispatch d JOIN ciru_diamond_orders s ON s.order_id=d.order_id JOIN yape_orders o ON o.id=d.order_id WHERE d.reference LIKE 'hexz-%' AND s.diamond_amount=110 AND d.state='delivered' AND o.status='delivered' LIMIT 1").first();
+     if(!done)return json({error:'Primero completa una recarga real de 110 diamantes.'},409);
+    }
+    const {catalog,stockState}=await import('./catalog.js');
+    const products=await catalog(env.DB),p=products.find(x=>x.id===1&&x.active===1&&x.category==='diamonds'&&x.name==='110 diamantes');
+    if(!p||(await stockState(env.DB)).has('diamonds'))return json({error:'Paquete piloto o categoría de diamantes desactivado.'},409);
+    await env.DB.prepare('CREATE TABLE IF NOT EXISTS ciru_price_settings (category TEXT PRIMARY KEY, margin INTEGER NOT NULL)').run();
+    const row=await env.DB.prepare("SELECT margin FROM ciru_price_settings WHERE category='diamonds'").first();
+    if(!hexzQuote(market,110,b.rate,p.cents,row?.margin??10))return json({error:'El paquete piloto no tiene saldo, stock o margen suficiente con esa tasa.'},409);
+   }
+   await setHexzSettings(env.DB,b.mode,b.rate);
+   return json({ok:true,settings:await hexzSettings(env.DB)});
+  }
   if(request.method==='POST'||url.searchParams.has('sandboxOrder')){
    // Fail closed before any sandbox order action when a live key is configured.
    if(key.mode!=='test')return json({error:'Pruebas bloqueadas: se requiere una llave hxd_test_.'},403);
@@ -96,6 +118,7 @@ export async function onRequest({request,env}){
    read(key,'/api/v1/catalog?q=Super%20Sus&limit=200')
   ]);
   const available=balance.ok&&safePrice(balance.data?.available_balance);
-  return json({connected:true,mode:key.mode,authentication:key.auth,dispatchEnabled:false,balance:balance.ok?(available!==false&&available!==null?{ok:true,available_balance:available,held_balance:safePrice(balance.data?.held_balance),currency:balance.data?.currency}:{ok:false,error:'invalid_balance_response'}):balance,freeFire:summarizeCatalog(ff),superSus:summarizeCatalog(sus),diamondPlan:diamondPlan(ff)});
+  const settings=await hexzSettings(env.DB);
+  return json({connected:true,mode:key.mode,authentication:key.auth,dispatchEnabled:key.mode==='live'&&settings.mode!=='off',settings,balance:balance.ok?(available!==false&&available!==null?{ok:true,available_balance:available,held_balance:safePrice(balance.data?.held_balance),currency:balance.data?.currency}:{ok:false,error:'invalid_balance_response'}):balance,freeFire:summarizeCatalog(ff),superSus:summarizeCatalog(sus),diamondPlan:diamondPlan(ff)});
  }catch{return json({connected:false,dispatchEnabled:false,error:'diagnostic_failed'},502)}
 }
