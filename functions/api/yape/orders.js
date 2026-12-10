@@ -1,4 +1,5 @@
 import {purchaseReceipt} from '../../_lib/purchase-receipt.js';
+import {superSusYapeGate} from '../../_lib/super-sus-yape.js';
 import {settleReferralRewards} from '../../_lib/referrals.js';
 import {hasAdminAccess,isOwner} from '../../_lib/admin-access.js';
 import {getProfile,ensureProfiles} from '../../_lib/customer-profile.js';
@@ -605,6 +606,7 @@ export async function onRequest({request,env,waitUntil}){
       return json({...result,ok:true,orderId:id,status:'paid',balanceCent:await balance(env.DB,u.sub)});
     }
     if(body.action==='start'){
+      if(body.game==='super-sus'){const result=superSusYapeGate(body);return json(result.body,result.status);}
       if(!await supplierSalesOpen(env))return json({error:'Compras temporalmente suspendidas. No realices pagos todavía. Intenta más tarde.'},503);
       // Payments stay disabled until the merchant explicitly enables the reviewed checkout.
       const number='927806395',name='Joel Hua*';
