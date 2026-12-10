@@ -45,6 +45,16 @@ function summarizeCatalog(result){
  if(!Array.isArray(result.data?.items))return {ok:false,error:'invalid_catalog_response'};
  return {ok:true,products:result.data.items.map(p=>({product_id:p.product_id,sku:p.sku,name:p.name,family_id:p.family_id,region:p.region,section:p.section,price:safePrice(p.price),currency:p.currency,in_stock:p.in_stock,available_stock:p.available_stock,min_quantity:p.min_quantity,max_quantity:p.max_quantity})),hasMore:!!result.data.pagination?.next_cursor};
 }
+// Explicit SKUs from the owner's Hexz portal. No automatic substitution of duplicate offers.
+const DIAMOND_PORTAL_SKUS=[[110,'HX-UFSNHD3F'],[341,'HX-KNP9EVXR'],[572,'HX-5HU3ZF5N'],[1166,'HX-BCVYNZD3'],[2398,'HX-NVMGP872'],[6160,'HX-UJX3MDN5']];
+function diamondPlan(result){
+ const products=Array.isArray(result.data?.items)&&result.ok?result.data.items:[];
+ return DIAMOND_PORTAL_SKUS.map(([diamonds,sku])=>{
+  const matches=products.filter(p=>p.sku===sku&&p.family_id==='free-fire'&&p.region==='LATAM'&&p.section==='recharge'&&p.min_quantity===1&&p.max_quantity===1);
+  const p=matches.length===1?matches[0]:null;
+  return {diamonds,sku,mapped:!!p,price:p?safePrice(p.price):null,currency:p?.currency??null,in_stock:p?.in_stock===true};
+ });
+}
 export async function onRequest({request,env}){
  const url=new URL(request.url);
  if(url.origin!==ORIGIN||!await ownerSession(request,env))return json({error:'Acceso restringido al propietario'},403);
@@ -86,6 +96,6 @@ export async function onRequest({request,env}){
    read(key,'/api/v1/catalog?q=Super%20Sus&limit=200')
   ]);
   const available=balance.ok&&safePrice(balance.data?.available_balance);
-  return json({connected:true,mode:key.mode,authentication:key.auth,dispatchEnabled:false,balance:balance.ok?(available!==false&&available!==null?{ok:true,available_balance:available,held_balance:safePrice(balance.data?.held_balance),currency:balance.data?.currency}:{ok:false,error:'invalid_balance_response'}):balance,freeFire:summarizeCatalog(ff),superSus:summarizeCatalog(sus)});
+  return json({connected:true,mode:key.mode,authentication:key.auth,dispatchEnabled:false,balance:balance.ok?(available!==false&&available!==null?{ok:true,available_balance:available,held_balance:safePrice(balance.data?.held_balance),currency:balance.data?.currency}:{ok:false,error:'invalid_balance_response'}):balance,freeFire:summarizeCatalog(ff),superSus:summarizeCatalog(sus),diamondPlan:diamondPlan(ff)});
  }catch{return json({connected:false,dispatchEnabled:false,error:'diagnostic_failed'},502)}
 }
