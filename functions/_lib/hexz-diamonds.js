@@ -32,7 +32,7 @@ export async function hexzMarket(env){
 export function hexzQuote(market,amount,rate,sale,margin){
  const sku=DIAMOND_PORTAL_SKUS.find(x=>x[0]===amount)?.[1];
  if(!market||!sku||!Number.isSafeInteger(sale)||!Number.isInteger(margin)||margin<0||margin>40)return null;
- const matches=market.products.filter(p=>p.sku===sku&&p.family_id==='free-fire'&&p.region==='LATAM'&&p.section==='recharge'&&p.currency==='USD'&&p.min_quantity===1&&p.max_quantity===1&&p.in_stock===true);
+ const matches=market.products.filter(p=>{const m=/^Free Fire ([\d.]+) Diamantes \+ ([\d.]+) Bono$/i.exec(String(p.name||'').trim());return !!m&&Number(m[1].replace(/\./g,''))+Number(m[2].replace(/\./g,''))===amount&&p.sku===sku&&p.family_id==='free-fire'&&p.region==='LATAM'&&p.section==='recharge'&&p.currency==='USD'&&p.min_quantity===1&&p.max_quantity===1&&p.in_stock===true});
  if(matches.length!==1)return null;
  const p=matches[0],cost=hexzCost(p.price,rate),units=usdUnits(p.price);
  if(!cost||!units||market.available<units||cost>=sale||cost>Math.floor(sale*(100-margin)/100)||typeof p.product_id!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(p.product_id))return null;
