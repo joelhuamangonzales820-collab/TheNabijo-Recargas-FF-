@@ -6,21 +6,31 @@ const ORIGIN='https://thenabijo.pages.dev';
 const enc=new TextEncoder();
 const hex=b=>Array.from(new Uint8Array(b),x=>x.toString(16).padStart(2,'0')).join('');
 const json=(body,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','X-Robots-Tag':'noindex, nofollow'}});
+// Prefer the documented signed format; for an otherwise plausible complete key,
+// let Hexz validate the documented Bearer format rather than reject locally.
 function credential(value){
- const key=typeof value==='string'?value.trim():'';
+ let key=typeof value==='string'?value.trim():'';
+ if((key.startsWith('"')&&key.endsWith('"'))||(key.startsWith("'")&&key.endsWith("'")))key=key.slice(1,-1).trim();
+ key=key.replace(/^Bearer\s+/i,'').trim();
+ if(!/^hxd_(live|test)_[A-Za-z0-9_-]+$/.test(key)||key.length>512)return null;
+ const mode=key.startsWith('hxd_test_')?'test':'live';
  const prefix=key.slice(0,-44),secret=key.slice(-43);
- if(!/^hxd_(live|test)_[A-Za-z0-9_-]+$/.test(prefix)||key.slice(-44,-43)!=='_'||!/^[A-Za-z0-9_-]{43}$/.test(secret))return null;
- return {prefix,secret,mode:prefix.startsWith('hxd_test_')?'test':'live'};
+ if(/^hxd_(live|test)_[A-Za-z0-9_-]+$/.test(prefix)&&key.slice(-44,-43)==='_'&&/^[A-Za-z0-9_-]{43}$/.test(secret))return {prefix,secret,mode,auth:'hmac'};
+ return {key,mode,auth:'bearer'};
 }
 async function read(key,path){
- const timestamp=String(Math.floor(Date.now()/1000));
- const nonce=crypto.randomUUID().replace(/-/g,'');
- const digest=hex(await crypto.subtle.digest('SHA-256',enc.encode('')));
- const signingKey=await crypto.subtle.importKey('raw',enc.encode(key.secret),{name:'HMAC',hash:'SHA-256'},false,['sign']);
- const signature=hex(await crypto.subtle.sign('HMAC',signingKey,enc.encode([timestamp,nonce,'GET',path,digest].join('\n'))));
+ const headers={Accept:'application/json','Content-Type':'application/json'};
+ if(key.auth==='hmac'){
+  const timestamp=String(Math.floor(Date.now()/1000));
+  const nonce=crypto.randomUUID().replace(/-/g,'');
+  const digest=hex(await crypto.subtle.digest('SHA-256',enc.encode('')));
+  const signingKey=await crypto.subtle.importKey('raw',enc.encode(key.secret),{name:'HMAC',hash:'SHA-256'},false,['sign']);
+  const signature=hex(await crypto.subtle.sign('HMAC',signingKey,enc.encode([timestamp,nonce,'GET',path,digest].join('\n'))));
+  Object.assign(headers,{'X-Hexz-Key':key.prefix,'X-Hexz-Timestamp':timestamp,'X-Hexz-Nonce':nonce,'X-Hexz-Signature':signature});
+ }else headers.Authorization='Bearer '+key.key;
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),10000);
  try{
-  const r=await fetch(HOST+path,{method:'GET',redirect:'manual',signal:controller.signal,headers:{Accept:'application/json','Content-Type':'application/json','X-Hexz-Key':key.prefix,'X-Hexz-Timestamp':timestamp,'X-Hexz-Nonce':nonce,'X-Hexz-Signature':signature}});
+  const r=await fetch(HOST+path,{method:'GET',redirect:'manual',signal:controller.signal,headers});
   if(r.status>=300&&r.status<400)return {ok:false,http:r.status,error:'unexpected_redirect'};
   let data;try{data=await r.json()}catch{return {ok:false,http:r.status,error:'non_json_response'}}
   if(!r.ok||data?.error)return {ok:false,http:r.status,error:typeof data?.error?.code==='string'&&/^[a-z0-9_]{1,80}$/.test(data.error.code)?data.error.code:'provider_error'};
@@ -40,16 +50,16 @@ export async function onRequest({request,env}){
  const rawKey=env.HEXZ_API_KEY;
  if(typeof rawKey!=='string'||!rawKey.trim())return json({connected:false,error:'HEXZ_API_KEY no disponible en este despliegue. Revisa el secreto de Producción en Cloudflare.',dispatchEnabled:false},503);
  const key=credential(rawKey);
- if(!key)return json({connected:false,error:'HEXZ_API_KEY presente, pero formato incorrecto. Guarda la llave completa hxd_live_ o hxd_test_ (sin Bearer, comillas ni espacios internos).',dispatchEnabled:false},503);
+ if(!key)return json({connected:false,error:'El secreto existe, pero no empieza con hxd_live_ o hxd_test_ en un formato válido. Copia la llave API completa, no su ID ni el secreto de webhook.',dispatchEnabled:false},503);
  try{
   const ping=await read(key,'/api/v1/ping');
-  if(!ping.ok||ping.data?.ok!==true)return json({connected:false,mode:key.mode,error:ping.error||'invalid_ping_response',http:ping.http,dispatchEnabled:false},502);
+  if(!ping.ok||ping.data?.ok!==true)return json({connected:false,mode:key.mode,authentication:key.auth,error:ping.error==='invalid_api_key'?'Hexz rechazó la llave (401). Revisa si está activa, completa y si exige solo solicitudes firmadas.':ping.error||'invalid_ping_response',http:ping.http,dispatchEnabled:false},502);
   const [balance,ff,sus]=await Promise.all([
    read(key,'/api/v1/balance'),
    read(key,'/api/v1/catalog?family=free-fire&region=LATAM&limit=200'),
    read(key,'/api/v1/catalog?q=Super%20Sus&limit=200')
   ]);
   const available=balance.ok&&safePrice(balance.data?.available_balance);
-  return json({connected:true,mode:key.mode,dispatchEnabled:false,balance:balance.ok?(available!==false&&available!==null?{ok:true,available_balance:available,held_balance:safePrice(balance.data?.held_balance),currency:balance.data?.currency}:{ok:false,error:'invalid_balance_response'}):balance,freeFire:summarizeCatalog(ff),superSus:summarizeCatalog(sus)});
+  return json({connected:true,mode:key.mode,authentication:key.auth,dispatchEnabled:false,balance:balance.ok?(available!==false&&available!==null?{ok:true,available_balance:available,held_balance:safePrice(balance.data?.held_balance),currency:balance.data?.currency}:{ok:false,error:'invalid_balance_response'}):balance,freeFire:summarizeCatalog(ff),superSus:summarizeCatalog(sus)});
  }catch{return json({connected:false,dispatchEnabled:false,error:'diagnostic_failed'},502)}
 }
