@@ -586,12 +586,16 @@ export async function onRequest({request,env,waitUntil}){
       if(o.payment_id===tag&&['paid','delivered'].includes(o.status))return json({ok:true,orderId:id,status:o.status,balanceCent:await balance(env.DB,u.sub)});
       if(isSusId(o.product_id)){
        const p=susProduct(o.product_id);
-       if(!await susMode(env,owner,o.product_id)||await manualSalesPaused(env.DB)||await emergencyPaused(env.DB)||await maintenanceEnabled(env.DB))return json({error:'Compras Super Sus suspendidas.'},409);
+       if(!await susMode(env,owner,o.product_id))return json({error:'Piloto de Super Sus no disponible para esta cuenta o producto.'},409);
+       // Initialise the global pause table, but a private owner pilot is independent of the ordinary sales pause.
+       await manualSalesPaused(env.DB);
+       if(await emergencyPaused(env.DB))return json({error:'Envíos bloqueados por seguridad. Revisa la pausa de emergencia en el panel.'},409);
+       if(await maintenanceEnabled(env.DB))return json({error:'Modo mantenimiento activo. Desactívalo desde el panel antes de pagar.'},409);
        await susSchema(env.DB);
        const snap=await env.DB.prepare('SELECT * FROM super_sus_orders WHERE order_id=? AND product_id=?').bind(id,o.product_id).first();
        const q=snap&&p&&p.cents===o.cents?await susPreflight(env,p,o.player_id,snap.rate):null;
        if(!q||q.pid!==snap.hexz_product_id||q.cost>snap.quoted_cent)return json({error:'Hexz no disponible. No se descontó saldo.'},409);
-       const debit=await env.DB.prepare("UPDATE OR IGNORE yape_orders SET status='paid',payment_id=? WHERE id=? AND user_id=? AND status='awaiting' AND expires>=? AND payment_id IS NULL AND ("+accountBalanceSQL+")>=? AND "+unlockedSQL+" AND NOT EXISTS(SELECT 1 FROM store_sales_pause WHERE id=1 AND paused=1) AND NOT EXISTS(SELECT 1 FROM ciru_emergency_pause WHERE id=1 AND paused=1) AND NOT EXISTS(SELECT 1 FROM store_maintenance WHERE id=1 AND enabled=1)").bind(tag,id,u.sub,Date.now(),u.sub,u.sub,o.cents,u.sub,Date.now()).run();
+       const debit=await env.DB.prepare("UPDATE OR IGNORE yape_orders SET status='paid',payment_id=? WHERE id=? AND user_id=? AND status='awaiting' AND expires>=? AND payment_id IS NULL AND ("+accountBalanceSQL+")>=? AND "+unlockedSQL+" AND NOT EXISTS(SELECT 1 FROM ciru_emergency_pause WHERE id=1 AND paused=1) AND NOT EXISTS(SELECT 1 FROM store_maintenance WHERE id=1 AND enabled=1)").bind(tag,id,u.sub,Date.now(),u.sub,u.sub,o.cents,u.sub,Date.now()).run();
        if(debit.meta.changes!==1){const current=await env.DB.prepare("SELECT status FROM yape_orders WHERE id=? AND user_id=? AND payment_id=?").bind(id,u.sub,tag).first();if(current)return json({ok:true,orderId:id,status:current.status,balanceCent:await balance(env.DB,u.sub)});return json({error:'Saldo insuficiente o pedido no disponible.',code:'INSUFFICIENT_BALANCE'},409);}
        const result=await (await approvedResult(env,id)).json();return json({...result,orderId:id,balanceCent:await balance(env.DB,u.sub)});
       }
@@ -629,7 +633,9 @@ export async function onRequest({request,env,waitUntil}){
        const pid=susId(body.product),p=susProduct(pid);
        if(!p||!/^\d{1,24}$/.test(typeof body.playerId==='string'?body.playerId:'')||body.expectedBaseCents!==p.cents||body.quantity!==1)return json({error:'Producto, ID o precio inválido.'},409);
        if(!await susMode(env,owner,pid))return json({error:'Super Sus en piloto privado. No realices transferencias.',code:'SUPER_SUS_DELIVERY_PENDING'},409);
-       if(await manualSalesPaused(env.DB)||await emergencyPaused(env.DB)||await maintenanceEnabled(env.DB))return json({error:'Compras suspendidas. No realices pagos.'},503);
+       await manualSalesPaused(env.DB);
+       if(await emergencyPaused(env.DB))return json({error:'Envíos bloqueados por seguridad. Revisa la pausa de emergencia del panel. No realices pagos.'},503);
+       if(await maintenanceEnabled(env.DB))return json({error:'Modo mantenimiento activo. Desactívalo desde el panel antes de pagar.'},503);
        if((await catalog(env.DB)).some(x=>x.id===pid))return json({error:'Conflicto de catálogo. Contacta a soporte.'},409);
        await susSchema(env.DB);
        const q=await susPreflight(env,p,body.playerId);
@@ -638,7 +644,7 @@ export async function onRequest({request,env,waitUntil}){
        if(walletOnly&&await balance(env.DB,u.sub)<total)return json({error:'Saldo insuficiente',code:'INSUFFICIENT_BALANCE'},409);
        const id=crypto.randomUUID(),createdAt=Date.now(),expires=createdAt+TTL,productName='Super Sus · '+p.name;
        const statements=[
-        env.DB.prepare("INSERT INTO yape_orders(id,user_id,product_id,product_name,player_id,nickname,cents,created,expires) SELECT ?,?,?,?,?,?,?,?,? WHERE (SELECT COUNT(*) FROM yape_orders WHERE user_id=? AND created>?)<5 AND ("+amountFree+" OR ?=1) AND "+unlockedSQL+" AND NOT EXISTS(SELECT 1 FROM store_sales_pause WHERE id=1 AND paused=1) AND NOT EXISTS(SELECT 1 FROM ciru_emergency_pause WHERE id=1 AND paused=1) AND NOT EXISTS(SELECT 1 FROM store_maintenance WHERE id=1 AND enabled=1)").bind(id,u.sub,pid,productName,body.playerId,q.name,total,createdAt,expires,u.sub,createdAt-TTL,total,createdAt,createdAt,walletOnly?1:0,u.sub,createdAt),
+        env.DB.prepare("INSERT INTO yape_orders(id,user_id,product_id,product_name,player_id,nickname,cents,created,expires) SELECT ?,?,?,?,?,?,?,?,? WHERE (SELECT COUNT(*) FROM yape_orders WHERE user_id=? AND created>?)<5 AND ("+amountFree+" OR ?=1) AND "+unlockedSQL+" AND NOT EXISTS(SELECT 1 FROM ciru_emergency_pause WHERE id=1 AND paused=1) AND NOT EXISTS(SELECT 1 FROM store_maintenance WHERE id=1 AND enabled=1)").bind(id,u.sub,pid,productName,body.playerId,q.name,total,createdAt,expires,u.sub,createdAt-TTL,total,createdAt,createdAt,walletOnly?1:0,u.sub,createdAt),
         env.DB.prepare("INSERT INTO super_sus_orders(order_id,product_id,hexz_product_id,rate,quoted_cent) SELECT id,?,?,?,? FROM yape_orders WHERE id=? AND changes()=1").bind(pid,q.pid,q.rate,q.cost,id)
        ];
        if(walletOnly)statements.push(env.DB.prepare("INSERT INTO yape_closed_windows(order_id,closed_at) SELECT id,created-1 FROM yape_orders WHERE id=?").bind(id));
