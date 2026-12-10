@@ -35,7 +35,7 @@ async function read(key,path,body,idem){
   const r=await fetch(HOST+path,{method,body:body===undefined?undefined:raw,redirect:'manual',signal:controller.signal,headers});
   if(r.status>=300&&r.status<400)return {ok:false,http:r.status,error:'unexpected_redirect'};
   let data;try{data=await r.json()}catch{return {ok:false,http:r.status,error:'non_json_response'}}
-  if(!r.ok||data?.error)return {ok:false,http:r.status,error:typeof data?.error?.code==='string'&&/^[a-z0-9_]{1,80}$/.test(data.error.code)?data.error.code:'provider_error'};
+  if(!r.ok||data?.error)return {ok:false,http:r.status,error:typeof data?.error?.code==='string'&&/^[a-z0-9_]{1,80}$/.test(data.error.code)?data.error.code:'provider_error',requestId:typeof data?.error?.request_id==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(data.error.request_id)?data.error.request_id:undefined};
   return {ok:true,data};
  }catch{return {ok:false,error:controller.signal.aborted?'timeout':'network_error'}}finally{clearTimeout(timer)}
 }
@@ -79,7 +79,7 @@ export async function onRequest({request,env}){
    return json({ok:true,sandbox:true,validation:{status:validation.data.status,player:validation.data.player?.name||null},order:result.data.order});
   }
   const ping=await read(key,'/api/v1/ping');
-  if(!ping.ok||ping.data?.ok!==true)return json({connected:false,mode:key.mode,authentication:key.auth,error:ping.error==='invalid_api_key'?'Hexz rechazó la llave (401). Revisa si está activa, completa y si exige solo solicitudes firmadas.':ping.error||'invalid_ping_response',http:ping.http,dispatchEnabled:false},502);
+  if(!ping.ok||ping.data?.ok!==true)return json({connected:false,mode:key.mode,authentication:key.auth,error:ping.error==='invalid_api_key'?'Hexz rechazó la llave (401). Revisa si está activa, completa y si exige solo solicitudes firmadas.':ping.error||'invalid_ping_response',http:ping.http,requestId:ping.requestId,dispatchEnabled:false},502);
   const [balance,ff,sus]=await Promise.all([
    read(key,'/api/v1/balance'),
    read(key,'/api/v1/catalog?family=free-fire&region=LATAM&limit=200'),
