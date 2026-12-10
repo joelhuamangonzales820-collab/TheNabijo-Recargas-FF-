@@ -1,3 +1,4 @@
+import {superSusRetail} from '../_lib/super-sus-retail.js';
 import {credential,read} from './hexz.js';
 // Read only. Never expose wholesale pricing, stock counts, supplier identifiers or keys.
 export async function onRequestGet({request,env}){
@@ -5,17 +6,15 @@ export async function onRequestGet({request,env}){
  const url=new URL(request.url);
  if(url.searchParams.get('game')!=='super-sus')return reply({error:'Juego no disponible'},404);
  const key=credential(env.HEXZ_API_KEY);
- if(key?.mode!=='live')return reply({error:'Catálogo temporalmente no disponible'},503);
+ if(key?.mode!=='live')return reply({game:'super-sus',products:superSusRetail([]),complete:false,checkoutEnabled:false});
  const cache=typeof caches!=='undefined'?caches.default:null;
- const cacheKey=new Request(url.origin+'/api/game-catalog?game=super-sus');
+ const cacheKey=new Request(url.origin+'/api/game-catalog?game=super-sus&retail=v1');
  try{
  const cached=await cache?.match(cacheKey);if(cached)return cached;
  const result=await read(key,'/api/v1/catalog?q=Super%20Sus&limit=200');
- if(!result.ok||!Array.isArray(result.data?.items))return reply({error:'Catálogo temporalmente no disponible'},503);
- const products=result.data.items.filter(p=>typeof p.name==='string'&&/\bsuper\s*sus\b/i.test(p.name)&&p.name.length<=180&&typeof p.region==='string'&&p.region.length<=60).map(p=>({name:p.name,region:p.region,available:p.in_stock===true}));
- const unique=[...new Map(products.map(p=>[p.name+'|'+p.region,p])).values()];
- const response=reply({game:'super-sus',products:unique,complete:!result.data.pagination?.next_cursor,checkoutEnabled:false});
+ const items=result.ok&&Array.isArray(result.data?.items)?result.data.items:[];
+ const response=reply({game:'super-sus',products:superSusRetail(items),complete:result.ok&&Array.isArray(result.data?.items)&&!result.data.pagination?.next_cursor,checkoutEnabled:false});
  try{await cache?.put(cacheKey,response.clone())}catch{}
  return response;
- }catch{return reply({error:'Catálogo temporalmente no disponible'},503)}
+ }catch{return reply({game:'super-sus',products:superSusRetail([]),complete:false,checkoutEnabled:false})}
 }
