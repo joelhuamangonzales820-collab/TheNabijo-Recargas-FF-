@@ -21,3 +21,28 @@ export function superSusRetail(items){
   return {name,region:'GLOBAL',cents,category,available:matches.length===1&&matches[0].in_stock===true,confirmed:matches.length===1};
  });
 }
+
+ // Match only the configured retail package and its exact Global Super Sus offer.
+ export function superSusVerificationProduct(items,retailName){
+  const entry=entries.find(e=>e[1]===retailName);if(!entry||!Array.isArray(items))return null;
+  const candidates=items.filter(p=>normalize(p?.name)===normalize('Super Sus '+entry[0])&&p.region==='GLOBAL'&&(p.family_id==='super-sus'||normalize(p.family_name)==='super sus'));
+  if(candidates.length!==1)return null;
+  const p=candidates[0];
+  if(p.requires_target!==true||!Array.isArray(p.target_fields)||p.target_fields.length!==1||p.target_fields[0]!=='player_id'||typeof p.product_id!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(p.product_id))return null;
+  return p.product_id;
+ }
+ export function superSusValidationResult(data){
+  const reason=typeof data?.reason==='string'?data.reason:'';
+  if(data?.status==='valid'){
+   const name=typeof data.player?.name==='string'?data.player.name.trim().slice(0,120):'';
+   // Do not label a nameless or simulated response as a verified account.
+   if(!name||name.toLowerCase()==='sandbox player')return {status:'unverified',reason:'name_unavailable'};
+   return {status:'valid',name};
+  }
+  if(data?.status==='invalid'&&['invalid_format','player_not_found','wrong_region'].includes(reason))return {status:'invalid',reason};
+  if(data?.status==='unverified'&&['not_supported','could_not_check','busy_try_again','checking'].includes(reason)){
+   const retry=Number(data.retry_after);
+   return {status:'unverified',reason,retryAfter:Number.isFinite(retry)&&retry>0?Math.min(120,Math.ceil(retry)):5};
+  }
+  return {status:'unverified',reason:'could_not_check'};
+ }

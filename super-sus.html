@@ -41,7 +41,21 @@ article .price{color:#ffe09a}
 @media(max-width:600px){#products{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}#products article{padding:9px;border-radius:14px}#products .goldstar-art{border-radius:9px}#products article button{padding:9px 5px;font-size:12px}}
 @media(max-width:310px){#products{grid-template-columns:minmax(0,1fr)}}
 
-</style></head><body><header><a class="back" href="/">← Cambiar juego</a><strong>TheNabijo Store</strong><a href="/perfil.html">Mi cuenta</a></header><main><section class="hero"><span class="label">GAMING HUB · NUEVO JUEGO</span><h1>Super Sus</h1><p>Explora los paquetes del juego. Consulta nuestros precios en soles. Estamos preparando la verificación de cuentas y la entrega segura.</p><small>Vista de catálogo · Compras todavía desactivadas</small></section><div class="status" role="status" id="status">Consultando los paquetes…</div><button id="retry" type="button" hidden>Volver a consultar</button><nav class="catalog-nav" aria-label="Categorías"><a href="#goldstar-heading">★ Goldstar</a><a href="#passes-heading">Pases y tarjetas</a></nav><div class="category-head" id="goldstar-heading"><span class="category-icon" aria-hidden="true">★</span><div><h2>Goldstar</h2><p>Recargas de moneda del juego</p></div></div><section id="products" aria-label="Paquetes Goldstar"></section><div class="category-head" id="passes-heading"><span class="category-icon" aria-hidden="true">♛</span><div><h2>Pases y tarjetas</h2><p>Membresías, pases y regalos especiales</p></div></div><section id="passes" aria-label="Pases y tarjetas de Super Sus"></section></main><footer><a href="/?juego=free-fire">Free Fire</a><a href="/billetera.html">Mi billetera</a><a href="/mis-pedidos.html">Mis pedidos</a><a href="/soporte.html">Soporte</a></footer><script>
+
+/* Super Sus · account validation */
+.sus-verify{margin:20px 0;padding:20px;border:1px solid #b28bf4;border-radius:20px;background:radial-gradient(ellipse at top right,#6d3e8f60,transparent 65%),#211a39;box-shadow:0 8px 24px #0a071a55}
+.sus-verify h2{margin:0;font-size:23px;color:#f1dcff}.sus-verify p{color:#d4c5ee;font-size:14px;line-height:1.5}
+.sus-verify label{display:block;font-size:13px;font-weight:700;margin:0 0 7px}
+.sus-verify input,.sus-verify select{width:100%;min-width:0;padding:12px;border:1px solid #9176c3;border-radius:10px;color:white;background:#15152f;font:inherit}
+.sus-verify .verify-fields{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:end}
+.sus-verify button{margin-top:12px;width:100%;border:1px solid #c5a7ff;border-radius:12px;background:linear-gradient(120deg,#a86ef4,#6040c7);color:white;font:700 15px system-ui;padding:13px;cursor:pointer}
+.sus-verify button:disabled{opacity:.65;cursor:wait}
+#sus-verify-result{margin-top:12px;padding:12px;border:1px solid #8271aa;border-radius:12px;overflow-wrap:anywhere}
+#sus-verify-result[data-state=valid]{border-color:#68d5a0;color:#9ff1c6;background:#153a35}
+#sus-verify-result[data-state=invalid]{border-color:#e99ba9;color:#ffc8d0;background:#432333}
+#sus-verify-result[hidden]{display:none}
+@media(max-width:600px){.sus-verify{padding:16px}.sus-verify .verify-fields{grid-template-columns:1fr}}
+</style></head><body><header><a class="back" href="/">← Cambiar juego</a><strong>TheNabijo Store</strong><a href="/perfil.html">Mi cuenta</a></header><main><section class="hero"><span class="label">GAMING HUB · NUEVO JUEGO</span><h1>Super Sus</h1><p>Explora los paquetes del juego. Consulta nuestros precios en soles. Verifica tu ID espacial antes de recargar. Estamos preparando la entrega segura.</p><small>Vista de catálogo · Compras todavía desactivadas</small></section><section class="sus-verify" id="verificar-id"><span class="label">SUPER SUS · VERIFICACIÓN DE CUENTA</span><h2>Verifica tu ID espacial</h2><p>Introduce el ID que aparece en tu perfil del juego. Esta consulta no realiza recargas ni cobra dinero.</p><form id="sus-verify-form"><div class="verify-fields"><div><label for="sus-player">ID espacial</label><input id="sus-player" type="text" inputmode="numeric" pattern="[0-9]{1,24}" maxlength="24" placeholder="Introduce tu ID espacial" required autocomplete="off"></div><div><label for="sus-product">Producto a verificar</label><select id="sus-product" required><option value="">Cargando catálogo…</option></select></div></div><button id="sus-verify-button" type="submit" disabled>Verificar ID espacial</button></form><div id="sus-verify-result" role="status" aria-live="polite" hidden></div><small>Compras todavía desactivadas. Solo se muestra el nombre si Hexz lo confirma.</small></section><div class="status" role="status" id="status">Consultando los paquetes…</div><button id="retry" type="button" hidden>Volver a consultar</button><nav class="catalog-nav" aria-label="Categorías"><a href="#goldstar-heading">★ Goldstar</a><a href="#passes-heading">Pases y tarjetas</a></nav><div class="category-head" id="goldstar-heading"><span class="category-icon" aria-hidden="true">★</span><div><h2>Goldstar</h2><p>Recargas de moneda del juego</p></div></div><section id="products" aria-label="Paquetes Goldstar"></section><div class="category-head" id="passes-heading"><span class="category-icon" aria-hidden="true">♛</span><div><h2>Pases y tarjetas</h2><p>Membresías, pases y regalos especiales</p></div></div><section id="passes" aria-label="Pases y tarjetas de Super Sus"></section></main><footer><a href="/?juego=free-fire">Free Fire</a><a href="/billetera.html">Mi billetera</a><a href="/mis-pedidos.html">Mis pedidos</a><a href="/soporte.html">Soporte</a></footer><script>
 const grid=document.querySelector('#products'),passes=document.querySelector('#passes'),status=document.querySelector('#status'),retry=document.querySelector('#retry');const node=(tag,text,cls)=>{const e=document.createElement(tag);e.textContent=text;if(cls)e.className=cls;return e};
 
 const goldstarAmounts=new Set(['128','395','670','1360','2760','7000']);
@@ -53,6 +67,37 @@ function productArt(p,isPass){
  if(!goldstarAmounts.has(amount))return fallback;
  const img=document.createElement('img');img.className='goldstar-art';img.alt='';img.width=720;img.height=720;img.decoding='async';img.loading='lazy';img.dataset.goldstar=amount;let staticTried=false;img.addEventListener('error',()=>{if(!staticTried){staticTried=true;img.src='/assets/supersus-goldstar-'+amount+'.webp?v=1'}else img.replaceWith(fallback)});img.src='/api/super-sus-images?amount='+amount;return img;
 }
-async function load(){grid.replaceChildren();passes.replaceChildren();retry.hidden=true;status.textContent='Consultando los paquetes…';try{const r=await fetch('/api/game-catalog?game=super-sus'),j=await r.json();if(!r.ok||!Array.isArray(j.products))throw Error();status.textContent=j.products.length?j.products.length+' opciones de catálogo'+(j.complete?'':' · listado parcial')+' · precios en soles · compras pendientes de activación.':'Aún no hay paquetes confirmados para mostrar.';for(const p of j.products){const card=document.createElement('article'),button=node('button','Próximamente');button.disabled=true;const isPass=p.category==='membership';card.append(productArt(p,isPass),node('h2',p.name),node('strong',Number.isSafeInteger(p.cents)?'S/ '+(p.cents/100).toFixed(2):'Por confirmar','price'),node('p','Región: '+p.region),node('small',p.available?'Disponible en catálogo':p.confirmed?'Sin stock':'Disponibilidad por confirmar'),button);(isPass?passes:grid).append(card)}}catch{status.textContent='No se pudo consultar el catálogo en este momento.';retry.hidden=false}}
+
+const verifyForm=document.querySelector('#sus-verify-form'),verifyId=document.querySelector('#sus-player'),verifyProduct=document.querySelector('#sus-product'),verifyButton=document.querySelector('#sus-verify-button'),verifyResult=document.querySelector('#sus-verify-result');
+let verificationRun=0,verificationBusy=false;
+function verifyMessage(message,state='unverified'){verifyResult.hidden=false;verifyResult.dataset.state=state;verifyResult.textContent=message}
+function clearVerification(){verificationRun++;verificationBusy=false;verifyButton.disabled=!verifyProduct.value;verifyResult.hidden=true}
+verifyId.addEventListener('input',clearVerification);verifyProduct.addEventListener('change',clearVerification);
+function updateVerifyProducts(products){
+ const previous=verifyProduct.value;verifyProduct.replaceChildren();
+ for(const p of products){if(typeof p.name!=='string')continue;const o=document.createElement('option');o.value=p.name;o.textContent=p.name;verifyProduct.append(o)}
+ if([...verifyProduct.options].some(o=>o.value===previous))verifyProduct.value=previous;
+ else if([...verifyProduct.options].some(o=>o.value==='128 Goldstar'))verifyProduct.value='128 Goldstar';
+ clearVerification();
+}
+verifyForm.addEventListener('submit',async e=>{
+ e.preventDefault();if(verificationBusy||!verifyProduct.value)return;
+ const id=verifyId.value.trim(),product=verifyProduct.value;if(!/^\d{1,24}$/.test(id)){verifyMessage('Introduce un ID espacial numérico.','invalid');return}
+ const run=++verificationRun;verificationBusy=true;verifyButton.disabled=true;verifyMessage('Consultando la cuenta en Hexz…');
+ const messages={invalid_format:'El formato del ID no es válido.',player_not_found:'No se encontró esa cuenta. Revisa tu ID espacial.',wrong_region:'La cuenta no coincide con la región del producto.',not_supported:'Hexz todavía no permite verificar este producto.',could_not_check:'Hexz no pudo comprobar la cuenta. Intenta nuevamente.',busy_try_again:'El servicio está ocupado. Intenta nuevamente más tarde.',checking:'Hexz sigue comprobando la cuenta.',name_unavailable:'Hexz no devolvió un nombre confirmado. No podemos verificar la cuenta todavía.',product_unavailable:'No se encontró un producto compatible con esta verificación en Hexz.'};
+ try{
+  for(let i=0;i<3;i++){
+   const r=await fetch('/api/super-sus-player',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({playerId:id,product})}),j=await r.json();
+   if(run!==verificationRun)return;
+   if(!r.ok){verifyMessage(j.error||'No se pudo consultar el ID.');break}
+   if(j.status==='valid'&&typeof j.name==='string'&&j.name){verifyMessage('✓ Cuenta verificada · '+j.name+' · ID espacial: '+id,'valid');break}
+   if(j.status==='unverified'&&j.reason==='checking'&&i<2&&Number(j.retryAfter)<=10){verifyMessage('Hexz está comprobando la cuenta…');await new Promise(resolve=>setTimeout(resolve,Math.max(1,Number(j.retryAfter)||5)*1000));if(run!==verificationRun)return;continue}
+   verifyMessage(messages[j.reason]||'No se pudo confirmar la cuenta.',j.status==='invalid'?'invalid':'unverified');break;
+  }
+ }catch{if(run===verificationRun)verifyMessage('No se pudo conectar con el verificador. Intenta nuevamente.')}
+ finally{if(run===verificationRun){verificationBusy=false;verifyButton.disabled=!verifyProduct.value}}
+});
+
+async function load(){grid.replaceChildren();passes.replaceChildren();retry.hidden=true;status.textContent='Consultando los paquetes…';try{const r=await fetch('/api/game-catalog?game=super-sus'),j=await r.json();if(!r.ok||!Array.isArray(j.products))throw Error();updateVerifyProducts(j.products);status.textContent=j.products.length?j.products.length+' opciones de catálogo'+(j.complete?'':' · listado parcial')+' · precios en soles · compras pendientes de activación.':'Aún no hay paquetes confirmados para mostrar.';for(const p of j.products){const card=document.createElement('article'),button=node('button','Próximamente');button.disabled=true;const isPass=p.category==='membership';card.append(productArt(p,isPass),node('h2',p.name),node('strong',Number.isSafeInteger(p.cents)?'S/ '+(p.cents/100).toFixed(2):'Por confirmar','price'),node('p','Región: '+p.region),node('small',p.available?'Disponible en catálogo':p.confirmed?'Sin stock':'Disponibilidad por confirmar'),button);(isPass?passes:grid).append(card)}}catch{status.textContent='No se pudo consultar el catálogo en este momento.';retry.hidden=false}}
 retry.onclick=load;load();
 </script></body></html>
