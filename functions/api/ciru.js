@@ -468,13 +468,13 @@ async function dispatchPaidOrderCore(env,orderId,backup=false){
    env.DB.prepare("CREATE TABLE IF NOT EXISTS ciru_mapping (product_id INTEGER PRIMARY KEY, provider_id TEXT NOT NULL, quantity INTEGER NOT NULL CHECK(quantity>0), max_cost INTEGER NOT NULL CHECK(max_cost>0))"),
    env.DB.prepare("CREATE TABLE IF NOT EXISTS ciru_dispatch (order_id TEXT PRIMARY KEY, reference TEXT NOT NULL UNIQUE, provider_id TEXT NOT NULL, quantity INTEGER NOT NULL, state TEXT NOT NULL, remote_id TEXT, remote_state TEXT, updated INTEGER NOT NULL)")
   ]);
-  const eligible=(await catalog(env.DB)).filter(p=>p.active===1&&['passes','evo','diamonds'].includes(p.category));
    const o=await env.DB.prepare("SELECT id,product_id,player_id,cents FROM yape_orders WHERE id=? AND status='paid' AND product_id>0 AND payment_id IS NOT NULL").bind(orderId).first();
    if(o&&isRobloxId(o.product_id)){if(await maintenanceEnabled(env.DB))return json({error:'Envíos suspendidos por mantenimiento.'},409);return await dispatchRoblox(env,o);}
    if(o&&isSusId(o.product_id)){
     if(await maintenanceEnabled(env.DB))return json({error:'Envíos suspendidos por mantenimiento.'},409);
     return await dispatchSus(env,o);
    }
+   const eligible=(await catalog(env.DB)).filter(p=>p.active===1&&['passes','evo','diamonds'].includes(p.category));
    if(!o||!/^\d{5,20}$/.test(o.player_id)||!eligible.some(x=>x.id===o.product_id))return json({error:'Pedido pagado no disponible para CiruStore.'},409);
    const local=eligible.find(x=>x.id===o.product_id);
    if(sixoSelection(local,1)&&!backup){
