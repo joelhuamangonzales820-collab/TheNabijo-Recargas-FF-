@@ -4,6 +4,15 @@ const PREFIX='hexz:';
 export const isHexzDiamond=id=>typeof id==='string'&&id.startsWith(PREFIX);
 export async function hexzSettings(db){
  await db.prepare("CREATE TABLE IF NOT EXISTS hexz_diamond_settings (id INTEGER PRIMARY KEY CHECK(id=1), mode TEXT NOT NULL CHECK(mode IN ('off','pilot','all')), rate INTEGER NOT NULL CHECK(rate>=10000 AND rate<=100000))").run();
+ // Owner explicitly requested all six diamond packages on Dec 11.
+ // Promote an already enabled pilot once; never override an off mode or later admin edits.
+ await db.prepare("CREATE TABLE IF NOT EXISTS catalog_migrations (name TEXT PRIMARY KEY)").run();
+ if(!await db.prepare("SELECT 1 FROM catalog_migrations WHERE name='hexz-all-diamonds-dec11-v1'").first()){
+  await db.batch([
+   db.prepare("UPDATE hexz_diamond_settings SET mode='all' WHERE id=1 AND mode='pilot' AND NOT EXISTS(SELECT 1 FROM catalog_migrations WHERE name='hexz-all-diamonds-dec11-v1')"),
+   db.prepare("INSERT OR IGNORE INTO catalog_migrations(name) VALUES('hexz-all-diamonds-dec11-v1')")
+  ]);
+ }
  const row=await db.prepare('SELECT mode,rate FROM hexz_diamond_settings WHERE id=1').first();
  return row||{mode:'off',rate:null};
 }
