@@ -2,7 +2,7 @@ import {robloxPilotProof,isPilotUsername,robloxPilotEnabled,PILOT_USERNAME} from
 import {robloxCompletionChecks,robloxReferenceOK} from './roblox-completion.js';
 import {credential,read} from '../api/hexz.js';
 import {hexzSettings,hexzCost} from './hexz-diamonds.js';
-import {selectRobloxOffer,lookupRoblox} from '../api/roblox-player.js';
+import {selectRobloxOffer,lookupRoblox,lookupSupplierRoblox,combineRobloxIdentity} from '../api/roblox-player.js';
 import {settleReferralRewards} from './referrals.js';
 const products=[[100,360],[400,1350],[800,2620],[1500,4830],[2500,8050],[4500,14150]].map(([amount,cents],i)=>({id:910001+i,amount,cents,name:amount.toLocaleString('en-US')+' Robux'}));
 export const robloxProduct=id=>products.find(p=>p.id===id)||null;
@@ -32,10 +32,10 @@ export async function robloxPreflight(env,p,username,rate){
  if(!p||p.id!==910001||!/^[A-Za-z0-9_]{3,20}$/.test(username)||env.ROBLOX_CHECKOUT_ENABLED==='false')return null;
  try{
   const proof=isPilotUsername(username)?await robloxPilotProof(env.DB):null;
-  const profile=await lookupRoblox(username);
+  let profile=await lookupRoblox(username);
   if(!profile||!Number.isSafeInteger(profile.id)||profile.id<=0||profile.username.toLowerCase()!==username.toLowerCase())return null;
   const proven=!!proof&&profile.id===proof.account_id;
-  if(!profile.identityConfirmed&&!proven)return null;
+  if(!profile.identityConfirmed&&!proven){profile=combineRobloxIdentity(profile,await lookupSupplierRoblox(env,username,p.amount));if(!profile)return null;}
   const q=await robloxMarket(env,p,rate??(await hexzSettings(env.DB)).rate);
   if(!q)return null;
   const v=await read(q.key,'/api/v1/player/validate',{product_id:q.pid,target_payload:{[q.field]:profile.username}});

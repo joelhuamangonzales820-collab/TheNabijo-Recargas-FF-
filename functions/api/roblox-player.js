@@ -132,7 +132,13 @@ export async function lookupSupplierRoblox(env,username,amount,request=read){
   const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),4000);
   try{const res=await fetch('https://thumbnails.roblox.com/v1/users/avatar-headshot?userIds='+id+'&size=150x150&format=Png&isCircular=false',{signal:ctrl.signal,redirect:'error'});if(res.ok){const data=await res.json(),t=data.data?.find(x=>x.targetId===id&&x.state==='Completed'),u=new URL(t?.imageUrl||'');if(u.protocol==='https:'&&(u.hostname==='rbxcdn.com'||u.hostname.endsWith('.rbxcdn.com'))&&!u.username&&!u.password)avatar=u.href}}catch{}finally{clearTimeout(timer)}
  }
- return {id:Number.isSafeInteger(id)&&id>0?id:null,username:handle,name:name.trim().slice(0,120),avatar};
+ return {id:Number.isSafeInteger(id)&&id>0?id:null,username:handle,name:name.trim().slice(0,120),avatar,explicitUsername:typeof p.username==='string'||typeof p.user_name==='string'};
+}
+export function combineRobloxIdentity(profile,supplier){
+ if(!profile||!supplier||typeof profile.username!=='string'||typeof supplier.username!=='string'||profile.username.toLowerCase()!==supplier.username.toLowerCase()||!Number.isSafeInteger(profile.id)||profile.id<=0)return null;
+ if(supplier.id!==null&&supplier.id!==profile.id)return null;
+ if(!profile.identityConfirmed&&supplier.id!==profile.id)return null;
+ return {id:profile.id,username:profile.username,name:profile.name||supplier.name,avatar:profile.avatar||supplier.avatar,identityConfirmed:true};
 }
 export async function onRequestPost({request,env}){
  const origin=new URL(request.url).origin;
@@ -168,8 +174,8 @@ export async function onRequestPost({request,env}){
    const proof=await robloxPilotProof(env.DB);
    if(proof&&profile.id===proof.account_id&&isPilotUsername(profile.username))return reply({status:'pilot',username:PILOT_USERNAME,name:profile.identityConfirmed?profile.name:PILOT_USERNAME,id:profile.id,avatar:profile.avatar,checkoutEnabled:true,identityConfirmed:profile.identityConfirmed===true});
   }
-  if(amount===100&&profile.identityConfirmed&&robloxPilotEnabled(env,false,910001)){
-   try{const verified=await lookupSupplierRoblox(env,username,amount);if(verified&&(!verified.id||verified.id===profile.id))return reply({status:'valid',...profile,checkoutEnabled:true});}catch{}
+  if(amount===100&&robloxPilotEnabled(env,false,910001)){
+   try{const verified=await lookupSupplierRoblox(env,username,amount);const confirmed=combineRobloxIdentity(profile,verified);if(confirmed)return reply({status:'valid',...confirmed,checkoutEnabled:true});}catch{}
   }
   return reply({status:profile.locatedOnly?'located':'valid',...profile,checkoutEnabled:false});
  }catch(e){const reason=String(e?.message||'').match(/^(roblox_http_\d{3}|invalid_lookup_response|invalid_search_response|exact_lookup_unavailable|invalid_profile_response|supplier_not_connected|supplier_catalog_unavailable|supplier_target_unconfirmed|supplier_lookup_unavailable|supplier_validation_unconfirmed|supplier_validation_not_supported|supplier_username_mismatch|supplier_name_missing)$/)?.[0]||'request_failed';console.warn('roblox_verify_failure',stage,reason);return reply({error:stage==='rate_limit'?'Verificador temporalmente no disponible. (V02)':'No pudimos comprobar tu cuenta en este momento. Intenta nuevamente. (V04)'},503)}
