@@ -5,6 +5,24 @@ import {credential,read} from './hexz.js';
 export async function onRequestGet({request,env}){
  const reply=(body,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
  const url=new URL(request.url);
+ if(url.searchParams.get('game')==='roblox'){
+ const key=credential(env.HEXZ_API_KEY);
+ const empty={game:'roblox',products:[],complete:false,checkoutEnabled:false};
+ if(key?.mode!=='live')return reply(empty);
+ try{
+ const result=await read(key,'/api/v1/catalog?q=Roblox&limit=200');
+ const items=result.ok&&Array.isArray(result.data?.items)?result.data.items:[];
+ const products=[],seen=new Set();
+ for(const p of items){
+ if(!p||typeof p.name!=='string'||p.name.length>160||!p.name.trim())continue;
+ if(String(p.family_id||'').toLowerCase()!=='roblox'&&String(p.family_name||'').trim().toLowerCase()!=='roblox')continue;
+ if(typeof p.region!=='string'||p.region.length>60||typeof p.section!=='string'||p.section.length>60)continue;
+ const k=JSON.stringify([p.name,p.region,p.section]);if(seen.has(k))continue;seen.add(k);
+ products.push({name:p.name,region:p.region,category:p.section,available:p.in_stock===true,cents:null});
+ }
+ return reply({...empty,products,complete:result.ok&&Array.isArray(result.data?.items)&&!result.data.pagination?.next_cursor});
+ }catch{return reply(empty)}
+ }
  if(url.searchParams.get('game')!=='super-sus')return reply({error:'Juego no disponible'},404);
  try{
  const key=credential(env.HEXZ_API_KEY);
