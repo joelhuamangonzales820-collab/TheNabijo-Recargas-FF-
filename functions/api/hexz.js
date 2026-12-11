@@ -112,13 +112,14 @@ export async function onRequest({request,env}){
   }
   const ping=await read(key,'/api/v1/ping');
   if(!ping.ok||ping.data?.ok!==true)return json({connected:false,mode:key.mode,authentication:key.auth,error:ping.error==='invalid_api_key'?'Hexz rechazó la llave (401). Revisa si está activa, completa y si exige solo solicitudes firmadas.':ping.error||'invalid_ping_response',http:ping.http,requestId:ping.requestId,dispatchEnabled:false},502);
-  const [balance,ff,sus]=await Promise.all([
+  const [balance,ff,sus,roblox]=await Promise.all([
    read(key,'/api/v1/balance'),
    read(key,'/api/v1/catalog?family=free-fire&region=LATAM&limit=200'),
-   read(key,'/api/v1/catalog?q=Super%20Sus&limit=200')
+   read(key,'/api/v1/catalog?q=Super%20Sus&limit=200'),
+   read(key,'/api/v1/catalog?q=Roblox&limit=200')
   ]);
   const available=balance.ok&&safePrice(balance.data?.available_balance);
   const settings=await hexzSettings(env.DB);
-  return json({connected:true,mode:key.mode,authentication:key.auth,dispatchEnabled:key.mode==='live'&&settings.mode!=='off',settings,balance:balance.ok?(available!==false&&available!==null?{ok:true,available_balance:available,held_balance:safePrice(balance.data?.held_balance),currency:balance.data?.currency}:{ok:false,error:'invalid_balance_response'}):balance,freeFire:summarizeCatalog(ff),superSus:summarizeCatalog(sus),diamondPlan:diamondPlan(ff)});
+  return json({connected:true,mode:key.mode,authentication:key.auth,dispatchEnabled:key.mode==='live'&&settings.mode!=='off',settings,balance:balance.ok?(available!==false&&available!==null?{ok:true,available_balance:available,held_balance:safePrice(balance.data?.held_balance),currency:balance.data?.currency}:{ok:false,error:'invalid_balance_response'}):balance,freeFire:summarizeCatalog(ff),superSus:summarizeCatalog(sus),roblox:summarizeCatalog(roblox),diamondPlan:diamondPlan(ff)});
  }catch{return json({connected:false,dispatchEnabled:false,error:'diagnostic_failed'},502)}
 }
