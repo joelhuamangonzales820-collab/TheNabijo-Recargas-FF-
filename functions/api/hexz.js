@@ -44,7 +44,7 @@ const safePrice=value=>typeof value==='string'&&/^-?\d+\.\d{4}$/.test(value)?val
 function summarizeCatalog(result){
  if(!result.ok)return result;
  if(!Array.isArray(result.data?.items))return {ok:false,error:'invalid_catalog_response'};
- return {ok:true,products:result.data.items.map(p=>({product_id:p.product_id,sku:p.sku,name:p.name,family_id:p.family_id,region:p.region,section:p.section,price:safePrice(p.price),currency:p.currency,in_stock:p.in_stock,available_stock:p.available_stock,min_quantity:p.min_quantity,max_quantity:p.max_quantity})),hasMore:!!result.data.pagination?.next_cursor};
+ return {ok:true,products:result.data.items.map(p=>({product_id:p.product_id,sku:p.sku,name:p.name,family_id:p.family_id,region:p.region,section:p.section,price:safePrice(p.price),currency:p.currency,in_stock:p.in_stock,available_stock:p.available_stock,min_quantity:p.min_quantity,max_quantity:p.max_quantity,requires_target:p.requires_target===true,target_fields:Array.isArray(p.target_fields)?p.target_fields.slice(0,8).map(f=>typeof f==='string'?f.slice(0,80):{key:String(f?.key??f?.name??'').slice(0,80),label:String(f?.label??'').slice(0,80)}):[]})),hasMore:!!result.data.pagination?.next_cursor};
 }
 // Explicit SKUs from the owner's Hexz portal. No automatic substitution of duplicate offers.
 export const DIAMOND_PORTAL_SKUS=[[110,'HX-UFSNHD3F'],[341,'HX-KNP9EVXR'],[572,'HX-5HU3ZF5N'],[1166,'HX-BCVYNZD3'],[2398,'HX-NVMGP872'],[6160,'HX-UJX3MDN5']];

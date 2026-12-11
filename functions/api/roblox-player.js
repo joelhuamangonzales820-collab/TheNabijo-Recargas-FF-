@@ -1,3 +1,4 @@
+import {credential,read} from './hexz.js';
 import {robloxAgeGroup,robuxAmount} from '../_lib/roblox-age.js';
 const reply=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
 const amounts=new Set([100,400,800,1500,2500,4500]);
@@ -5,8 +6,11 @@ export function selectRobloxOffer(items,amount){
  if(!Array.isArray(items)||!amounts.has(amount))return null;
  const matches=items.filter(p=>p&&(String(p.family_id||'').toLowerCase()==='roblox'||String(p.family_name||'').trim().toLowerCase()==='roblox')&&p.region==='GLOBAL'&&robloxAgeGroup(p.name,p.section)==='18plus'&&robuxAmount(p.name)===amount);
  if(matches.length!==1)return null;
- const p=matches[0],field=p.target_fields?.[0];
- if(p.requires_target!==true||!Array.isArray(p.target_fields)||p.target_fields.length!==1||!['username','roblox_username','user_name'].includes(field)||typeof p.product_id!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(p.product_id))return null;
+ const p=matches[0],raw=p.target_fields?.[0];
+ // A Roblox recipient is a username; the supplier may use a generic player_id key.
+ // Only a single declared recipient field is accepted; do not guess additional fields.
+ const field=typeof raw==='string'?raw:raw?.key??raw?.name;
+ if(p.requires_target!==true||!Array.isArray(p.target_fields)||p.target_fields.length!==1||!['username','roblox_username','user_name','username_roblox','player_id','player_username','roblox_user','user'].includes(field)||typeof p.product_id!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(p.product_id))return null;
  return {id:p.product_id,field};
 }
 // Public profile lookup only. It does not verify ownership, age, or delivery eligibility.
@@ -34,6 +38,30 @@ export async function lookupRoblox(username,fetcher=fetch){
  try{const t=await request('https://thumbnails.roblox.com/v1/users/avatar-headshot?userIds='+u.id+'&size=150x150&format=Png&isCircular=false');const img=t.data?.find(x=>x.targetId===u.id&&x.state==='Completed');const url=new URL(img?.imageUrl||'');if(url.protocol==='https:'&&(url.hostname==='rbxcdn.com'||url.hostname.endsWith('.rbxcdn.com'))&&!url.username&&!url.password)avatar=url.href}catch{}
  return {id:u.id,username:u.name,name:typeof u.displayName==='string'&&u.displayName.trim()?u.displayName.slice(0,120):u.name,avatar};
 }
+// A read-only supplier lookup, never a purchase. Accept only an explicit valid result.
+export async function lookupSupplierRoblox(env,username,amount,request=read){
+ const key=credential(env.HEXZ_API_KEY);if(key?.mode!=='live')throw Error('supplier_not_connected');
+ const cat=await request(key,'/api/v1/catalog?q=Roblox&region=GLOBAL&limit=200');
+ if(!cat.ok||!Array.isArray(cat.data?.items)||cat.data.pagination?.next_cursor)throw Error('supplier_catalog_unavailable');
+ const offer=selectRobloxOffer(cat.data.items,amount);if(!offer)throw Error('supplier_target_unconfirmed');
+ const result=await request(key,'/api/v1/player/validate',{product_id:offer.id,target_payload:{[offer.field]:username}});
+ if(!result.ok)throw Error('supplier_lookup_unavailable');
+ const d=result.data,p=d?.player;
+ if(d?.status==='invalid'&&d.reason==='player_not_found')return null;
+ if(d?.status!=='valid'||!p||typeof p!=='object')throw Error('supplier_validation_unconfirmed');
+ const handle=typeof p.username==='string'?p.username:typeof p.user_name==='string'?p.user_name:username;
+ if(handle.toLowerCase()!==username.toLowerCase())throw Error('supplier_username_mismatch');
+ const name=[p.name,p.displayName,p.display_name,p.nickname].find(x=>typeof x==='string'&&x.trim());
+ if(!name||name.trim().toLowerCase()==='sandbox player')throw Error('supplier_name_missing');
+ const rawId=p.user_id??p.id;const id=typeof rawId==='string'&&/^\d{1,15}$/.test(rawId)?Number(rawId):rawId;
+ let avatar=null;
+ for(const value of [p.avatar,p.avatar_url,p.avatarUrl,p.image_url]){try{const u=new URL(value);if(u.protocol==='https:'&&(u.hostname==='rbxcdn.com'||u.hostname.endsWith('.rbxcdn.com'))&&!u.username&&!u.password){avatar=u.href;break}}catch{}}
+ if(!avatar&&Number.isSafeInteger(id)&&id>0){
+  const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),4000);
+  try{const res=await fetch('https://thumbnails.roblox.com/v1/users/avatar-headshot?userIds='+id+'&size=150x150&format=Png&isCircular=false',{signal:ctrl.signal,redirect:'error'});if(res.ok){const data=await res.json(),t=data.data?.find(x=>x.targetId===id&&x.state==='Completed'),u=new URL(t?.imageUrl||'');if(u.protocol==='https:'&&(u.hostname==='rbxcdn.com'||u.hostname.endsWith('.rbxcdn.com'))&&!u.username&&!u.password)avatar=u.href}}catch{}finally{clearTimeout(timer)}
+ }
+ return {id:Number.isSafeInteger(id)&&id>0?id:null,username:handle,name:name.trim().slice(0,120),avatar};
+}
 export async function onRequestPost({request,env}){
  const origin=new URL(request.url).origin;
  if(origin!=='https://thenabijo.pages.dev'||request.headers.get('Origin')!==origin)return reply({error:'Acceso restringido.'},403);
@@ -57,8 +85,13 @@ export async function onRequestPost({request,env}){
   const global=await bump('global');if(!global||global.hits>120)return reply({error:'Verificador ocupado. Intenta en un minuto.'},429);
   await env.DB.prepare('DELETE FROM roblox_verify_limits WHERE slot<?').bind(slot-10).run();
   stage='lookup';
-  const profile=await lookupRoblox(username);
+  let profile;
+  try{profile=await lookupRoblox(username)}catch(e){
+   console.warn('roblox_public_lookup_failed',String(e?.message||'').match(/^roblox_http_\d{3}$/)?.[0]||'request_failed');
+   stage='supplier_lookup';
+   profile=await lookupSupplierRoblox(env,username,amount);
+  }
   if(!profile)return reply({status:'invalid',message:'No encontramos ese usuario. Revisa el Username Roblox.'});
   return reply({status:'valid',...profile,checkoutEnabled:false});
- }catch(e){const reason=String(e?.message||'').match(/^(roblox_http_\d{3}|invalid_lookup_response|invalid_search_response|exact_lookup_unavailable|invalid_profile_response)$/)?.[0]||'request_failed';console.warn('roblox_verify_failure',stage,reason);return reply({error:stage==='rate_limit'?'Verificador temporalmente no disponible. (V02)':'No se pudo consultar Roblox. Intenta nuevamente. (V03)'},503)}
+ }catch(e){const reason=String(e?.message||'').match(/^(roblox_http_\d{3}|invalid_lookup_response|invalid_search_response|exact_lookup_unavailable|invalid_profile_response|supplier_not_connected|supplier_catalog_unavailable|supplier_target_unconfirmed|supplier_lookup_unavailable|supplier_validation_unconfirmed|supplier_username_mismatch|supplier_name_missing)$/)?.[0]||'request_failed';console.warn('roblox_verify_failure',stage,reason);return reply({error:stage==='rate_limit'?'Verificador temporalmente no disponible. (V02)':'No pudimos comprobar tu cuenta en este momento. Intenta nuevamente. (V04)'},503)}
 }
