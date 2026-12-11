@@ -63,3 +63,10 @@
 #tn-ff-hero .tn-season-copy{max-width:48%;text-shadow:0 1px 6px #101527}
 .tn-ff-art-credit{position:absolute;bottom:5px;right:10px;color:#e4def6!important;font-size:9px;text-decoration:none;background:#14152d88;padding:2px 5px;border-radius:4px}
 @media(max-width:600px){#tn-ff-hero{min-height:0;padding:clamp(185px,52vw,280px) 20px 30px}#tn-ff-hero .tn-ff-hero-art{inset:0;width:100%;height:100%;object-fit:cover;object-position:65% top}#tn-ff-hero::after{background:linear-gradient(180deg,transparent 0%,#14253b15 28%,#14253be0 56%,#14253bfa 100%)}#tn-ff-hero .tn-season-copy{max-width:100%}}
+
+/* Hero Time: artwork fills the entire card; the dark left fade preserves text contrast. */
+#tn-ff-hero{background:#12261e}
+#tn-ff-hero .tn-ff-hero-art{object-position: center 46%}
+#tn-ff-hero::after{background:linear-gradient(90deg,#101f20f5 0%,#101f20db 21%,#101f2094 39%,#101f2025 58%,transparent 80%)}
+#tn-ff-hero .tn-season-kicker{color:#c8ff80}
+@media(max-width:600px){#tn-ff-hero .tn-ff-hero-art{object-position:65% top}#tn-ff-hero::after{background:linear-gradient(180deg,transparent 0%,#101f2020 25%,#101f20df 58%,#101f20fa 100%)}}
