@@ -1,4 +1,4 @@
-import {robloxCompletionChecks} from './roblox-completion.js';
+import {robloxCompletionChecks,robloxReferenceOK} from './roblox-completion.js';
 import {credential,read} from '../api/hexz.js';
 import {hexzSettings,hexzCost} from './hexz-diamonds.js';
 import {selectRobloxOffer,lookupRoblox} from '../api/roblox-player.js';
@@ -68,7 +68,7 @@ export async function dispatchRoblox(env,o){
  }
 }
 export function robloxDeliveryState(remote,row){
- if(!remote||remote.id!==row.remote_id||remote.idempotency_key!==row.reference)return 'needs_review';
+ if(!remote||remote.id!==row.remote_id||!robloxReferenceOK(remote,row.reference))return 'needs_review';
  if(remote.status==='confirmed'||remote.status==='processing')return 'submitted';
  if(remote.status!=='completed')return 'needs_review';
  const item=Array.isArray(remote.items)&&remote.items.length===1?remote.items[0]:null;
