@@ -116,10 +116,10 @@ export async function onRequest({request,env}){
    read(key,'/api/v1/balance'),
    read(key,'/api/v1/catalog?family=free-fire&region=LATAM&limit=200'),
    read(key,'/api/v1/catalog?q=Super%20Sus&limit=200'),
-   read(key,'/api/v1/catalog?q=Roblox&limit=200')
+   read(key,'/api/v1/catalog?q=Roblox&region=GLOBAL&limit=200')
   ]);
   const available=balance.ok&&safePrice(balance.data?.available_balance);
   const settings=await hexzSettings(env.DB);
-  return json({connected:true,mode:key.mode,authentication:key.auth,dispatchEnabled:key.mode==='live'&&settings.mode!=='off',settings,balance:balance.ok?(available!==false&&available!==null?{ok:true,available_balance:available,held_balance:safePrice(balance.data?.held_balance),currency:balance.data?.currency}:{ok:false,error:'invalid_balance_response'}):balance,freeFire:summarizeCatalog(ff),superSus:summarizeCatalog(sus),roblox:summarizeCatalog(roblox),diamondPlan:diamondPlan(ff)});
+  return json({connected:true,mode:key.mode,authentication:key.auth,dispatchEnabled:key.mode==='live'&&settings.mode!=='off',settings,balance:balance.ok?(available!==false&&available!==null?{ok:true,available_balance:available,held_balance:safePrice(balance.data?.held_balance),currency:balance.data?.currency}:{ok:false,error:'invalid_balance_response'}):balance,freeFire:summarizeCatalog(ff),superSus:summarizeCatalog(sus),roblox:summarizeCatalog(roblox.ok&&Array.isArray(roblox.data?.items)?{...roblox,data:{...roblox.data,items:roblox.data.items.filter(p=>p.region==='GLOBAL'&&(String(p.family_id||'').toLowerCase()==='roblox'||String(p.family_name||'').trim().toLowerCase()==='roblox'))}}:roblox),diamondPlan:diamondPlan(ff)});
  }catch{return json({connected:false,dispatchEnabled:false,error:'diagnostic_failed'},502)}
 }
