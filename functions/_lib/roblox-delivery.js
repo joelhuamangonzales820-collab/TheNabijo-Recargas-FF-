@@ -1,3 +1,4 @@
+import {robloxCompletionChecks} from './roblox-completion.js';
 import {credential,read} from '../api/hexz.js';
 import {hexzSettings,hexzCost} from './hexz-diamonds.js';
 import {selectRobloxOffer,lookupRoblox} from '../api/roblox-player.js';
@@ -71,7 +72,7 @@ export function robloxDeliveryState(remote,row){
  if(remote.status==='confirmed'||remote.status==='processing')return 'submitted';
  if(remote.status!=='completed')return 'needs_review';
  const item=Array.isArray(remote.items)&&remote.items.length===1?remote.items[0]:null;
- if(!item||item.product_id!==row.provider_id.slice(5)||item.quantity!==1||item.status!=='completed'||item.delivered_quantity!==1||item.partial_delivery!=null||item.refund!=null)return 'needs_review';
+ if(!Object.values(robloxCompletionChecks(remote,row.remote_id,row.provider_id.slice(5),row.reference)).every(Boolean))return 'needs_review';
  return 'delivered';
 }
 export async function syncRoblox(env,row,lease){

@@ -1,3 +1,4 @@
+import {robloxCompletionChecks} from '../_lib/roblox-completion.js';
 import {ownerSession,emergencyPaused} from './ciru.js';
 import {maintenanceEnabled} from '../_lib/maintenance.js';
 import {credential,read} from './hexz.js';
@@ -10,7 +11,7 @@ export function pilotOutcome(o,id,pid){
  if(['confirmed','processing'].includes(o.status))return o.status;
  if(['failed','cancelled','partially_completed'].includes(o.status))return o.status;
  const item=Array.isArray(o.items)&&o.items.length===1?o.items[0]:null;
- if(o.status==='completed'&&item&&item.product_id===pid&&item.quantity===1&&item.status==='completed'&&item.delivered_quantity===1&&item.partial_delivery==null&&item.refund==null)return 'completed';
+ if(Object.values(robloxCompletionChecks(o,id,pid,REF)).every(Boolean))return 'completed';
  return 'needs_review';
 }
 export async function onRequestPost({request,env}){
@@ -30,7 +31,7 @@ export async function onRequestPost({request,env}){
    if(!r.ok)return reply({state:prior.state,remoteId:prior.remote_id,reference:REF,message:'No se pudo consultar el estado actual. No repitas.'});
    const o=r.data?.order,state=pilotOutcome(o,prior.remote_id,prior.product_id);
    await db.prepare('UPDATE roblox_owner_pilot SET state=? WHERE id=?').bind(state,REF).run();
-   return reply({state,reference:REF,remoteId:prior.remote_id,quotedPrice:prior.price,total:o?.total_amount??null,partial:o?.items?.[0]?.partial_delivery??null,refund:o?.items?.[0]?.refund?.amount??null});
+   return reply({state,reference:REF,remoteId:prior.remote_id,quotedPrice:prior.price,total:o?.total_amount??null,partial:o?.items?.[0]?.partial_delivery??null,refund:o?.items?.[0]?.refund?.amount??null,providerStatus:o?.status??null,lineStatus:o?.items?.[0]?.status??null,deliveredQuantity:o?.items?.[0]?.delivered_quantity??null,completionChecks:robloxCompletionChecks(o,prior.remote_id,prior.product_id,REF),failureCode:o?.items?.[0]?.failure?.code??null,statusReason:o?.status_reason?.code??null});
   }
   if(env.ROBLOX_CHECKOUT_ENABLED==='false'||await emergencyPaused(db)||await maintenanceEnabled(db))return reply({error:'Prueba bloqueada por mantenimiento o pausa de seguridad.'},409);
   if(key?.mode!=='live')return reply({error:'Conexión real no disponible.'},409);
