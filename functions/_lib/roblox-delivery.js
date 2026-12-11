@@ -1,3 +1,4 @@
+import {robloxPilotProof,isPilotUsername,robloxPilotEnabled,PILOT_USERNAME} from './roblox-pilot-proof.js';
 import {robloxCompletionChecks,robloxReferenceOK} from './roblox-completion.js';
 import {credential,read} from '../api/hexz.js';
 import {hexzSettings,hexzCost} from './hexz-diamonds.js';
@@ -8,7 +9,7 @@ export const robloxProduct=id=>products.find(p=>p.id===id)||null;
 export const isRobloxId=id=>!!robloxProduct(id);
 export const robloxId=amount=>products.find(p=>p.amount===amount)?.id??null;
 // Explicit deployment switch; public sales are not opened by the pilot.
-export const robloxPilot=(env,owner,id)=>owner===true&&id===910001&&env.ROBLOX_CHECKOUT_ENABLED==='true'&&env.YAPE_CHECKOUT_ENABLED==='true'&&env.YAPE_AUTO_ENABLED!=='false'&&typeof env.YAPE_WEBHOOK_SECRET==='string'&&env.YAPE_WEBHOOK_SECRET.length>=32;
+export const robloxPilot=robloxPilotEnabled;
 const units=v=>typeof v==='string'&&/^\d{1,8}\.\d{4}$/.test(v)?Number(v.replace('.','')):null;
 export function robloxQuote(items,available,p,rate){
  const offer=selectRobloxOffer(items,p.amount),remote=offer&&items.find(x=>x.product_id===offer.id);
@@ -28,16 +29,17 @@ export async function robloxMarket(env,p,rate){
  return q?{...q,key}:null;
 }
 export async function robloxPreflight(env,p,username,rate){
- if(!p||!/^[A-Za-z0-9_]{3,20}$/.test(username))return null;
+ if(!p||p.id!==910001||!isPilotUsername(username)||env.ROBLOX_CHECKOUT_ENABLED==='false')return null;
  try{
-  const profile=await lookupRoblox(username);
-  if(!profile?.identityConfirmed||profile.locatedOnly||!Number.isSafeInteger(profile.id)||profile.id<=0||profile.username.toLowerCase()!==username.toLowerCase()||!profile.name)return null;
+  const proof=await robloxPilotProof(env.DB);if(!proof)return null;
+  const profile=await lookupRoblox(PILOT_USERNAME);
+  if(!profile||profile.id!==proof.account_id||!isPilotUsername(profile.username))return null;
   const q=await robloxMarket(env,p,rate??(await hexzSettings(env.DB)).rate);
-  if(!q)return null;
-  const v=await read(q.key,'/api/v1/player/validate',{product_id:q.pid,target_payload:{[q.field]:profile.username}});
-  // Do not turn an unsupported provider verification into a confirmed eligible account.
-  if(!v.ok||v.data?.status!=='valid')return null;
-  return {...q,username:profile.username,accountId:profile.id,name:profile.name};
+  if(!q||q.pid!==proof.product_id)return null;
+  const v=await read(q.key,'/api/v1/player/validate',{product_id:q.pid,target_payload:{[q.field]:PILOT_USERNAME}});
+  // Only this previously delivered owner recipient is permitted when validation is unsupported.
+  if(!v.ok||!(v.data?.status==='valid'||v.data?.status==='unverified'&&v.data.reason==='not_supported'))return null;
+  return {...q,username:PILOT_USERNAME,accountId:profile.id,name:profile.identityConfirmed&&profile.name?profile.name:PILOT_USERNAME};
  }catch{return null}
 }
 const reply=(b,status=200)=>Response.json(b,{status,headers:{'Cache-Control':'no-store'}});
@@ -47,7 +49,7 @@ export async function dispatchRoblox(env,o){
  if(!p||!snap||o.cents!==p.cents||snap.username!==o.player_id)return reply({error:'Pedido Roblox no coincide con su registro.'},409);
  const prior=await env.DB.prepare('SELECT state FROM ciru_dispatch WHERE order_id=?').bind(o.id).first();
  if(prior)return reply({ok:true,state:prior.state});
- if(env.ROBLOX_CHECKOUT_ENABLED!=='true')return reply({error:'Envíos Roblox pausados. Pedido conservado.'},409);
+ if(env.ROBLOX_CHECKOUT_ENABLED==='false')return reply({error:'Envíos Roblox pausados. Pedido conservado.'},409);
  const q=await robloxPreflight(env,p,snap.username,snap.rate);
  if(!q||q.pid!==snap.hexz_product_id||q.field!==snap.target_field||q.accountId!==snap.account_id||q.cost>snap.quoted_cent)return reply({error:'Recarga pendiente de comprobación. Pedido conservado.'},409);
  const ref='hexz-'+o.id;
