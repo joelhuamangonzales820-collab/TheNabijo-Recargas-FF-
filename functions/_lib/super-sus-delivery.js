@@ -24,7 +24,7 @@ export async function susSchema(db){
 export async function susMode(env,owner,productId){
  if(env.YAPE_CHECKOUT_ENABLED!=='true'||env.YAPE_AUTO_ENABLED==='false'||typeof env.YAPE_WEBHOOK_SECRET!=='string'||env.YAPE_WEBHOOK_SECRET.length<32)return false;
  if(env.SUPER_SUS_CHECKOUT_ENABLED==='false')return false;
- return productId===SUS_BASE;
+ return isSusId(productId)&&superSusRetail([]).some(p=>p.id===productId);
 }
 export async function susMarket(env,product,rate){
  const key=credential(env.HEXZ_API_KEY);if(key?.mode!=='live')return null;
