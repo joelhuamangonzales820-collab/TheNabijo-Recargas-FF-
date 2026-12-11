@@ -2,7 +2,7 @@ import {robloxProduct,robloxId,isRobloxId,robloxPilot,robloxSchema,robloxPreflig
 import {susStockState} from '../../_lib/super-sus-stock.js';
 import {purchaseReceipt} from '../../_lib/purchase-receipt.js';
 import {superSusYapeGate} from '../../_lib/super-sus-yape.js';
-import {susId,susProduct,isSusId,susSchema,susMode,susPreflight} from '../../_lib/super-sus-delivery.js';
+import {susId,susProduct,isSusId,susSchema,susMode,susPreflight,susPreflightDetail} from '../../_lib/super-sus-delivery.js';
 import {manualSalesPaused,emergencyPaused} from '../ciru.js';
 import {maintenanceEnabled} from '../../_lib/maintenance.js';
 import {settleReferralRewards} from '../../_lib/referrals.js';
@@ -679,8 +679,8 @@ export async function onRequest({request,env,waitUntil}){
        if(await maintenanceEnabled(env.DB))return json({error:'Modo mantenimiento activo. Desactívalo desde el panel antes de pagar.'},503);
        if((await catalog(env.DB)).some(x=>x.id===pid))return json({error:'Conflicto de catálogo. Contacta a soporte.'},409);
        await susSchema(env.DB);
-       const q=await susPreflight(env,p,body.playerId);
-       if(!q)return json({error:'No se pudo confirmar la cuenta, saldo, stock o margen de Hexz. No realices pagos.'},409);
+       const check=await susPreflightDetail(env,p,body.playerId),q=check.quote;
+       if(!q){const messages={RATE:'Tipo de cambio del proveedor pendiente de configurar.',CONNECTION:'Proveedor temporalmente desconectado.',CATALOG:'No se pudo consultar el catálogo.',OFFER:'Paquete no confirmado por el proveedor.',STOCK:'Paquete sin stock.',BALANCE_CHECK:'No se pudo comprobar disponibilidad de fondos del proveedor.',BALANCE:'Fondos del proveedor insuficientes.',PRICE:'Costo del proveedor no confirmado.',MARGIN:'Precio temporalmente no disponible por actualización de costos.',PLAYER_INVALID:'ID de jugador inválido o incompatible.',PLAYER_UNCONFIRMED:'El proveedor todavía no confirmó el jugador. Intenta nuevamente.'};return json({error:(messages[check.error]||'Recarga temporalmente no disponible.')+' No realices pagos.',code:'SUS_'+check.error},409);}
        const total=p.cents,walletOnly=body.walletOnly===true;
        if(walletOnly&&await balance(env.DB,u.sub)<total)return json({error:'Saldo insuficiente',code:'INSUFFICIENT_BALANCE'},409);
        const id=crypto.randomUUID(),createdAt=Date.now(),expires=createdAt+TTL,productName='Super Sus · '+p.name;

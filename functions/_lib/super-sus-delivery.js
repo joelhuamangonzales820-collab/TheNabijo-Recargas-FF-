@@ -37,11 +37,32 @@ export async function susValidate(q,id){
  const result=await read(q.key,'/api/v1/player/validate',{product_id:q.pid,target_payload:{player_id:id}});
  return result.ok?superSusValidationResult(result.data):null;
 }
+export async function susPreflightDetail(env,product,id,rate=null){
+ const settings=await hexzSettings(env.DB);const fx=rate??settings.rate;
+ if(!Number.isSafeInteger(fx)||fx<10000||fx>100000)return {error:'RATE'};
+ const key=credential(env.HEXZ_API_KEY);if(key?.mode!=='live')return {error:'CONNECTION'};
+ const [catalog,balance]=await Promise.all([read(key,'/api/v1/catalog?q=Super%20Sus&limit=200'),read(key,'/api/v1/balance')]);
+ if(!catalog.ok||!Array.isArray(catalog.data?.items)||catalog.data.pagination?.next_cursor)return {error:'CATALOG'};
+ const pid=superSusVerificationProduct(catalog.data.items,product.name),p=pid&&catalog.data.items.find(x=>x.product_id===pid);
+ if(!p||p.currency!=='USD'||p.min_quantity!==1||p.max_quantity!==1)return {error:'OFFER'};
+ if(p.in_stock!==true)return {error:'STOCK'};
+ if(!balance.ok||balance.data?.currency!=='USD'||usd(balance.data.available_balance)===null)return {error:'BALANCE_CHECK'};
+ const cost=hexzCost(p.price,fx),units=usd(p.price);
+ if(!cost||!units)return {error:'PRICE'};
+ if(usd(balance.data.available_balance)<units)return {error:'BALANCE'};
+ if(cost>Math.floor(product.cents*.9))return {error:'MARGIN'};
+ const q=susQuote(catalog.data.items,usd(balance.data.available_balance),product,fx);
+ if(!q)return {error:'OFFER'};
+ const quote={...q,key};
+ let v=await susValidate(quote,id);
+ for(let i=0;i<2&&v?.status==='unverified'&&v.reason==='checking'&&v.retryAfter<=5;i++){
+  await new Promise(resolve=>setTimeout(resolve,Math.max(1,v.retryAfter)*1000));
+  v=await susValidate(quote,id);
+ }
+ return v?.status==='valid'?{quote:{...quote,name:v.name}}:{error:v?.status==='invalid'?'PLAYER_INVALID':'PLAYER_UNCONFIRMED'};
+}
 export async function susPreflight(env,product,id,rate=null){
- const s=await hexzSettings(env.DB);const q=await susMarket(env,product,rate??s.rate);
- if(!q)return null;
- const v=await susValidate(q,id);
- return v?.status==='valid'?{...q,name:v.name}:null;
+ return (await susPreflightDetail(env,product,id,rate)).quote??null;
 }
 const reply=(b,status=200)=>Response.json(b,{status,headers:{'Cache-Control':'no-store'}});
 export async function dispatchSus(env,o){
