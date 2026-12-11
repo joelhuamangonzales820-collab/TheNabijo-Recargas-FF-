@@ -22,8 +22,10 @@ export async function onRequestGet({request,env}){
  const amount=robuxAmount(p.name);if(amount===null)continue;
  const prior=byAmount.get(amount);
  // Duplicate supplier offers are display-only; no automatic selection for payment.
- byAmount.set(amount,{name:amount.toLocaleString('en-US')+' Robux',amount,region:'GLOBAL',available:p.in_stock===true||prior?.available===true,cents:null});
+ byAmount.set(amount,{name:amount.toLocaleString('en-US')+' Robux',amount,region:'GLOBAL',available:p.in_stock===true||prior?.available===true,confirmed:true,cents:null});
  }
+ // Owner-requested denominations remain visible as unconfirmed if Hexz does not return an eligible match.
+ for(const amount of [100,1500,2500,4500])if(!byAmount.has(amount))byAmount.set(amount,{name:amount.toLocaleString('en-US')+' Robux',amount,region:'GLOBAL',available:false,confirmed:false,cents:null});
  return reply({...empty,products:[...byAmount.values()].sort((a,b)=>a.amount-b.amount),complete:result.ok&&Array.isArray(result.data?.items)&&!result.data.pagination?.next_cursor});
  }catch{return reply(empty)}
  }
