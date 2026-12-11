@@ -66,10 +66,11 @@
 
 
 
-/* Fire and ice: official game artwork, full-bleed, with readable copy. */
-#tn-ff-hero{background:#122b3d;min-height:clamp(300px,32vw,350px)}
-#tn-ff-hero .tn-ff-hero-art{object-position:center 40%;width:100%;height:100%;object-fit:cover}
-#tn-ff-hero::after{background:linear-gradient(90deg,#102337f5 0%,#102337e8 23%,#102337ab 39%,#10233735 58%,transparent 78%)}
+
+/* Ninth anniversary squad battle: warm action art, continuous backdrop. */
+#tn-ff-hero{background:#271d24;min-height:clamp(300px,32vw,350px)}
+#tn-ff-hero .tn-ff-hero-art{object-position:center 43%;width:100%;height:100%;object-fit:cover}
+#tn-ff-hero::after{background:linear-gradient(90deg,#111a2bf5 0%,#111a2bdc 23%,#111a2b99 40%,#111a2b22 58%,transparent 78%)}
 #tn-ff-hero .tn-season-copy{max-width:46%}
 #tn-ff-hero .tn-season-kicker{color:#ffdb88}
-@media(max-width:600px){#tn-ff-hero{min-height:0;padding:clamp(185px,52vw,280px) 20px 30px}#tn-ff-hero .tn-ff-hero-art{object-position:65% top}#tn-ff-hero::after{background:linear-gradient(180deg,transparent 0%,#10233715 28%,#102337e0 56%,#102337fa 100%)}#tn-ff-hero .tn-season-copy{max-width:100%}}
+@media(max-width:600px){#tn-ff-hero{min-height:0;padding:clamp(185px,52vw,280px) 20px 30px}#tn-ff-hero .tn-ff-hero-art{object-position:57% 25%}#tn-ff-hero::after{background:linear-gradient(180deg,transparent 0%,#111a2b18 30%,#111a2bdf 62%,#111a2bfa 100%)}#tn-ff-hero .tn-season-copy{max-width:100%}}
