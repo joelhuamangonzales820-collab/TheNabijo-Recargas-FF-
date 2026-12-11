@@ -50,3 +50,8 @@
 #tn-ff-hero p{font-size:15px;line-height:1.55;max-width:460px}
 .tn-season-caption{display:block;color:#d7e4f2;font-size:13px}
 @media(max-width:600px){#tn-ff-hero{min-height:0;padding:210px 20px 22px;gap:0}#tn-ff-hero .tn-ff-hero-art{inset:0 0 auto;width:100%;height:235px;object-position:center}#tn-ff-hero::after{background:linear-gradient(180deg,transparent 0%,#14253b0a 25%,#14253b 60%,#14253b 100%)}#tn-ff-hero .tn-season-copy{max-width:100%}#tn-ff-hero h2{margin:8px 0 12px}#tn-game-home .tn-games-intro{padding-top:18px!important}}
+
+/* Official Free Fire character artwork; no advertising text in the hero. */
+#tn-ff-hero .tn-ff-hero-art{object-position:center 45%;width:73%}
+#tn-ff-hero::after{background:linear-gradient(90deg,#14253b 0%,#14253b 29%,#14253be8 37%,#14253b55 57%,transparent 78%)}
+@media(max-width:600px){#tn-ff-hero .tn-ff-hero-art{width:100%;object-position:center 40%}#tn-ff-hero::after{background:linear-gradient(180deg,transparent 0%,#14253b0a 25%,#14253b 60%,#14253b 100%)}}
