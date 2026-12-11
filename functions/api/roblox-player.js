@@ -1,4 +1,3 @@
-import {credential,read} from './hexz.js';
 import {robloxAgeGroup,robuxAmount} from '../_lib/roblox-age.js';
 const reply=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
 const amounts=new Set([100,400,800,1500,2500,4500]);
@@ -10,11 +9,21 @@ export function selectRobloxOffer(items,amount){
  if(p.requires_target!==true||!Array.isArray(p.target_fields)||p.target_fields.length!==1||!['username','roblox_username','user_name'].includes(field)||typeof p.product_id!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(p.product_id))return null;
  return {id:p.product_id,field};
 }
+// Public profile lookup only. It does not verify ownership, age, or delivery eligibility.
+export async function lookupRoblox(username,fetcher=fetch){
+ const request=async(url,options={})=>{const r=await fetcher(url,{...options,redirect:'error',signal:AbortSignal.timeout(8000)});if(!r.ok)throw Error('lookup unavailable');return r.json()};
+ const data=await request('https://users.roblox.com/v1/usernames/users',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({usernames:[username],excludeBannedUsers:true})});
+ if(!Array.isArray(data?.data))throw Error('invalid response');
+ const rows=data.data.filter(u=>typeof u.name==='string'&&u.name.toLowerCase()===username.toLowerCase()&&Number.isSafeInteger(u.id)&&u.id>0);
+ if(rows.length!==1)return null;
+ const u=rows[0];let avatar=null;
+ try{const t=await request('https://thumbnails.roblox.com/v1/users/avatar-headshot?userIds='+u.id+'&size=150x150&format=Png&isCircular=false');const img=t.data?.find(x=>x.targetId===u.id&&x.state==='Completed');const url=new URL(img?.imageUrl||'');if(url.protocol==='https:'&&(url.hostname==='rbxcdn.com'||url.hostname.endsWith('.rbxcdn.com'))&&!url.username&&!url.password)avatar=url.href}catch{}
+ return {id:u.id,username:u.name,name:typeof u.displayName==='string'&&u.displayName.trim()?u.displayName.slice(0,120):u.name,avatar};
+}
 export async function onRequestPost({request,env}){
  const origin=new URL(request.url).origin;
  if(origin!=='https://thenabijo.pages.dev'||request.headers.get('Origin')!==origin)return reply({error:'Acceso restringido.'},403);
- const key=credential(env.HEXZ_API_KEY);
- if(key?.mode!=='live'||!env.DB)return reply({error:'Verificador Hexz temporalmente no disponible.'},503);
+ if(!env.DB)return reply({error:'Verificador temporalmente no disponible.'},503);
  let b;
  try{
   const reader=request.body?.getReader();if(!reader)return reply({error:'Solicitud inválida.'},400);
@@ -32,15 +41,8 @@ export async function onRequestPost({request,env}){
   const perIp=await bump('ip:'+ip);if(!perIp||perIp.hits>8)return reply({error:'Espera un minuto antes de verificar otra cuenta.'},429);
   const global=await bump('global');if(!global||global.hits>120)return reply({error:'Verificador ocupado. Intenta en un minuto.'},429);
   await env.DB.prepare('DELETE FROM roblox_verify_limits WHERE slot<?').bind(slot-10).run();
-  const cat=await read(key,'/api/v1/catalog?q=Roblox&region=GLOBAL&limit=200');
-  if(!cat.ok||!Array.isArray(cat.data?.items)||cat.data.pagination?.next_cursor)return reply({error:'No se pudo confirmar el catálogo de Hexz.'},503);
-  const offer=selectRobloxOffer(cat.data.items,amount);
-  if(!offer)return reply({status:'unverified',message:'Hexz todavía no confirma el campo de usuario de este paquete.'});
-  const result=await read(key,'/api/v1/player/validate',{product_id:offer.id,target_payload:{[offer.field]:username}});
-  if(!result.ok)return reply({error:'Hexz no pudo verificar la cuenta. Intenta nuevamente.'},result.http===429?429:503);
-  const data=result.data,name=typeof data?.player?.name==='string'?data.player.name.trim().slice(0,120):'';
-  if(data?.status==='valid'&&name&&name.toLowerCase()!=='sandbox player')return reply({status:'valid',username,name,checkoutEnabled:false});
-  if(data?.status==='invalid')return reply({status:'invalid',message:'Hexz no confirmó esta cuenta para el paquete seleccionado.'});
-  return reply({status:'unverified',message:'No se pudo confirmar la cuenta con Hexz. No se realizará ningún cobro.'});
+  const profile=await lookupRoblox(username);
+  if(!profile)return reply({status:'invalid',message:'No encontramos ese usuario. Revisa el Username Roblox.'});
+  return reply({status:'valid',...profile,checkoutEnabled:false});
  }catch{return reply({error:'Verificador temporalmente no disponible.'},503)}
 }
