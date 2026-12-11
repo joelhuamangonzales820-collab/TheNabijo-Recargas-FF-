@@ -12,13 +12,13 @@ test('Super Sus uses distinct fixed positive order IDs',()=>{assert.equal(susId(
 test('quote rejects no stock, insufficient balance, ambiguous products and losses',()=>{const p=susProduct(900001),item={name:'Super Sus 128 Goldstar',family_id:'super-sus',region:'GLOBAL',requires_target:true,target_fields:['player_id'],product_id:'sus-test',currency:'USD',in_stock:true,min_quantity:1,max_quantity:1,price:'0.5000'};assert.equal(susQuote([item],10000,p,35000).cost,175);assert.equal(susQuote([item],1,p,35000),null);assert.equal(susQuote([item,item],10000,p,35000),null);assert.equal(susQuote([{...item,price:'1.0000'}],10000,p,35000),null);assert.equal(susQuote([{...item,in_stock:false}],10000,p,35000),null)});
 
 import {susMode} from '../functions/_lib/super-sus-delivery.js';
-test('public pilot limited to 128 Goldstar; existing Yape and explicit stop still required',async()=>{
+test('all current Super Sus products support checkout; existing Yape and explicit stop still required',async()=>{
  const env={YAPE_CHECKOUT_ENABLED:'true',YAPE_WEBHOOK_SECRET:'x'.repeat(32)};
  assert.equal(await susMode(env,true,900001),true);
  assert.equal(await susMode(env,false,900001),true);
  assert.equal(await susMode({...env,SUPER_SUS_CHECKOUT_ENABLED:'true'},false,900001),true);
- assert.equal(await susMode(env,true,900002),false);
- assert.equal(await susMode(env,false,900002),false);
+ for(const id of [900001,900002,900003,900004,900005,900006,900007,900008,900010,900011,900012]){assert.equal(await susMode(env,true,id),true);assert.equal(await susMode(env,false,id),true);}
+ for(const id of [1,900000,900009,900013])assert.equal(await susMode(env,false,id),false);
  for(const patch of [{SUPER_SUS_CHECKOUT_ENABLED:'false'},{YAPE_AUTO_ENABLED:'false'},{YAPE_CHECKOUT_ENABLED:'false'},{YAPE_WEBHOOK_SECRET:''}]){assert.equal(await susMode({...env,...patch},true,900001),false);assert.equal(await susMode({...env,...patch},false,900001),false);}
 });
 

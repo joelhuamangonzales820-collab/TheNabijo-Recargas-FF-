@@ -1,6 +1,7 @@
 import {robloxAgeGroup,robuxAmount} from '../_lib/roblox-age.js';
 import {superSusRetail} from '../_lib/super-sus-retail.js';
 import {susStockState,applySusStock} from '../_lib/super-sus-stock.js';
+import {susMode} from '../_lib/super-sus-delivery.js';
 import {credential,read} from './hexz.js';
 // Cache only supplier availability, never the current manual pause flags.
 export async function onRequestGet({request,env}){
@@ -50,6 +51,7 @@ export async function onRequestGet({request,env}){
   }catch{}
  }
  const paused=await susStockState(env.DB);
- return reply({...data,products:applySusStock(data.products,paused)});
+ const products=await Promise.all(applySusStock(data.products,paused).map(async p=>({...p,checkoutEnabled:await susMode(env,false,p.id)})));
+ return reply({...data,checkoutEnabled:products.some(p=>p.checkoutEnabled&&p.available&&!p.stockPaused),products});
  }catch{return reply({error:'No se pudo verificar mantenimiento de Super Sus.'},503)}
 }

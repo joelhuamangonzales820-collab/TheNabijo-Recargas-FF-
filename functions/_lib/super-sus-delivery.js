@@ -20,11 +20,11 @@ export async function susSchema(db){
  db.prepare("CREATE TABLE IF NOT EXISTS hexz_order_cost_basis (order_id TEXT PRIMARY KEY,rate INTEGER NOT NULL,quoted_cent INTEGER NOT NULL)")
  ]);
 }
-// Explicit owner-only pilot. Public checkout is not opened by this change.
+// Public checkout for configured products only; keep the explicit emergency stop and payment checks.
 export async function susMode(env,owner,productId){
  if(env.YAPE_CHECKOUT_ENABLED!=='true'||env.YAPE_AUTO_ENABLED==='false'||typeof env.YAPE_WEBHOOK_SECRET!=='string'||env.YAPE_WEBHOOK_SECRET.length<32)return false;
  if(env.SUPER_SUS_CHECKOUT_ENABLED==='false')return false;
- return productId===SUS_BASE;
+ return superSusRetail([]).some(p=>p.id===productId);
 }
 export async function susMarket(env,product,rate){
  const key=credential(env.HEXZ_API_KEY);if(key?.mode!=='live')return null;
