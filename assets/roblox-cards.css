@@ -6,7 +6,8 @@
 #products article:nth-child(3n){--accent:#ffcf73;--glow:#e7a33f38;--card-top:#48354a;border-color:#bd9b60}
 #products article::before{content:"";position:absolute;top:0;left:10px;right:10px;height:7px;pointer-events:none;background:radial-gradient(circle,#ff6676 0 2px,transparent 3px) 0 0/44px 7px repeat-x,radial-gradient(circle,#6ee5ad 0 2px,transparent 3px) 11px 0/44px 7px repeat-x,radial-gradient(circle,#ffd774 0 2px,transparent 3px) 22px 0/44px 7px repeat-x,radial-gradient(circle,#8fcaff 0 2px,transparent 3px) 33px 0/44px 7px repeat-x;z-index:2}
 #products article::after{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;background:radial-gradient(circle at 14px 24px,#ffdf9b55 0 1px,transparent 2px) 0 0/79px 93px,linear-gradient(135deg,transparent 45%,#ffffff07 49%,transparent 53%) 0 0/70px 70px;opacity:.55}
-#products article img{display:block;width:100%;max-width:none;height:auto;aspect-ratio:1/1;flex:0 0 auto;object-fit:contain;align-self:center;border-radius:12px;border:1px solid #e8c17c88;background:#101626;box-shadow:0 4px 12px #0006,0 0 12px var(--glow)}
+/* Preserve the original 128px image size; decorate the card background, not its artwork. */
+#products article img{display:block;width:128px;max-width:100%;height:auto;aspect-ratio:1/1;flex:0 0 auto;object-fit:contain;align-self:center;border:0;border-radius:0;background:transparent;box-shadow:none}
 #products article h3{font-size:clamp(15px,2vw,19px);font-weight:850;color:#fff4dd;line-height:1.25;margin:1px 0 0}
 #products article p{font-size:12px;line-height:1.45;color:#cdd5e7;min-height:2.9em}
 #products article strong{color:#ffdc89;font-size:15px;text-shadow:0 1px 7px #c88e3933}
@@ -14,5 +15,5 @@
 #products article button:disabled{cursor:not-allowed;opacity:.92}
 #products article button::before,#products article button::after{content:"✦";font-size:10px;color:#e7c47b;margin:0 5px}
 @media(hover:hover) and (pointer:fine){#products article:hover{transform:translateY(-3px);border-color:var(--accent);box-shadow:0 12px 24px #0006,0 0 16px var(--glow)}}
-@media(max-width:600px){#products{gap:10px}#products article{padding:14px 8px 10px;gap:8px;border-radius:15px}#products article img{border-radius:9px}#products article h3{font-size:15px}#products article p{font-size:11px}#products article strong{font-size:13px}#products article button{font-size:11px;padding:9px 4px;min-height:38px}#products article button::before,#products article button::after{margin:0 2px}}
+@media(max-width:600px){#products{gap:10px}#products article{padding:14px 8px 10px;gap:8px;border-radius:15px}#products article h3{font-size:15px}#products article p{font-size:11px}#products article strong{font-size:13px}#products article button{font-size:11px;padding:9px 4px;min-height:38px}#products article button::before,#products article button::after{margin:0 2px}}
 @media(prefers-reduced-motion:reduce){#products article{transition:none!important;transform:none!important}}
