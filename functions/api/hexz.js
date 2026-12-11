@@ -1,3 +1,4 @@
+import {robloxAgeGroup,robuxAmount} from '../_lib/roblox-age.js';
 import {ownerSession} from './ciru.js';
 
 // Hexz API v1: owner diagnostic and strictly sandbox-only order test. No live routing.
@@ -120,6 +121,6 @@ export async function onRequest({request,env}){
   ]);
   const available=balance.ok&&safePrice(balance.data?.available_balance);
   const settings=await hexzSettings(env.DB);
-  return json({connected:true,mode:key.mode,authentication:key.auth,dispatchEnabled:key.mode==='live'&&settings.mode!=='off',settings,balance:balance.ok?(available!==false&&available!==null?{ok:true,available_balance:available,held_balance:safePrice(balance.data?.held_balance),currency:balance.data?.currency}:{ok:false,error:'invalid_balance_response'}):balance,freeFire:summarizeCatalog(ff),superSus:summarizeCatalog(sus),roblox:summarizeCatalog(roblox.ok&&Array.isArray(roblox.data?.items)?{...roblox,data:{...roblox.data,items:roblox.data.items.filter(p=>p.region==='GLOBAL'&&(String(p.family_id||'').toLowerCase()==='roblox'||String(p.family_name||'').trim().toLowerCase()==='roblox'))}}:roblox),diamondPlan:diamondPlan(ff)});
+  return json({connected:true,mode:key.mode,authentication:key.auth,dispatchEnabled:key.mode==='live'&&settings.mode!=='off',settings,balance:balance.ok?(available!==false&&available!==null?{ok:true,available_balance:available,held_balance:safePrice(balance.data?.held_balance),currency:balance.data?.currency}:{ok:false,error:'invalid_balance_response'}):balance,freeFire:summarizeCatalog(ff),superSus:summarizeCatalog(sus),roblox:summarizeCatalog(roblox.ok&&Array.isArray(roblox.data?.items)?{...roblox,data:{...roblox.data,items:roblox.data.items.filter(p=>p.region==='GLOBAL'&&robloxAgeGroup(p.name,p.section)==='18plus'&&robuxAmount(p.name)!==null&&(String(p.family_id||'').toLowerCase()==='roblox'||String(p.family_name||'').trim().toLowerCase()==='roblox'))}}:roblox),diamondPlan:diamondPlan(ff)});
  }catch{return json({connected:false,dispatchEnabled:false,error:'diagnostic_failed'},502)}
 }

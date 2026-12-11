@@ -1,4 +1,4 @@
-import {robloxAgeGroup} from '../_lib/roblox-age.js';
+import {robloxAgeGroup,robuxAmount} from '../_lib/roblox-age.js';
 import {superSusRetail} from '../_lib/super-sus-retail.js';
 import {susStockState,applySusStock} from '../_lib/super-sus-stock.js';
 import {credential,read} from './hexz.js';
@@ -13,15 +13,18 @@ export async function onRequestGet({request,env}){
  try{
  const result=await read(key,'/api/v1/catalog?q=Roblox&region=GLOBAL&limit=200');
  const items=result.ok&&Array.isArray(result.data?.items)?result.data.items:[];
- const products=[],seen=new Set();
+ const byAmount=new Map();
  for(const p of items){
  if(!p||typeof p.name!=='string'||p.name.length>160||!p.name.trim())continue;
  if(String(p.family_id||'').toLowerCase()!=='roblox'&&String(p.family_name||'').trim().toLowerCase()!=='roblox')continue;
  if(p.region!=='GLOBAL'||typeof p.section!=='string'||p.section.length>60)continue;
- const k=JSON.stringify([p.name,p.region,p.section]);if(seen.has(k))continue;seen.add(k);
- products.push({name:p.name,region:p.region,category:p.section,ageGroup:robloxAgeGroup(p.name,p.section),available:p.in_stock===true,cents:null});
+ if(robloxAgeGroup(p.name,p.section)!=='18plus')continue;
+ const amount=robuxAmount(p.name);if(amount===null)continue;
+ const prior=byAmount.get(amount);
+ // Duplicate supplier offers are display-only; no automatic selection for payment.
+ byAmount.set(amount,{name:amount.toLocaleString('en-US')+' Robux',amount,region:'GLOBAL',available:p.in_stock===true||prior?.available===true,cents:null});
  }
- return reply({...empty,products,complete:result.ok&&Array.isArray(result.data?.items)&&!result.data.pagination?.next_cursor});
+ return reply({...empty,products:[...byAmount.values()].sort((a,b)=>a.amount-b.amount),complete:result.ok&&Array.isArray(result.data?.items)&&!result.data.pagination?.next_cursor});
  }catch{return reply(empty)}
  }
  if(url.searchParams.get('game')!=='super-sus')return reply({error:'Juego no disponible'},404);
