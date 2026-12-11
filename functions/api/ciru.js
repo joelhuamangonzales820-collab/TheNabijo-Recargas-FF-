@@ -1,3 +1,4 @@
+import {isRobloxId,dispatchRoblox,syncRoblox} from '../_lib/roblox-delivery.js';
 import {hexzSettings,routesHexz,hexzMarket,hexzQuote,isHexzDiamond,dispatchHexzDiamond,syncHexzDiamond} from '../_lib/hexz-diamonds.js';
 import {settleReferralRewards} from '../_lib/referrals.js';
 import {isSusId,dispatchSus} from '../_lib/super-sus-delivery.js';
@@ -340,6 +341,8 @@ export async function processSupplierQueue(env,{reconcileOnly=false,recoveryLimi
  await env.DB.prepare("UPDATE ciru_dispatch SET state='needs_review',updated=? WHERE state='sending' AND remote_id IS NULL AND updated<=?").bind(Date.now(),Date.now()-120000).run();
  // Read-only delivery reconciliation is safe even if new sales have been disabled.
  const pending=(await env.DB.prepare("SELECT d.order_id FROM ciru_dispatch d JOIN yape_orders o ON o.id=d.order_id WHERE o.status='paid' AND o.payment_id IS NOT NULL AND d.remote_id IS NOT NULL AND d.state='submitted' AND d.updated<=? ORDER BY d.updated,d.order_id LIMIT 8").bind(Date.now()-20000).all()).results;
+ const late=(await env.DB.prepare("SELECT d.order_id FROM ciru_dispatch d JOIN yape_orders o ON o.id=d.order_id WHERE o.product_id BETWEEN 910001 AND 910006 AND d.state='delivered' AND d.remote_id IS NOT NULL AND o.created>=? AND d.updated<=? ORDER BY d.updated LIMIT 2").bind(Date.now()-7*86400000,Date.now()-300000).all()).results;
+ pending.push(...late);
  let recoveryError=0,recoveryAttempted=0;const recovery=reconcileOnly?Promise.resolve():recoverPendingOrders(env,recoveryLimit).then(n=>{recoveryAttempted=n||0}).catch(e=>{recoveryError=1;console.error('Ciru recovery failed',e?.name)});
  const results=[];
  for(let i=0;i<pending.length;i+=4)results.push(...await Promise.allSettled(pending.slice(i,i+4).map(row=>syncDelivery(env,row.order_id))));
@@ -467,6 +470,7 @@ async function dispatchPaidOrderCore(env,orderId,backup=false){
   ]);
   const eligible=(await catalog(env.DB)).filter(p=>p.active===1&&['passes','evo','diamonds'].includes(p.category));
    const o=await env.DB.prepare("SELECT id,product_id,player_id,cents FROM yape_orders WHERE id=? AND status='paid' AND product_id>0 AND payment_id IS NOT NULL").bind(orderId).first();
+   if(o&&isRobloxId(o.product_id)){if(await maintenanceEnabled(env.DB))return json({error:'Envíos suspendidos por mantenimiento.'},409);return await dispatchRoblox(env,o);}
    if(o&&isSusId(o.product_id)){
     if(await maintenanceEnabled(env.DB))return json({error:'Envíos suspendidos por mantenimiento.'},409);
     return await dispatchSus(env,o);
@@ -587,10 +591,12 @@ export async function syncDelivery(env,orderId){
  const row=await env.DB.prepare('SELECT * FROM ciru_dispatch WHERE order_id=?').bind(orderId).first();
  if(!row?.remote_id)return {state:row?.state||null,remoteState:row?.remote_state||null,checked:false};
  const result=()=>({state:row.state,remoteState:row.remote_state,checked:false});
- if(['delivered','failed','cancelled'].includes(row.state)||(!row.reference.startsWith('sixo-')&&!row.reference.startsWith('hexz-')&&!env.CIRU_API_KEY))return result();
+ const rb=row.reference.startsWith('hexz-')&&isRobloxId((await env.DB.prepare('SELECT product_id FROM yape_orders WHERE id=?').bind(orderId).first())?.product_id);
+ if((['delivered','failed','cancelled'].includes(row.state)&&!(rb&&row.state==='delivered'))||(!row.reference.startsWith('sixo-')&&!row.reference.startsWith('hexz-')&&!env.CIRU_API_KEY))return result();
  const now=Date.now();
  const lease=await env.DB.prepare('UPDATE ciru_dispatch SET updated=? WHERE order_id=? AND updated<=? AND state=? AND remote_id=?').bind(now,orderId,now-20000,row.state,row.remote_id).run();
  if(lease.meta.changes!==1)return result();
+ if(rb)return await syncRoblox(env,row,now);
  if(row.reference.startsWith('hexz-'))return await syncHexzDiamond(env,row,now);
  if(row.reference.startsWith('sixo-'))return await sixoSave(env,row,await sixo(env,'/orders/'+encodeURIComponent(row.remote_id)));
  const data=await ciru(env,'/pedidos/'+encodeURIComponent(row.remote_id),undefined,8000);
