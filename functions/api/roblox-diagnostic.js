@@ -1,6 +1,6 @@
 import {ownerSession} from './ciru.js';
 import {read} from './hexz.js';
-import {lookupSupplierRoblox,selectRobloxOffer} from './roblox-player.js';
+import {lookupRoblox,lookupSupplierRoblox,selectRobloxOffer} from './roblox-player.js';
 import {robloxAgeGroup,robuxAmount} from '../_lib/roblox-age.js';
 const reply=(b,status=200)=>Response.json(b,{status,headers:{'Cache-Control':'private, no-store','X-Robots-Tag':'noindex, nofollow','X-Content-Type-Options':'nosniff'}});
 const safe=v=>typeof v==='string'?v.slice(0,150):typeof v==='number'||typeof v==='boolean'?v:null;
@@ -22,6 +22,19 @@ export async function onRequestPost({request,env}){
   if(step.stage==='validation'){step.sentField=Object.keys(body?.target_payload||{});if(result.ok){step.status=safe(result.data?.status);step.reason=safe(result.data?.reason);step.responseFields=Object.keys(result.data||{}).slice(0,35);step.playerFields=Object.keys(result.data?.player||{}).slice(0,35)}}
   trace.push(step);return result;
  };
- try{const profile=await lookupSupplierRoblox(env,username,amount,instrument);return reply({ok:!!profile,profile,trace,charged:false})}
- catch(e){return reply({ok:false,reason:/^supplier_[a-z_]+$/.test(String(e?.message||''))?e.message:'diagnostic_failed',trace,charged:false})}
+ const officialTrace=[];
+ const officialFetch=async(url,options={})=>{
+  const u=new URL(url),step={host:u.hostname,method:options.method||'GET',route:u.pathname.replace(/\d{3,}/g,':id')};
+  officialTrace.push(step);
+  try{
+   const response=await fetch(url,options);
+   step.http=response.status;step.contentType=(response.headers.get('content-type')||'').slice(0,100);
+   if(response.status>=300&&response.status<400){try{const target=new URL(response.headers.get('location')||'',url);step.redirectHost=target.hostname;step.redirectPath=target.pathname.replace(/\d{3,}/g,':id')}catch{}}
+   if(step.contentType.includes('json')){try{const j=await response.clone().json();step.keys=Object.keys(j||{}).slice(0,20);if(Array.isArray(j?.data)){step.count=j.data.length;step.exact=j.data.some(x=>typeof x?.name==='string'&&x.name.toLowerCase()===username.toLowerCase())}if(Array.isArray(j?.errors))step.errors=j.errors.slice(0,3).map(e=>({code:safe(e?.code),message:safe(e?.message)}))}catch{step.parseFailed=true}}
+   return response;
+  }catch(e){step.error=e?.name==='AbortError'?'timeout':'network_error';throw e}
+ };
+ const [official,supplier]=await Promise.allSettled([lookupRoblox(username,officialFetch),lookupSupplierRoblox(env,username,amount,instrument)]);
+ const reason=result=>result.status==='rejected'&&/^[a-z_0-9]+$/.test(String(result.reason?.message||''))?String(result.reason.message).slice(0,100):result.status==='rejected'?'lookup_failed':result.value?null:'not_found';
+ return reply({ok:!!(official.status==='fulfilled'&&official.value||supplier.status==='fulfilled'&&supplier.value),official:{profile:official.status==='fulfilled'?official.value:null,reason:reason(official),trace:officialTrace},supplier:{profile:supplier.status==='fulfilled'?supplier.value:null,reason:reason(supplier),trace:trace.map(({offers,...step})=>step)},charged:false});
 }
