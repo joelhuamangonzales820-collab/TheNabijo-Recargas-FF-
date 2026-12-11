@@ -1,3 +1,4 @@
+import {robloxAgeGroup} from '../_lib/roblox-age.js';
 import {superSusRetail} from '../_lib/super-sus-retail.js';
 import {susStockState,applySusStock} from '../_lib/super-sus-stock.js';
 import {credential,read} from './hexz.js';
@@ -18,7 +19,7 @@ export async function onRequestGet({request,env}){
  if(String(p.family_id||'').toLowerCase()!=='roblox'&&String(p.family_name||'').trim().toLowerCase()!=='roblox')continue;
  if(p.region!=='GLOBAL'||typeof p.section!=='string'||p.section.length>60)continue;
  const k=JSON.stringify([p.name,p.region,p.section]);if(seen.has(k))continue;seen.add(k);
- products.push({name:p.name,region:p.region,category:p.section,available:p.in_stock===true,cents:null});
+ products.push({name:p.name,region:p.region,category:p.section,ageGroup:robloxAgeGroup(p.name,p.section),available:p.in_stock===true,cents:null});
  }
  return reply({...empty,products,complete:result.ok&&Array.isArray(result.data?.items)&&!result.data.pagination?.next_cursor});
  }catch{return reply(empty)}
