@@ -13,3 +13,13 @@ test('missing key makes no requests; secret is used only at official HTTPS endpo
  });
  assert.equal(result.id,123);
 });
+
+test('accept a single matching official ID field, never contradictions',()=>{
+ for(const patch of [{id:undefined},{path:undefined},{id:123}])assert.equal(parseOpenCloudUser({...data,...patch},123,'exampleuser').id,123);
+ assert.equal(parseOpenCloudUser({...data,id:undefined,path:undefined},123,'exampleuser'),null);
+ assert.equal(parseOpenCloudUser({...data,id:'456'},123,'exampleuser'),null);
+});
+test('diagnostic distinguishes rejected key, permission, and invalid profile without leaking response',async()=>{
+ for(const status of [401,403,429,503]){const diagnostic={};assert.equal(await confirmRobloxOpenCloud({ROBLOX_OPEN_CLOUD_KEY:'test-key'},{id:123},'ExampleUser',async()=>new Response('private',{status}),diagnostic),null);assert.equal(diagnostic.reason,'OC_HTTP_'+status);}
+ const diagnostic={};assert.equal(await confirmRobloxOpenCloud({ROBLOX_OPEN_CLOUD_KEY:'test-key'},{id:123},'ExampleUser',async()=>Response.json({...data,name:'WrongUser'}),diagnostic),null);assert.equal(diagnostic.reason,'OC_PROFILE_MISMATCH');
+});
