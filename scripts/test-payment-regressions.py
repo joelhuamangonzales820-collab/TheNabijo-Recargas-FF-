@@ -102,7 +102,7 @@ def interpolate(line, variables):
     return ''.join(json.loads(t) if t.startswith('"') else variables[t]
                    for t in re.findall(r'"(?:\\.|[^"\\])*"|\b(?:balanceSQL|accountBalanceSQL|unlockedSQL)\b', line))
 account_sql = interpolate(account_line.split('=', 1)[1], {'balanceSQL': balance_expr})
-debit_line = next(x for x in orders.splitlines() if 'const debit=await env.DB.prepare("UPDATE OR IGNORE yape_orders' in x)
+debit_line = next(x for x in orders.splitlines() if 'const debit=await env.DB.prepare("UPDATE OR IGNORE yape_orders' in x and 'product_id>0' in x)
 debit_sql = interpolate(debit_line.split('.prepare(', 1)[1].split('.bind(', 1)[0], {
     'accountBalanceSQL': account_sql, 'unlockedSQL': literal(orders, 'unlockedSQL')
 })
