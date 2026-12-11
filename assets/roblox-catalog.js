@@ -11,7 +11,7 @@
    retry.hidden=j.complete&&rows.length>0;
    for(const p of rows){
     const card=node('article'),img=node('img'),b=node('button','PRÓXIMAMENTE');
-    img.src='/assets/roblox-icon.svg';img.alt='';img.loading='lazy';img.width=176;img.height=176;b.disabled=true;
+    const artAmounts=new Set([100,400,800,1500,2500,4500]);img.src=artAmounts.has(p.amount)?'/assets/robux-'+p.amount+'.webp':'/assets/roblox-icon.svg';img.alt=p.amount.toLocaleString('en-US')+' Robux';img.loading='lazy';img.decoding='async';img.width=128;img.height=128;img.addEventListener('error',()=>{img.src='/assets/roblox-icon.svg'},{once:true});b.disabled=true;
     card.append(img,node('h3',p.amount.toLocaleString('en-US')+' Robux'),node('p',p.confirmed===false?'Pendiente de confirmar con Hexz':p.available?'Disponible en catálogo':'Disponibilidad pendiente'),node('strong','Precio por confirmar'),b);grid.append(card);
    }
   }catch{status.textContent='Catálogo temporalmente no disponible. No realices pagos.';retry.hidden=false}
