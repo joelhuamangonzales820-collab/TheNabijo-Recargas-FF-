@@ -14,7 +14,7 @@ export function robuxAmount(name){
  if(nums.length!==1)return null;
  const n=Number(nums[0][0].replace(/[,. ]/g,''));
  // Accept explicit Robux or a bare denomination in an already classified Roblox offer.
- const rest=s.replace(nums[0][0],'').replace(/\b(?:roblox|robux|adult(?:os|s)?|global|recarga|recharge|top[\s-]*up|paquete|pack)\b/gi,'').replace(/[\s()[\]{}:|+_-]/g,'');
+ const rest=s.replace(nums[0][0],'').replace(/\bpor\s+usuario\b/gi,'').replace(/\b(?:roblox|robux|adult(?:os|s)?|global|recarga|recharge|top[\s-]*up|paquete|pack)\b/gi,'').replace(/[\s()[\]{}:|+_-]/g,'');
  if(rest)return null;
  return Number.isSafeInteger(n)&&n>0&&n<=1000000?n:null;
 }

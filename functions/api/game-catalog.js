@@ -21,7 +21,7 @@ export async function onRequestGet({request,env}){
  if(String(p.family_id||'').toLowerCase()!=='roblox'&&String(p.family_name||'').trim().toLowerCase()!=='roblox')continue;
  if(p.region!=='GLOBAL'||typeof p.section!=='string'||p.section.length>60)continue;
  if(robloxAgeGroup(p.name,p.section)!=='18plus')continue;
- const amount=robuxAmount(p.name);if(amount===null)continue;
+ const amount=robuxAmount(p.name);if(amount===null||!retail.has(amount)||p.section!=='recharge')continue;
  const prior=byAmount.get(amount);
  // Duplicate supplier offers are display-only; no automatic selection for payment.
  byAmount.set(amount,{name:amount.toLocaleString('en-US')+' Robux',amount,region:'GLOBAL',available:p.in_stock===true||prior?.available===true,confirmed:true,cents:retail.get(amount)??null});

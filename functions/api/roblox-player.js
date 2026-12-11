@@ -1,10 +1,11 @@
 import {credential,read} from './hexz.js';
 import {robloxAgeGroup,robuxAmount} from '../_lib/roblox-age.js';
 const reply=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
-const amounts=new Set([100,400,800,1500,2500,4500]);
+const skus=new Map([[100,'HX-MQ7AMAHX'],[400,'HX-CBR6T5UR'],[800,'HX-NHCP6BQ6'],[1500,'HX-YQZWG2CE'],[2500,'HX-KQK8B8XU'],[4500,'HX-Q28Y7R25']]);
+const amounts=new Set(skus.keys());
 export function selectRobloxOffer(items,amount){
  if(!Array.isArray(items)||!amounts.has(amount))return null;
- const matches=items.filter(p=>p&&(String(p.family_id||'').toLowerCase()==='roblox'||String(p.family_name||'').trim().toLowerCase()==='roblox')&&p.region==='GLOBAL'&&robloxAgeGroup(p.name,p.section)==='18plus'&&robuxAmount(p.name)===amount);
+ const matches=items.filter(p=>p&&(String(p.family_id||'').toLowerCase()==='roblox'||String(p.family_name||'').trim().toLowerCase()==='roblox')&&p.region==='GLOBAL'&&robloxAgeGroup(p.name,p.section)==='18plus'&&robuxAmount(p.name)===amount&&p.section==='recharge'&&p.sku===skus.get(amount));
  if(matches.length!==1)return null;
  const p=matches[0],raw=p.target_fields?.[0];
  // A Roblox recipient is a username; the supplier may use a generic player_id key.
