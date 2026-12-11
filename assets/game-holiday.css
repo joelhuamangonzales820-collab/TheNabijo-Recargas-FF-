@@ -55,3 +55,10 @@
 #tn-ff-hero .tn-ff-hero-art{object-position:center 45%;width:73%}
 #tn-ff-hero::after{background:linear-gradient(90deg,#14253b 0%,#14253b 29%,#14253be8 37%,#14253b55 57%,transparent 78%)}
 @media(max-width:600px){#tn-ff-hero .tn-ff-hero-art{width:100%;object-position:center 40%}#tn-ff-hero::after{background:linear-gradient(180deg,transparent 0%,#14253b0a 25%,#14253b 60%,#14253b 100%)}}
+
+/* Preferred Free Fire ensemble artwork, with full logo visible. */
+#tn-ff-hero{background:linear-gradient(100deg,#14253b 35%,#262049 72%,#302258)}
+#tn-ff-hero .tn-ff-hero-art{width:68%;height:100%;object-fit:contain;object-position:right center}
+#tn-ff-hero::after{background:linear-gradient(90deg,#14253b 0%,#14253b 29%,#14253bf2 36%,#14253b35 53%,transparent 68%)}
+.tn-ff-art-credit{position:absolute;bottom:5px;right:10px;color:#e4def6!important;font-size:9px;text-decoration:none;text-shadow:0 1px 4px #000;background:#14152d88;padding:2px 5px;border-radius:4px}
+@media(max-width:600px){#tn-ff-hero .tn-ff-hero-art{width:100%;height:215px;object-fit:contain;object-position:center top}#tn-ff-hero::after{background:linear-gradient(180deg,transparent 0%,transparent 25%,#14253b 54%,#14253b 100%)}#tn-ff-hero{padding-top:220px;padding-bottom:30px}}
