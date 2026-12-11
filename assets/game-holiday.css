@@ -56,11 +56,10 @@
 #tn-ff-hero::after{background:linear-gradient(90deg,#14253b 0%,#14253b 29%,#14253be8 37%,#14253b55 57%,transparent 78%)}
 @media(max-width:600px){#tn-ff-hero .tn-ff-hero-art{width:100%;object-position:center 40%}#tn-ff-hero::after{background:linear-gradient(180deg,transparent 0%,#14253b0a 25%,#14253b 60%,#14253b 100%)}}
 
-/* Full-bleed Free Fire artwork, with a seamless fade and responsive framing. */
-#tn-ff-hero{background:#222044;min-height:300px}
-#tn-ff-hero::before{content:"";position:absolute;inset:0;z-index:-3;background:url("https://wallpapers.com/images/hd/free-fire-banner-with-complete-cast-5vfv6tj9bc7x37rw.jpg") center 55%/cover no-repeat;pointer-events:none}
-#tn-ff-hero .tn-ff-hero-art{inset:0 0 0 auto;width:70%;height:100%;object-fit:cover;object-position:center 58%;mask-image:linear-gradient(90deg,transparent 0%,#000 36%);-webkit-mask-image:linear-gradient(90deg,transparent 0%,#000 36%)}
-#tn-ff-hero::after{background:linear-gradient(90deg,#14253bf5 0%,#14253bd9 23%,#14253b9c 38%,#14253b22 60%,transparent 85%)}
-#tn-ff-hero .tn-season-copy{max-width:49%;text-shadow:0 1px 6px #101527}
-.tn-ff-art-credit{position:absolute;bottom:5px;right:10px;color:#e4def6!important;font-size:9px;text-decoration:none;text-shadow:0 1px 4px #000;background:#14152d88;padding:2px 5px;border-radius:4px}
-@media(max-width:600px){#tn-ff-hero{min-height:0;padding:clamp(185px,52vw,280px) 20px 30px}#tn-ff-hero::before{background-position:center top;background-size:auto 100%}#tn-ff-hero .tn-ff-hero-art{inset:0 0 auto;width:100%;height:auto;aspect-ratio:1.78;object-fit:cover;object-position:center;mask-image:linear-gradient(180deg,#000 75%,transparent 100%);-webkit-mask-image:linear-gradient(180deg,#000 75%,transparent 100%)}#tn-ff-hero::after{background:linear-gradient(180deg,transparent 0%,#14253b10 28%,#14253bdc 56%,#14253bf5 100%)}#tn-ff-hero .tn-season-copy{max-width:100%}}
+/* A single continuous game image, without duplicated artwork or visible seams. */
+#tn-ff-hero{background:#201b3a;min-height:300px}
+#tn-ff-hero .tn-ff-hero-art{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:65% 48%;z-index:-2;border:0;border-radius:0;box-shadow:none;mask-image:none;-webkit-mask-image:none}
+#tn-ff-hero::after{background:linear-gradient(90deg,#14253bf5 0%,#14253be6 24%,#14253ba6 43%,#14253b28 66%,transparent 100%)}
+#tn-ff-hero .tn-season-copy{max-width:48%;text-shadow:0 1px 6px #101527}
+.tn-ff-art-credit{position:absolute;bottom:5px;right:10px;color:#e4def6!important;font-size:9px;text-decoration:none;background:#14152d88;padding:2px 5px;border-radius:4px}
+@media(max-width:600px){#tn-ff-hero{min-height:0;padding:clamp(185px,52vw,280px) 20px 30px}#tn-ff-hero .tn-ff-hero-art{inset:0;width:100%;height:100%;object-fit:cover;object-position:65% top}#tn-ff-hero::after{background:linear-gradient(180deg,transparent 0%,#14253b15 28%,#14253be0 56%,#14253bfa 100%)}#tn-ff-hero .tn-season-copy{max-width:100%}}
