@@ -14,12 +14,14 @@ const entries=[
  ["SuperVIP","SuperVIP",3900,"membership"]
 ];
 const normalize=s=>String(s||'').trim().replace(/\s+/g,' ').toLowerCase();
-export function superSusRetail(items){
+// Keep the retired slot reserved: existing orders and other product IDs must never shift.
+const RETIRED_ID=900009;
+export function superSusRetail(items,{includeRetired=false}={}){
  const rows=Array.isArray(items)?items:[];
- return entries.map(([suffix,name,cents,category])=>{
+ return entries.map(([suffix,name,cents,category],index)=>{
   const matches=rows.filter(p=>normalize(p?.name)===normalize('Super Sus '+suffix)&&p.region==='GLOBAL');
-  return {name,region:'GLOBAL',cents,category,available:matches.length===1&&matches[0].in_stock===true,confirmed:matches.length===1};
- });
+  return {id:900001+index,name,region:'GLOBAL',cents,category,available:matches.length===1&&matches[0].in_stock===true,confirmed:matches.length===1};
+ }).filter(p=>includeRetired||p.id!==RETIRED_ID);
 }
 
  // Match only the configured retail package and its exact Global Super Sus offer.

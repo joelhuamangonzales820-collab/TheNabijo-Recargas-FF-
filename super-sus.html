@@ -96,7 +96,7 @@ function clearVerification(){verificationRun++;verificationBusy=false;verifiedPa
 verifyId.addEventListener('input',clearVerification);
 function openVerification(p,button){
  if(verifyDialog.open||p.stockPaused)return;
- verifyTrigger=button;verifyProduct.value=p.name;verifyId.value='';verifyDialog.dataset.cents=String(p.cents);verifyDialog.dataset.unitCents=String(p.cents);verifyDialog.dataset.quantity='1';verifyDialog.dataset.productId=String(900001+susCatalog.findIndex(x=>x.name===p.name));
+ verifyTrigger=button;verifyProduct.value=p.name;verifyId.value='';verifyDialog.dataset.cents=String(p.cents);verifyDialog.dataset.unitCents=String(p.cents);verifyDialog.dataset.quantity='1';verifyDialog.dataset.productId=String(p.id);
  document.querySelector('#sus-order-title').textContent=p.name;
  document.querySelector('#sus-order-price').textContent=Number.isSafeInteger(p.cents)?'S/ '+(p.cents/100).toFixed(2):'Por confirmar';
  document.querySelector('#sus-order-art').replaceChildren(productArt(p,p.category==='membership'));

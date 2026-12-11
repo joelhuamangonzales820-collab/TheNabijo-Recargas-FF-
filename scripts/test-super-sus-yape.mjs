@@ -20,3 +20,17 @@ test('pilot strictly owner only; existing Yape and explicit stop still required'
  assert.equal(await susMode(env,true,900002),false);
  for(const patch of [{SUPER_SUS_CHECKOUT_ENABLED:'false'},{YAPE_AUTO_ENABLED:'false'},{YAPE_CHECKOUT_ENABLED:'false'},{YAPE_WEBHOOK_SECRET:''}])assert.equal(await susMode({...env,...patch},true,900001),false);
 });
+
+import {superSusRetail} from '../functions/_lib/super-sus-retail.js';
+test('gift pack retired without renumbering any other package',()=>{
+ const products=superSusRetail([]);
+ assert.equal(products.length,11);
+ assert.equal(products.some(p=>p.name==='Paquete regalo 1+1'),false);
+ assert.equal(susId('Paquete regalo 1+1'),null);
+ assert.equal(superSusYapeQuote({...body,product:'Paquete regalo 1+1',expectedBaseCents:1100}),null);
+ assert.equal(susId('SuperPass'),900010);
+ assert.equal(susId('SuperVIP'),900012);
+ assert.equal(susProduct(900009).name,'Paquete regalo 1+1');
+ assert.equal(susProduct(900010).name,'SuperPass');
+ assert.equal(new Set(products.map(p=>p.id)).size,11);
+});

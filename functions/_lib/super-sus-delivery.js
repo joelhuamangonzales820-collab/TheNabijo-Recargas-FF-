@@ -3,8 +3,8 @@ import {hexzSettings,hexzCost} from './hexz-diamonds.js';
 import {superSusRetail,superSusVerificationProduct,superSusValidationResult} from './super-sus-retail.js';
 export const SUS_BASE=900001;
 export const isSusId=id=>Number.isSafeInteger(id)&&id>=SUS_BASE&&id<SUS_BASE+12;
-export const susProduct=id=>isSusId(id)?superSusRetail([])[id-SUS_BASE]:null;
-export function susId(name){const i=superSusRetail([]).findIndex(p=>p.name===name);return i<0?null:SUS_BASE+i}
+export const susProduct=id=>isSusId(id)?superSusRetail([],{includeRetired:true}).find(p=>p.id===id)||null:null;
+export function susId(name){return superSusRetail([]).find(p=>p.name===name)?.id??null}
 const usd=v=>typeof v==='string'&&/^\d{1,8}\.\d{4}$/.test(v)?Number(v.replace('.','')):null;
 export function susQuote(items,balance,product,rate){
  const pid=superSusVerificationProduct(items,product.name);

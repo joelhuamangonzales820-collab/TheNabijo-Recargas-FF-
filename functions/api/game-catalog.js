@@ -11,7 +11,7 @@ export async function onRequestGet({request,env}){
  let data={game:'super-sus',products:superSusRetail([]),complete:false,checkoutEnabled:false};
  if(key?.mode==='live'){
   const cache=typeof caches!=='undefined'?caches.default:null;
-  const cacheKey=new Request(url.origin+'/api/game-catalog?game=super-sus&retail=v4');
+  const cacheKey=new Request(url.origin+'/api/game-catalog?game=super-sus&retail=v5');
   try{
    const cached=await cache?.match(cacheKey);
    if(cached)data=await cached.json();
