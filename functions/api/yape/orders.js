@@ -293,14 +293,14 @@ export async function onRequest({request,env,waitUntil}){
         const playerFilter=game==='roblox'?'lower(o.player_id)=lower(?)':'o.player_id=?';
         const before=cursor===null?null:Number(cursor);
         if((cursor===null)!==(cursorId===null)||before!==null&&(!Number.isSafeInteger(before)||before<0||!(/^[a-f0-9-]{36}$/i.test(cursorId))))return json({error:'Paginación inválida'},400);
-        const rows=await env.DB.prepare("SELECT o.id,o.product_name,o.player_id,o.nickname,o.cents,o.created,o.expires,CASE WHEN o.status='awaiting' AND o.expires<? THEN 'expired' ELSE o.status END AS status FROM yape_orders o WHERE o.user_id=? AND "+playerFilter+" AND ("+gameFilter+") AND o.product_id>0 AND NOT EXISTS(SELECT 1 FROM royal_test_orders t WHERE t.order_id=o.id AND t.user_id=o.user_id) AND (? IS NULL OR o.created<? OR (o.created=? AND o.id<?)) ORDER BY o.created DESC,o.id DESC LIMIT 31").bind(Date.now(),u.sub,player,before,before,before,cursorId).all();
+        const rows=await env.DB.prepare("SELECT o.id,o.product_id,o.product_name,o.player_id,o.nickname,o.cents,o.created,o.expires,CASE WHEN o.status='awaiting' AND o.expires<? THEN 'expired' ELSE o.status END AS status FROM yape_orders o WHERE o.user_id=? AND "+playerFilter+" AND ("+gameFilter+") AND o.product_id>0 AND NOT EXISTS(SELECT 1 FROM royal_test_orders t WHERE t.order_id=o.id AND t.user_id=o.user_id) AND (? IS NULL OR o.created<? OR (o.created=? AND o.id<?)) ORDER BY o.created DESC,o.id DESC LIMIT 31").bind(Date.now(),u.sub,player,before,before,before,cursorId).all();
         const orders=rows.results.slice(0,30),last=orders[orders.length-1];
         return json({orders,next:rows.results.length>30?{before:last.created,beforeId:last.id}:null});
       }
       if(query.get('view')==='track'){
         const id=(query.get('orderId')||'').trim().toLowerCase();
         if(!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(id))return json({error:'ID de pedido inválido'},400);
-        const order=await env.DB.prepare("SELECT id,product_name,player_id,nickname,cents,created,expires,CASE WHEN status='awaiting' AND expires<? THEN 'expired' ELSE status END AS status FROM yape_orders WHERE id=? AND user_id=? AND product_id>0 AND NOT EXISTS(SELECT 1 FROM royal_test_orders t WHERE t.order_id=yape_orders.id AND t.user_id=yape_orders.user_id)").bind(Date.now(),id,u.sub).first();
+        const order=await env.DB.prepare("SELECT id,product_id,product_name,player_id,nickname,cents,created,expires,CASE WHEN status='awaiting' AND expires<? THEN 'expired' ELSE status END AS status FROM yape_orders WHERE id=? AND user_id=? AND product_id>0 AND NOT EXISTS(SELECT 1 FROM royal_test_orders t WHERE t.order_id=yape_orders.id AND t.user_id=yape_orders.user_id)").bind(Date.now(),id,u.sub).first();
         if(!order)return json({error:'Pedido no encontrado en tu cuenta'},404);
         return json({order});
       }
