@@ -37,7 +37,16 @@ export async function onRequestPost({request,env}){
   const [cat,bal,profile]=await Promise.all([read(key,'/api/v1/catalog?q=Roblox&region=GLOBAL&limit=200'),read(key,'/api/v1/balance'),lookupRoblox(USER).catch(()=>null)]);
   if(!cat.ok||!Array.isArray(cat.data?.items)||cat.data.pagination?.next_cursor||!bal.ok||bal.data?.currency!=='USD')return reply({error:'Catálogo o saldo no confirmado.'},409);
   const offer=selectRobloxOffer(cat.data.items,100),p=offer&&cat.data.items.find(x=>x.product_id===offer.id),price=units(p?.price),available=units(bal.data.available_balance);
-  if(!p||p.currency!=='USD'||p.in_stock!==true||p.min_quantity!==1||p.max_quantity!==1||!price||price>MAX_USD||available===null||available<price)return reply({error:'Sin stock, saldo o precio dentro del límite de US$0.90.'},409);
+  const details={product:p?.name??null,sku:p?.sku??null,price:p?.price??null,currency:p?.currency??null,availableBalance:bal.data.available_balance??null,inStock:p?.in_stock??null,availableStock:p?.available_stock??null,minQuantity:p?.min_quantity??null,maxQuantity:p?.max_quantity??null,limitUSD:'0.9000'};
+  const reject=(code,error)=>reply({state:'blocked',code,error,details,charged:false},409);
+  if(!p)return reject('PRODUCT_NOT_MAPPED','El paquete exacto de 100 Robux no coincide con el catálogo.');
+  if(p.currency!=='USD')return reject('CURRENCY','Moneda del proveedor no confirmada.');
+  if(p.in_stock!==true)return reject('OUT_OF_STOCK','El paquete no está disponible en este momento.');
+  if(!Number.isSafeInteger(p.min_quantity)||!Number.isSafeInteger(p.max_quantity)||p.min_quantity!==1||p.max_quantity<1)return reject('QUANTITY','El proveedor no confirma que se pueda comprar una unidad.');
+  if(!price)return reject('PRICE_FORMAT','No se pudo interpretar el precio del proveedor.');
+  if(price>MAX_USD)return reject('PRICE_LIMIT','El precio actual supera el límite de prueba de USD 0.90.');
+  if(available===null)return reject('BALANCE_FORMAT','No se pudo interpretar el saldo disponible.');
+  if(available<price)return reject('INSUFFICIENT_BALANCE','El saldo disponible es inferior al costo del paquete.');
   if(!profile||!Number.isSafeInteger(profile.id)||profile.id<=0||profile.username?.toLowerCase()!==USER.toLowerCase())return reply({error:'No se pudo localizar el perfil oficial de la cuenta de prueba.'},409);
   const v=await read(key,'/api/v1/player/validate',{product_id:p.product_id,target_payload:{[offer.field]:USER}});
   const validation=v.data;
