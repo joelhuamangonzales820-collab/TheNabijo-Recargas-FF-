@@ -33,3 +33,20 @@
 .tn-season-footer{padding:15px;margin:24px 0 0;border:1px solid #bda06088;border-radius:14px;background:linear-gradient(120deg,#38254b,#262a3f,#3a263f);text-align:center;color:#ffe0a0;font-size:13px;font-weight:700}
 @media(max-width:600px){#tn-ff-hero{grid-template-columns:1fr;padding:29px 15px 16px;gap:13px;min-height:0}#tn-ff-hero .tn-ff-hero-art{grid-row:1}#tn-ff-hero h2{margin:6px 0}#tn-ff-hero p{margin-bottom:12px}.tn-sus-holiday .hero{padding-top:218px}.tn-season-garland i{width:7px;height:11px}.tn-season-garland i:nth-child(n+15){display:none}}
 @media(prefers-reduced-motion:reduce){.tn-season-hero,.tn-sus-holiday article{transition:none!important}}
+
+/* Home: greeting, original admin-managed promotions, then game selector. */
+#tn-game-home>.tn-lights{margin-top:8px}
+#tn-game-home>.tn-holiday{margin:6px 0 18px}
+#tn-game-home>.tn-holiday .tn-greeting{font-size:clamp(21px,4vw,31px)}
+#tn-game-home>#promotions-carousel{margin:16px 0 18px}
+#tn-game-home .tn-games-intro{padding-top:30px!important}
+#tn-game-home .tn-games-intro>.tn-season-garland{display:none}
+/* Free Fire hero: continuous artwork and dark gradient, like the Super Sus hero. */
+#tn-ff-hero{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:0;min-height:300px;padding:34px 28px 28px;background:#14253b}
+#tn-ff-hero .tn-ff-hero-art{position:absolute;z-index:-2;inset:0 0 0 auto;width:70%;height:100%;object-fit:cover;object-position:left center;border:0;border-radius:0;box-shadow:none}
+#tn-ff-hero::after{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(90deg,#14253b 0%,#14253b 30%,#14253bf2 38%,#14253b65 62%,transparent 90%);pointer-events:none}
+#tn-ff-hero .tn-season-copy{max-width:53%}
+#tn-ff-hero h2{color:white;margin:12px 0 16px;font-size:clamp(36px,6vw,58px)}
+#tn-ff-hero p{font-size:15px;line-height:1.55;max-width:460px}
+.tn-season-caption{display:block;color:#d7e4f2;font-size:13px}
+@media(max-width:600px){#tn-ff-hero{min-height:0;padding:210px 20px 22px;gap:0}#tn-ff-hero .tn-ff-hero-art{inset:0 0 auto;width:100%;height:235px;object-position:center}#tn-ff-hero::after{background:linear-gradient(180deg,transparent 0%,#14253b0a 25%,#14253b 60%,#14253b 100%)}#tn-ff-hero .tn-season-copy{max-width:100%}#tn-ff-hero h2{margin:8px 0 12px}#tn-game-home .tn-games-intro{padding-top:18px!important}}
