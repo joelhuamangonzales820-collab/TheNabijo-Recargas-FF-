@@ -2,7 +2,7 @@ import {robloxPilotProof,isPilotUsername,robloxPilotEnabled,PILOT_USERNAME} from
 import {robloxCompletionChecks,robloxReferenceOK} from './roblox-completion.js';
 import {credential,read} from '../api/hexz.js';
 import {hexzSettings,hexzCost} from './hexz-diamonds.js';
-import {selectRobloxOffer,lookupRoblox,lookupSupplierRoblox,combineRobloxIdentity} from '../api/roblox-player.js';
+import {selectRobloxOffer,lookupRoblox,lookupSupplierRoblox,combineRobloxIdentity,confirmRobloxOpenCloud} from '../api/roblox-player.js';
 import {settleReferralRewards} from './referrals.js';
 const products=[[100,360],[400,1350],[800,2620],[1500,4830],[2500,8050],[4500,14150]].map(([amount,cents],i)=>({id:910001+i,amount,cents,name:amount.toLocaleString('en-US')+' Robux'}));
 export const robloxProduct=id=>products.find(p=>p.id===id)||null;
@@ -53,15 +53,22 @@ export async function robloxPreflight(env,p,username,rate,{profile:knownProfile=
   }
   if(!profile||!Number.isSafeInteger(profile.id)||profile.id<=0||profile.username.toLowerCase()!==username.toLowerCase())return fail('PROFILE_UNCONFIRMED');
   const proven=!!proof&&profile.id===proof.account_id;
+  if(!profile.identityConfirmed&&!proven)profile=await confirmRobloxOpenCloud(env,profile,username)||profile;
   if(!profile.identityConfirmed&&!proven){
-   try{profile=combineRobloxIdentity(profile,await lookupSupplierRoblox(env,username,p.amount));}catch(e){return fail(e?.message==='supplier_validation_not_supported'?'HEXZ_VALIDATION_UNSUPPORTED':'PROFILE_UNCONFIRMED');}
+   try{profile=combineRobloxIdentity(profile,await lookupSupplierRoblox(env,username,p.amount));}catch(e){return fail(e?.message==='supplier_validation_not_supported'?(env.ROBLOX_OPEN_CLOUD_KEY?'ROBLOX_IDENTITY_UNCONFIRMED':'ROBLOX_OPEN_CLOUD_KEY_REQUIRED'):'PROFILE_UNCONFIRMED');}
    if(!profile)return fail('PROFILE_UNCONFIRMED');
   }
   const q=await robloxMarket(env,p,rate??(await hexzSettings(env.DB)).rate);
   if(!q)return fail('HEXZ_OFFER_UNAVAILABLE');
   const v=await read(q.key,'/api/v1/player/validate',{product_id:q.pid,target_payload:{[q.field]:profile.username}});
-  if(!robloxValidationMatches(v,profile)&&!(proven&&q.pid===proof.product_id&&v.ok&&v.data?.status==='unverified'&&v.data.reason==='not_supported'))return fail(v.ok&&v.data?.status==='unverified'&&v.data?.reason==='not_supported'?'HEXZ_VALIDATION_UNSUPPORTED':v.data?.status==='invalid'?'HEXZ_RECIPIENT_INVALID':'HEXZ_VALIDATION_UNCONFIRMED');
-  return {...q,username:profile.username,accountId:profile.id,name:profile.identityConfirmed&&profile.name?profile.name:profile.username};
+  if(v.ok&&v.data?.status==='unverified'&&v.data.reason==='not_supported'&&env.ROBLOX_ALLOW_UNSUPPORTED_VALIDATION==='true'&&!profile.openCloudConfirmed)profile=await confirmRobloxOpenCloud(env,profile,username)||profile;
+  const unsupported=v.ok&&v.data?.status==='unverified'&&v.data?.reason==='not_supported';
+  // Optional validation only when explicitly enabled by the merchant AND independently
+  // confirmed through authenticated Roblox Open Cloud; never allow invalid or ambiguous results.
+  const independent=unsupported&&env.ROBLOX_ALLOW_UNSUPPORTED_VALIDATION==='true'&&profile.identityConfirmed===true&&profile.openCloudConfirmed===true;
+  const legacy=unsupported&&proven&&q.pid===proof.product_id;
+  if(!robloxValidationMatches(v,profile)&&!independent&&!legacy)return fail(unsupported?'HEXZ_VALIDATION_UNSUPPORTED':v.data?.status==='invalid'?'HEXZ_RECIPIENT_INVALID':'HEXZ_VALIDATION_UNCONFIRMED');
+  return {...q,username:profile.username,accountId:profile.id,name:profile.identityConfirmed&&profile.name?profile.name:profile.username,supplierValidation:unsupported?'not_supported':'valid'};
  }catch{return fail('CHECK_UNAVAILABLE')}
 }
 const reply=(b,status=200)=>Response.json(b,{status,headers:{'Cache-Control':'no-store'}});

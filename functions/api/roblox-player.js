@@ -116,6 +116,22 @@ export async function lookupRoblox(username,fetcher=fetch){
  try{const t=await request('https://thumbnails.roblox.com/v1/users/avatar-headshot?userIds='+u.id+'&size=150x150&format=Png&isCircular=false');const img=t.data?.find(x=>x.targetId===u.id&&x.state==='Completed');const url=new URL(img?.imageUrl||'');if(url.protocol==='https:'&&(url.hostname==='rbxcdn.com'||url.hostname.endsWith('.rbxcdn.com'))&&!url.username&&!url.password)avatar=url.href}catch{}
  return {id:u.id,username:u.name,name:typeof u.displayName==='string'&&u.displayName.trim()?u.displayName.slice(0,120):u.name,avatar,identityConfirmed:true};
 }
+// Authenticated, server-only official Roblox account lookup. A redirect alone is never sufficient.
+export function parseOpenCloudUser(data,id,username){
+ if(!Number.isSafeInteger(id)||id<=0||data?.id!==String(id)||data.path!=='users/'+id||typeof data.name!=='string'||data.name.toLowerCase()!==username.toLowerCase()||typeof data.displayName!=='string'||!data.displayName.trim()||data.isBanned===true||data.isDeleted===true)return null;
+ return {id,username:data.name,name:data.displayName.trim().slice(0,120),identityConfirmed:true,openCloudConfirmed:true};
+}
+export async function confirmRobloxOpenCloud(env,profile,username,fetcher=fetch){
+ const key=env.ROBLOX_OPEN_CLOUD_KEY;
+ if(typeof key!=='string'||!key.trim()||!Number.isSafeInteger(profile?.id)||profile.id<=0)return null;
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),8000);
+ try{
+  const r=await fetcher('https://apis.roblox.com/cloud/v2/users/'+profile.id,{headers:{Accept:'application/json','x-api-key':key.trim()},redirect:'error',signal:controller.signal});
+  if(!r.ok)return null;
+  const confirmed=parseOpenCloudUser(await r.json(),profile.id,username);
+  return confirmed?{...confirmed,avatar:profile.avatar||null}:null;
+ }catch{return null}finally{clearTimeout(timer)}
+}
 // A read-only supplier lookup, never a purchase. Accept only an explicit valid result.
 export async function lookupSupplierRoblox(env,username,amount,request=read){
  const key=credential(env.HEXZ_API_KEY);if(key?.mode!=='live')throw Error('supplier_not_connected');
@@ -179,13 +195,14 @@ export async function onRequestPost({request,env}){
    else throw Error('supplier_validation_unconfirmed');
   }
   if(!profile)return reply({status:'invalid',message:'No encontramos ese usuario. Revisa el Username Roblox.'});
+  if(!profile.identityConfirmed)profile=await confirmRobloxOpenCloud(env,profile,username)||profile;
   const pid=robloxId(amount);
   if(robloxPilotEnabled(env,false,pid)){
    const diagnostic={};
    const quote=await robloxPreflight(env,robloxProduct(pid),username,undefined,{profile,diagnostic});
-   if(quote)return reply({status:'valid',id:quote.accountId,username:quote.username,name:quote.name,avatar:profile.avatar,identityConfirmed:true,checkoutEnabled:true,verifierVersion:'rb-20261211-v3'});
-   return reply({status:profile.locatedOnly?'located':'valid',...profile,checkoutEnabled:false,verificationReason:diagnostic.reason||'CHECK_UNAVAILABLE',verifierVersion:'rb-20261211-v3'});
+   if(quote)return reply({status:'valid',id:quote.accountId,username:quote.username,name:quote.name,avatar:profile.avatar,identityConfirmed:true,checkoutEnabled:true,supplierValidation:quote.supplierValidation,verifierVersion:'rb-20261211-v4'});
+   return reply({status:profile.locatedOnly?'located':'valid',...profile,checkoutEnabled:false,verificationReason:diagnostic.reason||'CHECK_UNAVAILABLE',verifierVersion:'rb-20261211-v4'});
   }
-  return reply({status:profile.locatedOnly?'located':'valid',...profile,checkoutEnabled:false,verificationReason:'CHECKOUT_PAUSED',verifierVersion:'rb-20261211-v3'});
+  return reply({status:profile.locatedOnly?'located':'valid',...profile,checkoutEnabled:false,verificationReason:'CHECKOUT_PAUSED',verifierVersion:'rb-20261211-v4'});
  }catch(e){const reason=String(e?.message||'').match(/^(roblox_http_\d{3}|invalid_lookup_response|invalid_search_response|exact_lookup_unavailable|invalid_profile_response|supplier_not_connected|supplier_catalog_unavailable|supplier_target_unconfirmed|supplier_lookup_unavailable|supplier_validation_unconfirmed|supplier_validation_not_supported|supplier_username_mismatch|supplier_name_missing)$/)?.[0]||'request_failed';console.warn('roblox_verify_failure',stage,reason);return reply({error:stage==='rate_limit'?'Verificador temporalmente no disponible. (V02)':'No pudimos comprobar tu cuenta en este momento. Intenta nuevamente. (V04)'},503)}
 }
