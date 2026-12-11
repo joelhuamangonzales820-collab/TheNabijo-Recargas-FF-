@@ -117,7 +117,7 @@ verifyForm.addEventListener('submit',async e=>{
    const r=await fetch('/api/super-sus-player',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({playerId:id,product})}),j=await r.json();
    if(run!==verificationRun)return;
    if(!r.ok){verifyMessage(j.error||'No se pudo consultar el ID.');break}
-   if(j.status==='valid'&&typeof j.name==='string'&&j.name){playerName.textContent=j.name;playerId.textContent='ID: '+id;playerCard.hidden=false;verifyMessage('Cuenta verificada correctamente. Puedes continuar al pago si está habilitado.','valid');verifiedPayment={playerId:id,product,expectedBaseCents:Number(verifyDialog.dataset.cents)};susPay.disabled=Number(verifyDialog.dataset.productId)!==900001;break}
+   if(j.status==='valid'&&typeof j.name==='string'&&j.name){playerName.textContent=j.name;playerId.textContent='ID: '+id;playerCard.hidden=false;verifyMessage('Cuenta verificada correctamente. Puedes continuar al pago si está habilitado.','valid');verifiedPayment={playerId:id,product,expectedBaseCents:Number(verifyDialog.dataset.cents)};susPay.disabled=!susCatalog.some(p=>p.id===Number(verifyDialog.dataset.productId)&&p.available===true&&!p.stockPaused);break}
    if(j.status==='unverified'&&j.reason==='checking'&&i<2&&Number(j.retryAfter)<=10){verifyMessage('Hexz está comprobando la cuenta…');await new Promise(resolve=>setTimeout(resolve,Math.max(1,Number(j.retryAfter)||5)*1000));if(run!==verificationRun)return;continue}
    verifyMessage(messages[j.reason]||'No se pudo confirmar la cuenta.',j.status==='invalid'?'invalid':'unverified');break;
   }
