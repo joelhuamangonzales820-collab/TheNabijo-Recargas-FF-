@@ -39,7 +39,8 @@ export function robloxValidationMatches(v,profile){
  if(raw!=null&&String(raw)!==String(profile.id))return false;
  return ![target.name,target.displayName,target.display_name].some(n=>typeof n==='string'&&n.trim().toLowerCase()==='sandbox player');
 }
-export async function robloxPreflight(env,p,username,rate,{profile:knownProfile=null,allowLegacy=false}={}){
+export async function robloxPreflight(env,p,username,rate,{profile:knownProfile=null,allowLegacy=false,diagnostic=null}={}){
+ const fail=reason=>{if(diagnostic)diagnostic.reason=reason;return null;};
  if(!p||!isRobloxId(p.id)||!/^[A-Za-z0-9_]{3,20}$/.test(username)||env.ROBLOX_CHECKOUT_ENABLED==='false')return null;
  try{
   const proof=allowLegacy&&p.id===910001&&isPilotUsername(username)?await robloxPilotProof(env.DB):null;
@@ -50,15 +51,18 @@ export async function robloxPreflight(env,p,username,rate,{profile:knownProfile=
     if(supplier?.explicitUsername&&Number.isSafeInteger(supplier.id)&&supplier.id>0)profile={...supplier,identityConfirmed:true};
    }
   }
-  if(!profile||!Number.isSafeInteger(profile.id)||profile.id<=0||profile.username.toLowerCase()!==username.toLowerCase())return null;
+  if(!profile||!Number.isSafeInteger(profile.id)||profile.id<=0||profile.username.toLowerCase()!==username.toLowerCase())return fail('PROFILE_UNCONFIRMED');
   const proven=!!proof&&profile.id===proof.account_id;
-  if(!profile.identityConfirmed&&!proven){profile=combineRobloxIdentity(profile,await lookupSupplierRoblox(env,username,p.amount));if(!profile)return null;}
+  if(!profile.identityConfirmed&&!proven){
+   try{profile=combineRobloxIdentity(profile,await lookupSupplierRoblox(env,username,p.amount));}catch(e){return fail(e?.message==='supplier_validation_not_supported'?'HEXZ_VALIDATION_UNSUPPORTED':'PROFILE_UNCONFIRMED');}
+   if(!profile)return fail('PROFILE_UNCONFIRMED');
+  }
   const q=await robloxMarket(env,p,rate??(await hexzSettings(env.DB)).rate);
-  if(!q)return null;
+  if(!q)return fail('HEXZ_OFFER_UNAVAILABLE');
   const v=await read(q.key,'/api/v1/player/validate',{product_id:q.pid,target_payload:{[q.field]:profile.username}});
-  if(!robloxValidationMatches(v,profile)&&!(proven&&q.pid===proof.product_id&&v.ok&&v.data?.status==='unverified'&&v.data.reason==='not_supported'))return null;
+  if(!robloxValidationMatches(v,profile)&&!(proven&&q.pid===proof.product_id&&v.ok&&v.data?.status==='unverified'&&v.data.reason==='not_supported'))return fail(v.ok&&v.data?.status==='unverified'&&v.data?.reason==='not_supported'?'HEXZ_VALIDATION_UNSUPPORTED':v.data?.status==='invalid'?'HEXZ_RECIPIENT_INVALID':'HEXZ_VALIDATION_UNCONFIRMED');
   return {...q,username:profile.username,accountId:profile.id,name:profile.identityConfirmed&&profile.name?profile.name:profile.username};
- }catch{return null}
+ }catch{return fail('CHECK_UNAVAILABLE')}
 }
 const reply=(b,status=200)=>Response.json(b,{status,headers:{'Cache-Control':'no-store'}});
 export async function dispatchRoblox(env,o){
