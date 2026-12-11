@@ -29,13 +29,27 @@ export async function hexzMarket(env){
  const available=usdUnits(balance.data.available_balance);if(available===null)return null;
  return {key,products:catalog.data.items,available};
 }
-export function hexzQuote(market,amount,rate,sale,margin){
+// Owner-approved supplier reference prices (USD, four decimal places, Dec 10).
+// Do not move the reference on each poll: gradual increases must also be caught.
+const DIAMOND_REFERENCE_USD_UNITS=Object.freeze({110:7078,341:21185,572:34652,1166:66315,2398:131185,6160:334121});
+const MAX_INCREASE_USD_UNITS=30000;
+function matchingDiamond(market,amount){
  const sku=DIAMOND_PORTAL_SKUS.find(x=>x[0]===amount)?.[1];
- if(!market||!sku||!Number.isSafeInteger(sale)||!Number.isInteger(margin)||margin<0||margin>40)return null;
- const matches=market.products.filter(p=>{const m=/^Free Fire ([\d.]+) Diamantes \+ ([\d.]+) Bono$/i.exec(String(p.name||'').trim());return !!m&&Number(m[1].replace(/\./g,''))+Number(m[2].replace(/\./g,''))===amount&&p.sku===sku&&p.family_id==='free-fire'&&p.region==='LATAM'&&p.section==='recharge'&&p.currency==='USD'&&p.min_quantity===1&&p.max_quantity===1&&p.in_stock===true});
- if(matches.length!==1)return null;
- const p=matches[0],cost=hexzCost(p.price,rate),units=usdUnits(p.price);
- if(!cost||!units||market.available<units||cost>=sale||cost>Math.floor(sale*(100-margin)/100)||typeof p.product_id!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(p.product_id))return null;
+ if(!market||!sku)return null;
+ const matches=market.products.filter(p=>{const m=/^Free Fire ([\d.]+) Diamantes \+ ([\d.]+) Bono$/i.exec(String(p.name||'').trim());return !!m&&Number(m[1].replace(/\./g,''))+Number(m[2].replace(/\./g,''))===amount&&p.sku===sku&&p.family_id==='free-fire'&&p.region==='LATAM'&&p.section==='recharge'&&p.currency==='USD'&&p.min_quantity===1&&p.max_quantity===1});
+ return matches.length===1?matches[0]:null;
+}
+export function hexzDiamondPriceExceeded(market,amount){
+ const p=matchingDiamond(market,amount),units=usdUnits(p?.price),base=DIAMOND_REFERENCE_USD_UNITS[amount];
+ return Number.isSafeInteger(units)&&Number.isSafeInteger(base)&&units-base>MAX_INCREASE_USD_UNITS;
+}
+export function hexzQuote(market,amount,rate,sale,margin){
+ if(!Number.isSafeInteger(sale)||sale<=0)return null;
+ const p=matchingDiamond(market,amount);
+ if(!p||p.in_stock!==true||p.available_stock===0||hexzDiamondPriceExceeded(market,amount))return null;
+ const cost=hexzCost(p.price,rate),units=usdUnits(p.price);
+ // Hexz diamonds use the owner's USD increase limit, not the retail-margin gate.
+ if(!cost||!units||market.available<units||typeof p.product_id!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(p.product_id))return null;
  return {id:PREFIX+p.product_id,precioCent:cost,product:p,rate};
 }
 async function ensureCosts(db){
@@ -51,7 +65,7 @@ export async function dispatchHexzDiamond(env,o,snap,localAmount,margin){
  // Switching off stops new submissions but does not prevent reconciliation.
  if(!routesHexz(settings,localAmount))return reply({error:'Envíos Hexz pausados. Pedido pagado conservado.'},409);
  const market=await hexzMarket(env),quote=hexzQuote(market,localAmount,settings.rate,Math.min(o.cents,snap.max_cost),margin);
- if(!quote||quote.id!==snap.provider_id)return reply({error:'Hexz sin saldo, stock o margen válido. Pedido conservado.'},409);
+ if(!quote||quote.id!==snap.provider_id)return reply({error:'Hexz sin saldo, stock o precio dentro del límite de US$3. Pedido conservado.'},409);
  const validation=await read(market.key,'/api/v1/player/validate',{product_id:quote.product.product_id,target_payload:{player_id:o.player_id}});
  if(!validation.ok||validation.data?.status!=='valid')return reply({error:'Hexz no confirmó el jugador o región. Pedido conservado.'},409);
  await ensureCosts(env.DB);
