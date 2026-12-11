@@ -168,6 +168,9 @@ export async function onRequestPost({request,env}){
    const proof=await robloxPilotProof(env.DB);
    if(proof&&profile.id===proof.account_id&&isPilotUsername(profile.username))return reply({status:'pilot',username:PILOT_USERNAME,name:profile.identityConfirmed?profile.name:PILOT_USERNAME,id:profile.id,avatar:profile.avatar,checkoutEnabled:true,identityConfirmed:profile.identityConfirmed===true});
   }
+  if(amount===100&&profile.identityConfirmed&&robloxPilotEnabled(env,false,910001)){
+   try{const verified=await lookupSupplierRoblox(env,username,amount);if(verified&&(!verified.id||verified.id===profile.id))return reply({status:'valid',...profile,checkoutEnabled:true});}catch{}
+  }
   return reply({status:profile.locatedOnly?'located':'valid',...profile,checkoutEnabled:false});
  }catch(e){const reason=String(e?.message||'').match(/^(roblox_http_\d{3}|invalid_lookup_response|invalid_search_response|exact_lookup_unavailable|invalid_profile_response|supplier_not_connected|supplier_catalog_unavailable|supplier_target_unconfirmed|supplier_lookup_unavailable|supplier_validation_unconfirmed|supplier_validation_not_supported|supplier_username_mismatch|supplier_name_missing)$/)?.[0]||'request_failed';console.warn('roblox_verify_failure',stage,reason);return reply({error:stage==='rate_limit'?'Verificador temporalmente no disponible. (V02)':'No pudimos comprobar tu cuenta en este momento. Intenta nuevamente. (V04)'},503)}
 }

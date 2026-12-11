@@ -29,17 +29,19 @@ export async function robloxMarket(env,p,rate){
  return q?{...q,key}:null;
 }
 export async function robloxPreflight(env,p,username,rate){
- if(!p||p.id!==910001||!isPilotUsername(username)||env.ROBLOX_CHECKOUT_ENABLED==='false')return null;
+ if(!p||p.id!==910001||!/^[A-Za-z0-9_]{3,20}$/.test(username)||env.ROBLOX_CHECKOUT_ENABLED==='false')return null;
  try{
-  const proof=await robloxPilotProof(env.DB);if(!proof)return null;
-  const profile=await lookupRoblox(PILOT_USERNAME);
-  if(!profile||profile.id!==proof.account_id||!isPilotUsername(profile.username))return null;
+  const proof=isPilotUsername(username)?await robloxPilotProof(env.DB):null;
+  const profile=await lookupRoblox(username);
+  if(!profile||!Number.isSafeInteger(profile.id)||profile.id<=0||profile.username.toLowerCase()!==username.toLowerCase())return null;
+  const proven=!!proof&&profile.id===proof.account_id;
+  if(!profile.identityConfirmed&&!proven)return null;
   const q=await robloxMarket(env,p,rate??(await hexzSettings(env.DB)).rate);
-  if(!q||q.pid!==proof.product_id)return null;
-  const v=await read(q.key,'/api/v1/player/validate',{product_id:q.pid,target_payload:{[q.field]:PILOT_USERNAME}});
+  if(!q)return null;
+  const v=await read(q.key,'/api/v1/player/validate',{product_id:q.pid,target_payload:{[q.field]:profile.username}});
   // Only this previously delivered owner recipient is permitted when validation is unsupported.
-  if(!v.ok||!(v.data?.status==='valid'||v.data?.status==='unverified'&&v.data.reason==='not_supported'))return null;
-  return {...q,username:PILOT_USERNAME,accountId:profile.id,name:profile.identityConfirmed&&profile.name?profile.name:PILOT_USERNAME};
+  if(!v.ok||!(v.data?.status==='valid'||proven&&q.pid===proof.product_id&&v.data?.status==='unverified'&&v.data.reason==='not_supported'))return null;
+  return {...q,username:profile.username,accountId:profile.id,name:profile.identityConfirmed&&profile.name?profile.name:profile.username};
  }catch{return null}
 }
 const reply=(b,status=200)=>Response.json(b,{status,headers:{'Cache-Control':'no-store'}});

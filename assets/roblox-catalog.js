@@ -10,7 +10,7 @@
   document.querySelector('#rb-review-package').textContent=selected.amount.toLocaleString('en-US')+' Robux';
   document.querySelector('#rb-review-user').textContent=confirmed.name+' (@'+confirmed.username+')';
   document.querySelector('#rb-review-total').textContent='S/ '+(selected.cents/100).toFixed(2);
-  dialog.dataset.productId=String(910001+[100,400,800,1500,2500,4500].indexOf(selected.amount));dialog.dataset.amount=String(selected.amount);dialog.dataset.quantity='1';dialog.dataset.unitCents=String(selected.cents);payment.disabled=!confirmed.pilot;document.querySelector('.rb-review-notice').textContent=confirmed.pilot?'Prueba privada de 100 Robux. Solo paga cuando el sistema genere el pedido.':'Compras al público todavía no habilitadas.';verifyStep.hidden=true;review.hidden=false;title.textContent='Resumen de compra';edit.focus();
+  dialog.dataset.productId=String(910001+[100,400,800,1500,2500,4500].indexOf(selected.amount));dialog.dataset.amount=String(selected.amount);dialog.dataset.quantity='1';dialog.dataset.unitCents=String(selected.cents);payment.disabled=!confirmed.pilot;document.querySelector('.rb-review-notice').textContent=confirmed.pilot?'Prueba de 100 Robux. Solo paga cuando el sistema genere el pedido.':'Compras al público todavía no habilitadas.';verifyStep.hidden=true;review.hidden=false;title.textContent='Resumen de compra';edit.focus();
  }
  next.addEventListener('click',reviewOrder);
  edit.addEventListener('click',()=>{resetReview();next.focus()});
@@ -23,7 +23,7 @@
   const current=++revision,p=selected,user=username.value.trim();submit.disabled=true;clearProfile();message.textContent='Verificando…';
   try{const r=await fetch('/api/roblox-player',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:user,amount:p.amount,eligible:true})});const j=await r.json();if(current!==revision||!dialog.open)return;
    if(r.ok&&(j.status==='valid'||(j.status==='pilot'&&j.checkoutEnabled===true))&&typeof j.name==='string'&&j.name.trim()&&typeof j.username==='string'&&j.username.toLowerCase()===user.toLowerCase()){
-    confirmed={revision:current,username:j.username,name:j.name,pilot:j.status==='pilot'&&j.checkoutEnabled===true};next.disabled=false;document.querySelector('#rb-continue-hint').textContent='Revisa tu pedido antes de elegir el método de pago.';
+    confirmed={revision:current,username:j.username,name:j.name,pilot:j.checkoutEnabled===true};next.disabled=false;document.querySelector('#rb-continue-hint').textContent='Revisa tu pedido antes de elegir el método de pago.';
     profileLabel.textContent=j.status==='pilot'?'✓ CUENTA DE PRUEBA CON ENTREGA COMPROBADA':'✓ IDENTIDAD DE CUENTA CONFIRMADA';display.textContent=j.name;handle.textContent='Usuario @'+j.username;avatar.src=j.avatar||'/assets/roblox-icon.svg';profile.hidden=false;message.textContent=j.status==='pilot'?'Prueba privada del propietario: cuenta con entrega previa comprobada. Puedes continuar con Yape o billetera.':'Username y nombre de cuenta confirmados. La elegibilidad de recarga aún debe comprobarse antes del pago.';
    }else if(r.ok&&j.status==='located'&&Number.isSafeInteger(j.id)&&j.id>0&&typeof j.username==='string'&&j.username.toLowerCase()===user.toLowerCase()){
     document.querySelector('#rb-continue-hint').textContent='La cuenta todavía no está confirmada. Vuelve a verificar antes de continuar.';profile.classList.add('located');profileLabel.textContent='PERFIL LOCALIZADO · PENDIENTE DE VERIFICACIÓN';display.textContent='@'+j.username;handle.textContent='Nombre visible no confirmado';avatar.src=j.avatar||'/assets/roblox-icon.svg';profileLink.href='https://www.roblox.com/users/'+j.id+'/profile';profileLink.hidden=false;profile.hidden=false;message.textContent='Roblox devolvió un enlace de perfil, pero no pudimos confirmar todos los datos de la cuenta. No se realizará ningún cobro.';
@@ -39,7 +39,7 @@
    const r=await fetch('/api/game-catalog?game=roblox',{cache:'no-store'}),j=await r.json();
    if(!r.ok||!Array.isArray(j.products))throw Error();
    const rows=j.products.filter(p=>p.region==='GLOBAL'&&Number.isSafeInteger(p.amount)&&p.amount>0).sort((a,b)=>a.amount-b.amount);
-   status.textContent=rows.length?rows.length+' paquetes de Robux'+(j.complete?'':' · catálogo parcial')+' · Compras próximamente.':'Por ahora no hay paquetes confirmados. No realices pagos.';
+   status.textContent=rows.length?rows.length+' paquetes de Robux'+(j.complete?'':' · catálogo parcial')+' · Prueba de 100 Robux sujeta a verificación.':'Por ahora no hay paquetes confirmados. No realices pagos.';
    retry.hidden=j.complete&&rows.length>0;
    for(const p of rows){
     const card=node('article'),img=node('img'),b=node('button',Number.isSafeInteger(p.cents)&&p.cents>0?'COMPRAR':'PRÓXIMAMENTE');
