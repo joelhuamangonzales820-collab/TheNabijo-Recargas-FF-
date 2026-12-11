@@ -1,9 +1,9 @@
 (()=>{
  const status=document.querySelector('#status'),grid=document.querySelector('#products'),retry=document.querySelector('#retry');
  const dialog=document.querySelector('#rb-verify'),form=document.querySelector('#rb-verify-form'),username=document.querySelector('#rb-username'),eligible=document.querySelector('#rb-eligible'),message=document.querySelector('#rb-verify-result'),submit=document.querySelector('#rb-verify-submit');
- const profile=document.querySelector('#rb-profile'),avatar=document.querySelector('#rb-avatar'),display=document.querySelector('#rb-display'),handle=document.querySelector('#rb-handle');
+ const profile=document.querySelector('#rb-profile'),avatar=document.querySelector('#rb-avatar'),display=document.querySelector('#rb-display'),handle=document.querySelector('#rb-handle'),profileLabel=document.querySelector('#rb-profile-label'),profileLink=document.querySelector('#rb-profile-link');
  let selected=null,revision=0;
- function clearProfile(){profile.hidden=true;avatar.removeAttribute('src');display.textContent='';handle.textContent=''}
+ function clearProfile(){profile.hidden=true;avatar.removeAttribute('src');display.textContent='';handle.textContent='';profileLabel.textContent='';profileLink.hidden=true;profileLink.removeAttribute('href');profile.classList.remove('located')}
  function openVerify(p){revision++;selected=p;form.reset();clearProfile();submit.disabled=false;message.textContent='Introduce tu nombre de usuario exacto de Roblox, no el nombre visible.';document.querySelector('#rb-verify-product').textContent=p.amount.toLocaleString('en-US')+' Robux · S/ '+(p.cents/100).toFixed(2);dialog.showModal();username.focus()}
  document.querySelector('#rb-verify-close').onclick=()=>dialog.close();
  dialog.addEventListener('close',()=>{revision++;selected=null});
@@ -12,7 +12,9 @@
   const current=++revision,p=selected,user=username.value.trim();submit.disabled=true;clearProfile();message.textContent='Verificando…';
   try{const r=await fetch('/api/roblox-player',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:user,amount:p.amount,eligible:true})});const j=await r.json();if(current!==revision||!dialog.open)return;
    if(r.ok&&j.status==='valid'&&typeof j.username==='string'&&j.username.toLowerCase()===user.toLowerCase()){
-    display.textContent=j.name;handle.textContent='Usuario @'+j.username;avatar.src=j.avatar||'/assets/roblox-icon.svg';profile.hidden=false;message.textContent='Cuenta encontrada. La disponibilidad de recarga se comprobará antes del pago. Los pagos aún no están habilitados.';
+    profileLabel.textContent='✓ CUENTA ENCONTRADA';display.textContent=j.name;handle.textContent='Usuario @'+j.username;avatar.src=j.avatar||'/assets/roblox-icon.svg';profile.hidden=false;message.textContent='Cuenta encontrada. La disponibilidad de recarga se comprobará antes del pago. Los pagos aún no están habilitados.';
+   }else if(r.ok&&j.status==='located'&&Number.isSafeInteger(j.id)&&j.id>0&&typeof j.username==='string'&&j.username.toLowerCase()===user.toLowerCase()){
+    profile.classList.add('located');profileLabel.textContent='PERFIL LOCALIZADO · PENDIENTE DE VERIFICACIÓN';display.textContent='@'+j.username;handle.textContent='Nombre visible no confirmado';avatar.src=j.avatar||'/assets/roblox-icon.svg';profileLink.href='https://www.roblox.com/users/'+j.id+'/profile';profileLink.hidden=false;profile.hidden=false;message.textContent='Roblox devolvió un enlace de perfil, pero no pudimos confirmar todos los datos de la cuenta. No se realizará ningún cobro.';
    }else{message.textContent=j.message||j.error||'No se pudo verificar.';}
   }catch{if(current===revision)message.textContent='No se pudo conectar. Intenta nuevamente.'}finally{if(current===revision)submit.disabled=false}
  });

@@ -14,6 +14,35 @@ export function selectRobloxOffer(items,amount){
  if(p.requires_target!==true||!Array.isArray(p.target_fields)||p.target_fields.length!==1||!['username','roblox_username','user_name','username_roblox','player_id','player_username','roblox_user','user'].includes(field)||typeof p.product_id!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(p.product_id))return null;
  return {id:p.product_id,field};
 }
+// Metadata is optional: Roblox may return a generic JavaScript shell.
+export function publicProfileMetadata(html,username){
+ const meta=new Map();
+ for(const tag of String(html).match(/<meta\s[^>]*>/gi)||[]){
+  const attrs=new Map();
+  for(const a of tag.matchAll(/([\w:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g))attrs.set(a[1].toLowerCase(),a[2]??a[3]);
+  const k=(attrs.get('property')||attrs.get('name')||'').toLowerCase(),v=attrs.get('content');
+  if(k&&typeof v==='string'&&!meta.has(k))meta.set(k,v);
+ }
+ const decode=s=>String(s||'').replace(/&(?:#39|#x27|apos);/gi,"'").replace(/&quot;/gi,'"').replace(/&amp;/gi,'&').replace(/&lt;/gi,'<').replace(/&gt;/gi,'>');
+ const title=decode(meta.get('og:title')||meta.get('twitter:title')).trim();
+ const m=/^([A-Za-z0-9_]{3,20})'s Profile$/i.exec(title);
+ // Do not use generic page titles, unrelated metadata, or unconfirmed display names.
+ if(!m||m[1].toLowerCase()!==username.toLowerCase())return null;
+ let avatar=null;
+ try{const url=new URL(decode(meta.get('og:image')));if(url.protocol==='https:'&&(url.hostname==='rbxcdn.com'||url.hostname.endsWith('.rbxcdn.com'))&&!url.username&&!url.password&&/AvatarHeadshot|Avatar\//i.test(url.pathname))avatar=url.href}catch{}
+ return {username:m[1],avatar};
+}
+async function readProfilePage(id,username,fetcher){
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),5000);
+ try{
+  const r=await fetcher('https://www.roblox.com/users/'+id+'/profile',{redirect:'manual',signal:controller.signal,headers:{Accept:'text/html'}});
+  if(!r.ok||!(r.headers.get('content-type')||'').includes('text/html'))return null;
+  if(!r.body)return null;
+  const reader=r.body.getReader(),dec=new TextDecoder();let html='',size=0;
+  try{while(size<524288){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>524288)break;html+=dec.decode(value,{stream:true});if(/<\/head>/i.test(html))break} }finally{try{await reader.cancel()}catch{}reader.releaseLock()}
+  return publicProfileMetadata(html,username);
+ }catch{return null}finally{clearTimeout(timer)}
+}
 // Public profile lookup only. It does not verify ownership, age, or delivery eligibility.
 export async function lookupRoblox(username,fetcher=fetch){
  const request=async(url,options={})=>{
@@ -48,7 +77,14 @@ export async function lookupRoblox(username,fetcher=fetch){
     if(url.protocol!=='https:'||!['www.roblox.com','roblox.com'].includes(url.hostname)||url.username||url.password||!match)throw Error('profile_redirect_unconfirmed');
     id=Number(match[1]);if(!Number.isSafeInteger(id)||id<=0)throw Error('invalid_profile_id');
    }finally{clearTimeout(timer)}
-   const profile=await request('https://users.roblox.com/v1/users/'+id);
+   let profile;
+   try{profile=await request('https://users.roblox.com/v1/users/'+id)}catch{
+    // A redirect locates a candidate profile, not proof of current account identity or eligibility.
+    const meta=await readProfilePage(id,username,fetcher);
+    let avatar=meta?.avatar||null;
+    if(!avatar)try{const t=await request('https://thumbnails.roblox.com/v1/users/avatar-headshot?userIds='+id+'&size=150x150&format=Png&isCircular=false');const img=t.data?.find(x=>x.targetId===id&&x.state==='Completed'),url=new URL(img?.imageUrl||'');if(url.protocol==='https:'&&(url.hostname==='rbxcdn.com'||url.hostname.endsWith('.rbxcdn.com'))&&!url.username&&!url.password)avatar=url.href}catch{}
+    return {id,username:meta?.username||username,name:null,avatar,locatedOnly:true,profileMetadataMatched:!!meta,profileUrl:'https://www.roblox.com/users/'+id+'/profile'};
+   }
    if(!exact(profile)||profile.id!==id||typeof profile.isBanned!=='boolean')throw Error('invalid_profile_response');
    if(profile.isBanned)return null;u=profile;
   }
@@ -112,6 +148,6 @@ export async function onRequestPost({request,env}){
    profile=await lookupSupplierRoblox(env,username,amount);
   }
   if(!profile)return reply({status:'invalid',message:'No encontramos ese usuario. Revisa el Username Roblox.'});
-  return reply({status:'valid',...profile,checkoutEnabled:false});
+  return reply({status:profile.locatedOnly?'located':'valid',...profile,checkoutEnabled:false});
  }catch(e){const reason=String(e?.message||'').match(/^(roblox_http_\d{3}|invalid_lookup_response|invalid_search_response|exact_lookup_unavailable|invalid_profile_response|supplier_not_connected|supplier_catalog_unavailable|supplier_target_unconfirmed|supplier_lookup_unavailable|supplier_validation_unconfirmed|supplier_validation_not_supported|supplier_username_mismatch|supplier_name_missing)$/)?.[0]||'request_failed';console.warn('roblox_verify_failure',stage,reason);return reply({error:stage==='rate_limit'?'Verificador temporalmente no disponible. (V02)':'No pudimos comprobar tu cuenta en este momento. Intenta nuevamente. (V04)'},503)}
 }
