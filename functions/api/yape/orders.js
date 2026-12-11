@@ -287,10 +287,13 @@ export async function onRequest({request,env,waitUntil}){
       }
       if(query.get('view')==='track_player'){
         const player=(query.get('playerId')||'').trim(),cursor=query.get('before'),cursorId=query.get('beforeId');
-        if(!/^\d{5,20}$/.test(player))return json({error:'ID de jugador inválido'},400);
+        const game=query.get('game')||'free-fire';
+        if(!['free-fire','roblox','super-sus'].includes(game)||!(game==='roblox'?/^[A-Za-z0-9_]{3,20}$/.test(player):game==='super-sus'?/^\d{1,24}$/.test(player):/^\d{5,20}$/.test(player)))return json({error:'Usuario o ID de jugador inválido'},400);
+        const gameFilter=game==='roblox'?'o.product_id BETWEEN 910001 AND 910006':game==='super-sus'?'o.product_id BETWEEN 900001 AND 900012':'o.product_id NOT BETWEEN 900001 AND 900012 AND o.product_id NOT BETWEEN 910001 AND 910006';
+        const playerFilter=game==='roblox'?'lower(o.player_id)=lower(?)':'o.player_id=?';
         const before=cursor===null?null:Number(cursor);
         if((cursor===null)!==(cursorId===null)||before!==null&&(!Number.isSafeInteger(before)||before<0||!(/^[a-f0-9-]{36}$/i.test(cursorId))))return json({error:'Paginación inválida'},400);
-        const rows=await env.DB.prepare("SELECT o.id,o.product_name,o.player_id,o.nickname,o.cents,o.created,o.expires,CASE WHEN o.status='awaiting' AND o.expires<? THEN 'expired' ELSE o.status END AS status FROM yape_orders o WHERE o.user_id=? AND o.player_id=? AND o.product_id>0 AND NOT EXISTS(SELECT 1 FROM royal_test_orders t WHERE t.order_id=o.id AND t.user_id=o.user_id) AND (? IS NULL OR o.created<? OR (o.created=? AND o.id<?)) ORDER BY o.created DESC,o.id DESC LIMIT 31").bind(Date.now(),u.sub,player,before,before,before,cursorId).all();
+        const rows=await env.DB.prepare("SELECT o.id,o.product_name,o.player_id,o.nickname,o.cents,o.created,o.expires,CASE WHEN o.status='awaiting' AND o.expires<? THEN 'expired' ELSE o.status END AS status FROM yape_orders o WHERE o.user_id=? AND "+playerFilter+" AND ("+gameFilter+") AND o.product_id>0 AND NOT EXISTS(SELECT 1 FROM royal_test_orders t WHERE t.order_id=o.id AND t.user_id=o.user_id) AND (? IS NULL OR o.created<? OR (o.created=? AND o.id<?)) ORDER BY o.created DESC,o.id DESC LIMIT 31").bind(Date.now(),u.sub,player,before,before,before,cursorId).all();
         const orders=rows.results.slice(0,30),last=orders[orders.length-1];
         return json({orders,next:rows.results.length>30?{before:last.created,beforeId:last.id}:null});
       }
