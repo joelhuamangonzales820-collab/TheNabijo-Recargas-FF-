@@ -10,10 +10,10 @@
 #products article img{display:block;width:128px;max-width:100%;height:auto;aspect-ratio:1/1;flex:0 0 auto;object-fit:contain;align-self:center;border:0;border-radius:0;background:transparent;box-shadow:none}
 #products article h3{font-size:clamp(15px,2vw,19px);font-weight:850;color:#fff4dd;line-height:1.25;margin:1px 0 0}
 #products article p{font-size:12px;line-height:1.45;color:#cdd5e7;min-height:2.9em}
-#products article strong{color:#ffdc89;font-size:15px;text-shadow:0 1px 7px #c88e3933}
+#products article strong{display:block;width:100%;text-align:center;color:#ffdc89;font-size:clamp(22px,3vw,27px);font-weight:850;line-height:1.2;font-variant-numeric:tabular-nums;text-shadow:0 1px 9px #c88e3955;margin:2px 0 4px;overflow-wrap:anywhere}
 #products article button{border:1px solid #b99b6477;background:linear-gradient(145deg,#423344,#262a40);color:#e5d6b9;border-radius:11px;font-weight:850;letter-spacing:.02em;min-height:43px;box-shadow:inset 0 1px 0 #ffffff12}
 #products article button:disabled{cursor:not-allowed;opacity:.92}
 #products article button::before,#products article button::after{content:"✦";font-size:10px;color:#e7c47b;margin:0 5px}
 @media(hover:hover) and (pointer:fine){#products article:hover{transform:translateY(-3px);border-color:var(--accent);box-shadow:0 12px 24px #0006,0 0 16px var(--glow)}}
-@media(max-width:600px){#products{gap:10px}#products article{padding:14px 8px 10px;gap:8px;border-radius:15px}#products article h3{font-size:15px}#products article p{font-size:11px}#products article strong{font-size:13px}#products article button{font-size:11px;padding:9px 4px;min-height:38px}#products article button::before,#products article button::after{margin:0 2px}}
+@media(max-width:600px){#products{gap:10px}#products article{padding:14px 8px 10px;gap:8px;border-radius:15px}#products article h3{font-size:15px}#products article p{font-size:11px}#products article strong{font-size:clamp(17px,5vw,23px)}#products article button{font-size:11px;padding:9px 4px;min-height:38px}#products article button::before,#products article button::after{margin:0 2px}}
 @media(prefers-reduced-motion:reduce){#products article{transition:none!important;transform:none!important}}
