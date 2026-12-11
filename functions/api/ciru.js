@@ -123,7 +123,9 @@ export async function diamondAvailability(env,items){
  if(hexzItems.length){
   try{const market=await hexzMarket(env);for(const local of hexzItems){const p=hexzQuote(market,diamondAmount(local.name),settings.rate,local.cents,margins.diamonds);if(p)result.set(local.id,p)}}catch{}
  }
- const remaining=items.filter(p=>p.category==='diamonds'&&!routesHexz(settings,diamondAmount(p.name)));
+ // For the two owner-requested packages, check CiruStore only before order creation
+ // when Hexz has no valid quote. Never retry an already submitted order on another provider.
+ const remaining=items.filter(p=>p.category==='diamonds'&&!p.unit&&!result.has(p.id)&&(!routesHexz(settings,diamondAmount(p.name))||((p.id===4&&diamondAmount(p.name)===1166)||(p.id===6&&diamondAmount(p.name)===6160))));
  if(remaining.length&&enabled(env)){
   try{const [products,account]=await Promise.all([evoProviderLimits(env,true),ciru(env,'/saldo',undefined,5000)]);
   for(const local of remaining){const p=diamondProduct(local,products);if(p&&profitable(p.precioCent,local.cents,local.id===6&&local.cents===12000&&Date.now()<Date.parse('2026-12-08T23:30:00-05:00')?Math.min(margins.diamonds,9):margins.diamonds)&&Number.isSafeInteger(account.saldoCent)&&account.saldoCent>=p.precioCent&&account.plan?.activo===true)result.set(local.id,p)}}catch{}
