@@ -1,5 +1,5 @@
-import {ownerSession} from './ciru.js';
-import {robloxPilotProof,isPilotUsername,robloxPilotEnabled,PILOT_USERNAME} from '../_lib/roblox-pilot-proof.js';
+import {robloxPilotEnabled} from '../_lib/roblox-pilot-proof.js';
+import {robloxProduct,robloxId,robloxPreflight} from '../_lib/roblox-delivery.js';
 import {credential,read} from './hexz.js';
 import {robloxAgeGroup,robuxAmount} from '../_lib/roblox-age.js';
 const reply=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
@@ -167,15 +167,15 @@ export async function onRequestPost({request,env}){
   try{profile=await lookupRoblox(username)}catch(e){
    console.warn('roblox_public_lookup_failed',String(e?.message||'').match(/^roblox_http_\d{3}$/)?.[0]||'request_failed');
    stage='supplier_lookup';
-   profile=await lookupSupplierRoblox(env,username,amount);
+   const supplier=await lookupSupplierRoblox(env,username,amount);
+   if(supplier?.explicitUsername&&Number.isSafeInteger(supplier.id)&&supplier.id>0)profile={...supplier,identityConfirmed:true};
+   else throw Error('supplier_validation_unconfirmed');
   }
   if(!profile)return reply({status:'invalid',message:'No encontramos ese usuario. Revisa el Username Roblox.'});
-  if(amount===100&&isPilotUsername(username)&&robloxPilotEnabled(env,await ownerSession(request,env),910001)){
-   const proof=await robloxPilotProof(env.DB);
-   if(proof&&profile.id===proof.account_id&&isPilotUsername(profile.username))return reply({status:'pilot',username:PILOT_USERNAME,name:profile.identityConfirmed?profile.name:PILOT_USERNAME,id:profile.id,avatar:profile.avatar,checkoutEnabled:true,identityConfirmed:profile.identityConfirmed===true});
-  }
-  if(amount===100&&robloxPilotEnabled(env,false,910001)){
-   try{const verified=await lookupSupplierRoblox(env,username,amount);const confirmed=combineRobloxIdentity(profile,verified);if(confirmed)return reply({status:'valid',...confirmed,checkoutEnabled:true});}catch{}
+  const pid=robloxId(amount);
+  if(robloxPilotEnabled(env,false,pid)){
+   const quote=await robloxPreflight(env,robloxProduct(pid),username,undefined,{profile});
+   if(quote)return reply({status:'valid',id:quote.accountId,username:quote.username,name:quote.name,avatar:profile.avatar,identityConfirmed:true,checkoutEnabled:true});
   }
   return reply({status:profile.locatedOnly?'located':'valid',...profile,checkoutEnabled:false});
  }catch(e){const reason=String(e?.message||'').match(/^(roblox_http_\d{3}|invalid_lookup_response|invalid_search_response|exact_lookup_unavailable|invalid_profile_response|supplier_not_connected|supplier_catalog_unavailable|supplier_target_unconfirmed|supplier_lookup_unavailable|supplier_validation_unconfirmed|supplier_validation_not_supported|supplier_username_mismatch|supplier_name_missing)$/)?.[0]||'request_failed';console.warn('roblox_verify_failure',stage,reason);return reply({error:stage==='rate_limit'?'Verificador temporalmente no disponible. (V02)':'No pudimos comprobar tu cuenta en este momento. Intenta nuevamente. (V04)'},503)}

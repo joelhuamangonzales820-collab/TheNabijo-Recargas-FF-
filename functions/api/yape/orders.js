@@ -645,21 +645,18 @@ export async function onRequest({request,env,waitUntil}){
       if(body.game==='roblox'){
        const pid=robloxId(body.amount),p=robloxProduct(pid);
        if(!p||body.expectedBaseCents!==p.cents||body.quantity!==1||typeof body.playerId!=='string'||!/^[A-Za-z0-9_]{3,20}$/.test(body.playerId)||body.eligible!==true)return json({error:'Producto, precio o cuenta inválidos.'},409);
-       if(!robloxPilot(env,owner,pid))return json({error:'Roblox en prueba privada. No realices transferencias.',code:'ROBLOX_DELIVERY_PENDING'},409);
+       if(!robloxPilot(env,owner,pid))return json({error:'Roblox temporalmente no disponible. No realices transferencias.',code:'ROBLOX_DELIVERY_PENDING'},409);
        await manualSalesPaused(env.DB);
        if(await emergencyPaused(env.DB)||await maintenanceEnabled(env.DB))return json({error:'Compras en mantenimiento.'},503);
        if((await catalog(env.DB)).some(x=>x.id===pid))return json({error:'Conflicto de catálogo.'},409);
        await robloxSchema(env.DB);
-       const pilotCount=await env.DB.prepare("SELECT COUNT(*) AS n FROM yape_orders WHERE product_id BETWEEN 910001 AND 910006 AND (status IN ('paid','delivered','review') OR (status='awaiting' AND expires>=?))").bind(Date.now()).first();
-       const pilotPending=await env.DB.prepare("SELECT id FROM yape_orders WHERE product_id BETWEEN 910001 AND 910006 AND (status IN ('paid','review') OR (status='awaiting' AND expires>=?)) LIMIT 1").bind(Date.now()).first();
-       if(pilotPending||pilotCount?.n>=2)return json({error:'Ya hay una prueba activa o se alcanzó el límite de dos compras privadas. Revisa Mis pedidos antes de repetir.'},409);
        const q=await robloxPreflight(env,p,body.playerId);
        if(!q)return json({error:'No se pudo confirmar cuenta, disponibilidad o costo de la recarga. No realices pagos.'},409);
        const total=p.cents,walletOnly=body.walletOnly===true;
        if(walletOnly&&await balance(env.DB,u.sub)<total)return json({error:'Saldo insuficiente',code:'INSUFFICIENT_BALANCE'},409);
        const id=crypto.randomUUID(),createdAt=Date.now(),expires=createdAt+TTL,productName='Roblox · '+p.name;
        const statements=[
-        env.DB.prepare("INSERT INTO yape_orders(id,user_id,product_id,product_name,player_id,nickname,cents,created,expires) SELECT ?,?,?,?,?,?,?,?,? WHERE (SELECT COUNT(*) FROM yape_orders WHERE user_id=? AND created>?)<5 AND ("+amountFree+" OR ?=1) AND "+unlockedSQL+" AND NOT EXISTS(SELECT 1 FROM ciru_emergency_pause WHERE id=1 AND paused=1) AND NOT EXISTS(SELECT 1 FROM store_maintenance WHERE id=1 AND enabled=1) AND (SELECT COUNT(*) FROM yape_orders WHERE product_id BETWEEN 910001 AND 910006 AND status='delivered')<2 AND NOT EXISTS(SELECT 1 FROM yape_orders WHERE product_id BETWEEN 910001 AND 910006 AND (status IN ('paid','review') OR (status='awaiting' AND expires>=?)))").bind(id,u.sub,pid,productName,q.username,q.name,total,createdAt,expires,u.sub,createdAt-TTL,total,createdAt,createdAt,walletOnly?1:0,u.sub,createdAt,createdAt),
+        env.DB.prepare("INSERT INTO yape_orders(id,user_id,product_id,product_name,player_id,nickname,cents,created,expires) SELECT ?,?,?,?,?,?,?,?,? WHERE (SELECT COUNT(*) FROM yape_orders WHERE user_id=? AND created>?)<5 AND ("+amountFree+" OR ?=1) AND "+unlockedSQL+" AND NOT EXISTS(SELECT 1 FROM ciru_emergency_pause WHERE id=1 AND paused=1) AND NOT EXISTS(SELECT 1 FROM store_maintenance WHERE id=1 AND enabled=1) AND NOT EXISTS(SELECT 1 FROM yape_orders WHERE user_id=? AND product_id BETWEEN 910001 AND 910006 AND (status IN ('paid','review') OR (status='awaiting' AND expires>=?)))").bind(id,u.sub,pid,productName,q.username,q.name,total,createdAt,expires,u.sub,createdAt-TTL,total,createdAt,createdAt,walletOnly?1:0,u.sub,createdAt,u.sub,createdAt),
         env.DB.prepare("INSERT INTO roblox_orders(order_id,product_id,hexz_product_id,target_field,account_id,username,rate,quoted_cent) SELECT id,?,?,?,?,?,?,? FROM yape_orders WHERE id=? AND changes()=1").bind(pid,q.pid,q.field,q.accountId,q.username,q.rate,q.cost,id)
        ];
        if(walletOnly)statements.push(env.DB.prepare("INSERT INTO yape_closed_windows(order_id,closed_at) SELECT id,created-1 FROM yape_orders WHERE id=?").bind(id));

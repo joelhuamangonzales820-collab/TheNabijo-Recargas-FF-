@@ -1,4 +1,6 @@
 import {robloxAgeGroup,robuxAmount} from '../_lib/roblox-age.js';
+import {robloxPilotEnabled} from '../_lib/roblox-pilot-proof.js';
+import {selectRobloxOffer} from './roblox-player.js';
 import {superSusRetail} from '../_lib/super-sus-retail.js';
 import {susStockState,applySusStock} from '../_lib/super-sus-stock.js';
 import {susMode} from '../_lib/super-sus-delivery.js';
@@ -25,11 +27,12 @@ export async function onRequestGet({request,env}){
  const amount=robuxAmount(p.name);if(amount===null||!retail.has(amount)||p.section!=='recharge')continue;
  const prior=byAmount.get(amount);
  // Duplicate supplier offers are display-only; no automatic selection for payment.
- byAmount.set(amount,{name:amount.toLocaleString('en-US')+' Robux',amount,region:'GLOBAL',available:p.in_stock===true||prior?.available===true,confirmed:true,cents:retail.get(amount)??null});
+ byAmount.set(amount,{name:amount.toLocaleString('en-US')+' Robux',amount,region:'GLOBAL',available:!!selectRobloxOffer(items,amount)&&p.in_stock===true&&p.product_id===selectRobloxOffer(items,amount).id||prior?.available===true,confirmed:true,cents:retail.get(amount)??null});
  }
  // Owner-requested denominations remain visible as unconfirmed if Hexz does not return an eligible match.
  for(const p of preview)if(!byAmount.has(p.amount))byAmount.set(p.amount,p);
- return reply({...empty,products:[...byAmount.values()].sort((a,b)=>a.amount-b.amount),complete:result.ok&&Array.isArray(result.data?.items)&&!result.data.pagination?.next_cursor});
+ const products=[...byAmount.values()].sort((a,b)=>a.amount-b.amount).map(p=>({...p,checkoutEnabled:p.available&&robloxPilotEnabled(env,false,910001+[100,400,800,1500,2500,4500].indexOf(p.amount))}));
+ return reply({...empty,products,checkoutEnabled:products.some(p=>p.checkoutEnabled),complete:result.ok&&Array.isArray(result.data?.items)&&!result.data.pagination?.next_cursor});
  }catch{return reply(empty)}
  }
  if(url.searchParams.get('game')!=='super-sus')return reply({error:'Juego no disponible'},404);

@@ -8,7 +8,7 @@ const products=[[100,360],[400,1350],[800,2620],[1500,4830],[2500,8050],[4500,14
 export const robloxProduct=id=>products.find(p=>p.id===id)||null;
 export const isRobloxId=id=>!!robloxProduct(id);
 export const robloxId=amount=>products.find(p=>p.amount===amount)?.id??null;
-// Explicit deployment switch; public sales are not opened by the pilot.
+// All configured products can enter checkout, subject to full recipient and supplier preflight.
 export const robloxPilot=robloxPilotEnabled;
 const units=v=>typeof v==='string'&&/^\d{1,8}\.\d{4}$/.test(v)?Number(v.replace('.','')):null;
 export function robloxQuote(items,available,p,rate){
@@ -28,19 +28,35 @@ export async function robloxMarket(env,p,rate){
  const q=robloxQuote(cat.data.items,units(balance.data.available_balance),p,rate);
  return q?{...q,key}:null;
 }
-export async function robloxPreflight(env,p,username,rate){
- if(!p||p.id!==910001||!/^[A-Za-z0-9_]{3,20}$/.test(username)||env.ROBLOX_CHECKOUT_ENABLED==='false')return null;
+// Do not turn a supplier's unsupported response into a successful verification.
+export function robloxValidationMatches(v,profile){
+ if(!v?.ok||v.data?.status!=='valid'||!profile?.identityConfirmed)return false;
+ const target=v.data.player;
+ if(!target)return true; // Exact requested username is independently confirmed by Roblox.
+ const handle=target.username??target.user_name;
+ if(handle!=null&&(typeof handle!=='string'||handle.toLowerCase()!==profile.username.toLowerCase()))return false;
+ const raw=target.user_id??target.id;
+ if(raw!=null&&String(raw)!==String(profile.id))return false;
+ return ![target.name,target.displayName,target.display_name].some(n=>typeof n==='string'&&n.trim().toLowerCase()==='sandbox player');
+}
+export async function robloxPreflight(env,p,username,rate,{profile:knownProfile=null,allowLegacy=false}={}){
+ if(!p||!isRobloxId(p.id)||!/^[A-Za-z0-9_]{3,20}$/.test(username)||env.ROBLOX_CHECKOUT_ENABLED==='false')return null;
  try{
-  const proof=isPilotUsername(username)?await robloxPilotProof(env.DB):null;
-  let profile=await lookupRoblox(username);
+  const proof=allowLegacy&&p.id===910001&&isPilotUsername(username)?await robloxPilotProof(env.DB):null;
+  let profile=knownProfile;
+  if(!profile){
+   try{profile=await lookupRoblox(username)}catch{
+    const supplier=await lookupSupplierRoblox(env,username,p.amount);
+    if(supplier?.explicitUsername&&Number.isSafeInteger(supplier.id)&&supplier.id>0)profile={...supplier,identityConfirmed:true};
+   }
+  }
   if(!profile||!Number.isSafeInteger(profile.id)||profile.id<=0||profile.username.toLowerCase()!==username.toLowerCase())return null;
   const proven=!!proof&&profile.id===proof.account_id;
   if(!profile.identityConfirmed&&!proven){profile=combineRobloxIdentity(profile,await lookupSupplierRoblox(env,username,p.amount));if(!profile)return null;}
   const q=await robloxMarket(env,p,rate??(await hexzSettings(env.DB)).rate);
   if(!q)return null;
   const v=await read(q.key,'/api/v1/player/validate',{product_id:q.pid,target_payload:{[q.field]:profile.username}});
-  // Only this previously delivered owner recipient is permitted when validation is unsupported.
-  if(!v.ok||!(v.data?.status==='valid'||proven&&q.pid===proof.product_id&&v.data?.status==='unverified'&&v.data.reason==='not_supported'))return null;
+  if(!robloxValidationMatches(v,profile)&&!(proven&&q.pid===proof.product_id&&v.ok&&v.data?.status==='unverified'&&v.data.reason==='not_supported'))return null;
   return {...q,username:profile.username,accountId:profile.id,name:profile.identityConfirmed&&profile.name?profile.name:profile.username};
  }catch{return null}
 }
@@ -52,7 +68,7 @@ export async function dispatchRoblox(env,o){
  const prior=await env.DB.prepare('SELECT state FROM ciru_dispatch WHERE order_id=?').bind(o.id).first();
  if(prior)return reply({ok:true,state:prior.state});
  if(env.ROBLOX_CHECKOUT_ENABLED==='false')return reply({error:'Envíos Roblox pausados. Pedido conservado.'},409);
- const q=await robloxPreflight(env,p,snap.username,snap.rate);
+ const q=await robloxPreflight(env,p,snap.username,snap.rate,{allowLegacy:true});
  if(!q||q.pid!==snap.hexz_product_id||q.field!==snap.target_field||q.accountId!==snap.account_id||q.cost>snap.quoted_cent)return reply({error:'Recarga pendiente de comprobación. Pedido conservado.'},409);
  const ref='hexz-'+o.id;
  const [claim]=await env.DB.batch([
