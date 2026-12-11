@@ -67,10 +67,11 @@
 
 
 
-/* Ninth anniversary squad battle: warm action art, continuous backdrop. */
-#tn-ff-hero{background:#271d24;min-height:clamp(300px,32vw,350px)}
-#tn-ff-hero .tn-ff-hero-art{object-position:center 43%;width:100%;height:100%;object-fit:cover}
-#tn-ff-hero::after{background:linear-gradient(90deg,#111a2bf5 0%,#111a2bdc 23%,#111a2b99 40%,#111a2b22 58%,transparent 78%)}
-#tn-ff-hero .tn-season-copy{max-width:46%}
+
+/* Guerreros Desérticos: full-bleed panoramic art, copy on the right to preserve the main character. */
+#tn-ff-hero{background:#362a1d;min-height:clamp(300px,32vw,350px);align-items:flex-end}
+#tn-ff-hero .tn-ff-hero-art{object-position:center 40%;width:100%;height:100%;object-fit:cover}
+#tn-ff-hero::after{background:linear-gradient(270deg,#181713f5 0%,#181713e0 19%,#181713ac 35%,#18171335 51%,transparent 72%)}
+#tn-ff-hero .tn-season-copy{width:43%;max-width:43%;text-shadow:0 1px 6px #100d08}
 #tn-ff-hero .tn-season-kicker{color:#ffdb88}
-@media(max-width:600px){#tn-ff-hero{min-height:0;padding:clamp(185px,52vw,280px) 20px 30px}#tn-ff-hero .tn-ff-hero-art{object-position:57% 25%}#tn-ff-hero::after{background:linear-gradient(180deg,transparent 0%,#111a2b18 30%,#111a2bdf 62%,#111a2bfa 100%)}#tn-ff-hero .tn-season-copy{max-width:100%}}
+@media(max-width:600px){#tn-ff-hero{min-height:0;padding:clamp(190px,52vw,290px) 20px 30px;align-items:flex-start}#tn-ff-hero .tn-ff-hero-art{object-position:38% 25%}#tn-ff-hero::after{background:linear-gradient(180deg,transparent 0%,#18171320 28%,#181713df 62%,#181713fa 100%)}#tn-ff-hero .tn-season-copy{width:100%;max-width:100%}}
