@@ -83,7 +83,7 @@ export async function onRequest({request,env}){
     if(!p||(await stockState(env.DB)).has('diamonds'))return json({error:'Paquete piloto o categoría de diamantes desactivado.'},409);
     await env.DB.prepare('CREATE TABLE IF NOT EXISTS ciru_price_settings (category TEXT PRIMARY KEY, margin INTEGER NOT NULL)').run();
     const row=await env.DB.prepare("SELECT margin FROM ciru_price_settings WHERE category='diamonds'").first();
-    if(!hexzQuote(market,110,b.rate,p.cents,row?.margin??10))return json({error:'El paquete piloto no tiene saldo, stock o margen suficiente con esa tasa.'},409);
+    if(!hexzQuote(market,110,b.rate,p.cents,row?.margin??10))return json({error:'El paquete piloto no tiene saldo, stock o un precio dentro del límite de US$3.'},409);
    }
    await setHexzSettings(env.DB,b.mode,b.rate);
    return json({ok:true,settings:await hexzSettings(env.DB)});
