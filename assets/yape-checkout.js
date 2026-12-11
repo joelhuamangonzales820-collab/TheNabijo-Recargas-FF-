@@ -12,6 +12,7 @@ function forget(){try{sessionStorage.removeItem(storage)}catch{}}
 // The catalogue, order and payment all use integer cents. Never round soles.
 function matchesBase(o,expected){const base=o.baseCent??o.cents,discount=o.discountCent??0;return Number.isSafeInteger(expected)&&expected>0&&base===expected&&Number.isSafeInteger(o.cents)&&o.cents>0&&Number.isSafeInteger(discount)&&discount>=0&&o.cents===base-discount&&(discount===0||!!o.campaign)}
 function priceConflict(o,expected){show('El precio del pedido no coincide con el catálogo. No realices la transferencia. Si todavía no pagaste, cancela el pedido y vuelve a comprar. Si ya pagaste, contacta con soporte.');const summary=node('div',undefined,'yp-summary');summary.append(node('p','Precio seleccionado'),node('strong','S/ '+(expected/100).toFixed(2)),node('p','Importe del pedido anterior: S/ '+(o.cents/100).toFixed(2)));section.append(summary);if(o.paidDeclared!==true)cancelOrderOption(o);}
+function securityMessage(el,e){if(typeof window.showSecuritySupport==='function')window.showSecuritySupport(el,e);else el.textContent=e?.message||'Contacta a soporte antes de volver a pagar.'}
 function node(tag,text,cls){const el=document.createElement(tag);if(text!==undefined)el.textContent=text;if(cls)el.className=cls;return el}
 const style=node('style');
 style.textContent=`
@@ -180,7 +181,7 @@ function walletOption(o,label='PAGAR CON SALDO DE MI BILLETERA'){
         const box=node('div',undefined,'yp-summary');box.append(node('p','Saldo disponible: S/ '+(e.balanceCent/100).toFixed(2)),node('p','Te falta'),node('strong','S/ '+(e.missingCent/100).toFixed(2)));section.append(box);
         const go=node('button','RECARGAR SALDO POR YAPE','yp-primary');go.type='button';go.onclick=()=>{location.href='/billetera.html?recargar=1&faltante='+encodeURIComponent(e.missingCent)};section.append(go,node('p','La recarga se acredita después de la revisión. Después podrás volver a la tienda y completar tu compra con saldo.'));
         const back=node('button','VOLVER AL PAGO','yp-wallet');back.type='button';back.onclick=()=>{render(o)};section.append(back);cancelOrderOption(o);
-      }else{window.showSecuritySupport(msg,e);button.disabled=false}
+      }else{securityMessage(msg,e);button.disabled=false}
     }}
     finally{if(my===epoch)setBusy(false)}
   };
@@ -240,7 +241,7 @@ function renderYapeCode(o){
   form.onsubmit=async e=>{
     e.preventDefault();if(busy||submit.disabled)return;if(Date.now()>=o.expires){expire(o);return}submit.disabled=true;setBusy(true);const my=epoch;status.textContent='En revisión · verificando tu pago automáticamente…';
     try{const result=await call({action:'submit',orderId:o.orderId,code:input.value.trim()});forget();if(my!==epoch)return;showTracking(o,result.status,null,null,result.message);if(['review','paid'].includes(result.status))void followAutomatic(o,my,result.status)}
-    catch(e){if(my===epoch){window.showSecuritySupport(status,e);submit.disabled=false}}
+    catch(e){if(my===epoch){securityMessage(status,e);submit.disabled=false}}
     finally{if(my===epoch)setBusy(false)}
   };
   startCountdown(o,timer,clock);
@@ -267,7 +268,7 @@ pay.onclick=async()=>{
     if(my!==epoch||!dialog.open)return;
     if(!matchesBase(o,expectedBaseCents)){priceConflict(o,expectedBaseCents);return;}
     price.textContent='S/ '+(o.cents/100).toFixed(2);render(o);
-  }catch(e){if(my===epoch){show(e.message);if(e.code==='SECURITY_LOCK'){const help=node('div');window.showSecuritySupport(help,e);section.replaceChildren(help)}else if(e.code==='AMOUNT_BUSY'&&!walletOnly){const useWallet=node('button','COMPRAR CON MI SALDO SIN ESPERAR','yp-primary');useWallet.type='button';useWallet.onclick=()=>{if(!busy&&my===epoch){useWallet.disabled=true;void startCheckout(true)}};section.append(useWallet)}else if(e.code==='INSUFFICIENT_BALANCE'&&walletOnly){const link=node('a','Recargar mi billetera');link.href='/billetera.html?recargar=1';section.append(link)}pay.disabled=false}}
+  }catch(e){if(my===epoch){show(e.message);if(e.code==='SECURITY_LOCK'){const help=node('div');securityMessage(help,e);section.replaceChildren(help)}else if(e.code==='AMOUNT_BUSY'&&!walletOnly){const useWallet=node('button','COMPRAR CON MI SALDO SIN ESPERAR','yp-primary');useWallet.type='button';useWallet.onclick=()=>{if(!busy&&my===epoch){useWallet.disabled=true;void startCheckout(true)}};section.append(useWallet)}else if(e.code==='INSUFFICIENT_BALANCE'&&walletOnly){const link=node('a','Recargar mi billetera');link.href='/billetera.html?recargar=1';section.append(link)}pay.disabled=false}}
   finally{if(my===epoch)setBusy(false)}
   }
   await startCheckout();

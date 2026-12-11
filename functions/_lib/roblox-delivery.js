@@ -79,7 +79,7 @@ export async function syncRoblox(env,row,lease){
  const r=await read(key,'/api/v1/orders/'+encodeURIComponent(row.remote_id)),remote=r.data?.order;
  if(!r.ok||!remote||remote.id!==row.remote_id)throw Error('Remote order unavailable');
  let next=robloxDeliveryState(remote,row);
- if(row.state==='needs_review')next='needs_review';
+ if(row.state==='needs_review'||(row.state==='delivered'&&next!=='delivered'))next='needs_review';
  const basis=await env.DB.prepare('SELECT rate,quoted_cent FROM hexz_order_cost_basis WHERE order_id=?').bind(row.order_id).first();
  const cost=remote.currency==='USD'?hexzCost(remote.total_amount,basis?.rate):null;
  if(next==='delivered'&&(!cost||cost>basis.quoted_cent))next='needs_review';
