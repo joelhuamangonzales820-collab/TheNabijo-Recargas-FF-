@@ -629,6 +629,7 @@ export async function onRequest({request,env,waitUntil}){
       return json({...result,ok:true,orderId:id,status:'paid',balanceCent:await balance(env.DB,u.sub)});
     }
     if(body.action==='start'){
+      if(body.game==='roblox')return json({error:'Compras de Roblox aún desactivadas. No realices pagos.',code:'ROBLOX_DELIVERY_PENDING'},409);
       if(body.game==='super-sus'){
        const requestedSus=susProduct(susId(body.product));
        if(requestedSus&&(await susStockState(env.DB)).has(requestedSus.category))return json({error:'Esta categoría de Super Sus está en mantenimiento. No realices pagos.',code:'SUPER_SUS_MAINTENANCE'},409);
