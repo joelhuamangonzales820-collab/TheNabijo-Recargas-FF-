@@ -138,6 +138,15 @@ if(!await db.prepare("SELECT 1 FROM catalog_migrations WHERE name='only-passes-d
  db.prepare("INSERT OR IGNORE INTO catalog_migrations(name) VALUES('only-passes-diamonds-other-dec07')")
  ]);
 }
+// Owner requested reopening direct sales and pausing gift categories on Dec 10.
+// One-time transaction; preserve later admin edits, emergency pause and provider checks.
+await db.prepare("CREATE TABLE IF NOT EXISTS store_sales_pause (id INTEGER PRIMARY KEY CHECK(id=1), paused INTEGER NOT NULL CHECK(paused IN (0,1)))").run();
+await db.batch([
+ ...[['diamonds',0],['passes',1],['fragments',1],['crates',1],['maxeo',1]].map(([group,paused])=>db.prepare("INSERT INTO store_stock(stock_group,paused) SELECT ?,? WHERE NOT EXISTS(SELECT 1 FROM catalog_migrations WHERE name='direct-sales-dec10-v1') ON CONFLICT(stock_group) DO UPDATE SET paused=excluded.paused").bind(group,paused)),
+ db.prepare("UPDATE catalog SET active=1 WHERE id BETWEEN 1 AND 6 AND cents>0 AND (name LIKE '%diamantes' OR name LIKE 'diamantes%') AND NOT EXISTS(SELECT 1 FROM catalog_migrations WHERE name='direct-sales-dec10-v1')"),
+ db.prepare("INSERT INTO store_sales_pause(id,paused) SELECT 1,0 WHERE NOT EXISTS(SELECT 1 FROM catalog_migrations WHERE name='direct-sales-dec10-v1') ON CONFLICT(id) DO UPDATE SET paused=0"),
+ db.prepare("INSERT OR IGNORE INTO catalog_migrations(name) VALUES('direct-sales-dec10-v1')")
+]);
 return (await db.prepare('SELECT c.*,g.category AS saved_category,u.sku,u.min_qty,u.max_qty FROM catalog c LEFT JOIN catalog_categories g ON g.product_id=c.id LEFT JOIN catalog_units u ON u.product_id=c.id ORDER BY c.id').all()).results.map(p=>({...p,category:effectiveCategory(p),unit:['evo-token','evo-crate'].includes(p.sku)}))}
 export async function onRequestGet({env}){
  try{
