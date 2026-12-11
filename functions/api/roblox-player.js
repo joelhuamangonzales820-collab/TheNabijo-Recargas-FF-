@@ -57,7 +57,7 @@ async function readProfilePage(id,username,fetcher){
 export async function lookupRoblox(username,fetcher=fetch){
  const request=async(url,options={})=>{
   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),8000);
-  try{const r=await fetcher(url,{...options,headers:{Accept:'application/json',...options.headers},redirect:'error',signal:controller.signal});if(!r.ok)throw Error('roblox_http_'+r.status);return await r.json()}finally{clearTimeout(timer)}
+  try{const r=await fetcher(url,{...options,headers:{Accept:'application/json',...options.headers},redirect:'manual',signal:controller.signal});if(!r.ok)throw Error('roblox_http_'+r.status);return await r.json()}finally{clearTimeout(timer)}
  };
  const exact=u=>typeof u?.name==='string'&&u.name.toLowerCase()===username.toLowerCase()&&Number.isSafeInteger(u.id)&&u.id>0;
  let u;
@@ -131,7 +131,9 @@ export async function confirmRobloxOpenCloud(env,profile,username,fetcher=fetch,
  if(!Number.isSafeInteger(profile?.id)||profile.id<=0)return fail('OC_ID_INVALID');
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),8000);
  try{
-  const r=await fetcher('https://apis.roblox.com/cloud/v2/users/'+profile.id,{headers:{Accept:'application/json','x-api-key':key.trim()},redirect:'error',signal:controller.signal});
+  const r=await fetcher('https://apis.roblox.com/cloud/v2/users/'+profile.id,{headers:{Accept:'application/json','x-api-key':key.trim()},redirect:'manual',signal:controller.signal});
+  // Manual redirect mode works on older Workers compatibility dates and never forwards the API key.
+  if(r.status>=300&&r.status<400)return fail('OC_REDIRECT_'+r.status);
   if(!r.ok)return fail('OC_HTTP_'+r.status);
   let data;try{data=await r.json()}catch{return fail('OC_INVALID_JSON')}
   const confirmed=parseOpenCloudUser(data,profile.id,username);
@@ -161,7 +163,7 @@ export async function lookupSupplierRoblox(env,username,amount,request=read){
  for(const value of [p.avatar,p.avatar_url,p.avatarUrl,p.image_url]){try{const u=new URL(value);if(u.protocol==='https:'&&(u.hostname==='rbxcdn.com'||u.hostname.endsWith('.rbxcdn.com'))&&!u.username&&!u.password){avatar=u.href;break}}catch{}}
  if(!avatar&&Number.isSafeInteger(id)&&id>0){
   const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),4000);
-  try{const res=await fetch('https://thumbnails.roblox.com/v1/users/avatar-headshot?userIds='+id+'&size=150x150&format=Png&isCircular=false',{signal:ctrl.signal,redirect:'error'});if(res.ok){const data=await res.json(),t=data.data?.find(x=>x.targetId===id&&x.state==='Completed'),u=new URL(t?.imageUrl||'');if(u.protocol==='https:'&&(u.hostname==='rbxcdn.com'||u.hostname.endsWith('.rbxcdn.com'))&&!u.username&&!u.password)avatar=u.href}}catch{}finally{clearTimeout(timer)}
+  try{const res=await fetch('https://thumbnails.roblox.com/v1/users/avatar-headshot?userIds='+id+'&size=150x150&format=Png&isCircular=false',{signal:ctrl.signal,redirect:'manual'});if(res.ok){const data=await res.json(),t=data.data?.find(x=>x.targetId===id&&x.state==='Completed'),u=new URL(t?.imageUrl||'');if(u.protocol==='https:'&&(u.hostname==='rbxcdn.com'||u.hostname.endsWith('.rbxcdn.com'))&&!u.username&&!u.password)avatar=u.href}}catch{}finally{clearTimeout(timer)}
  }
  return {id:Number.isSafeInteger(id)&&id>0?id:null,username:handle,name:name.trim().slice(0,120),avatar,explicitUsername:typeof p.username==='string'||typeof p.user_name==='string'};
 }
@@ -209,9 +211,9 @@ export async function onRequestPost({request,env}){
   if(robloxPilotEnabled(env,false,pid)){
    const diagnostic={};
    const quote=await robloxPreflight(env,robloxProduct(pid),username,undefined,{profile,diagnostic});
-   if(quote)return reply({status:'valid',id:quote.accountId,username:quote.username,name:quote.name,avatar:profile.avatar,identityConfirmed:true,checkoutEnabled:true,supplierValidation:quote.supplierValidation,verifierVersion:'rb-20261211-v5'});
-   return reply({status:profile.locatedOnly?'located':'valid',...profile,checkoutEnabled:false,verificationReason:!profile.identityConfirmed&&cloudDiagnostic.reason&&cloudDiagnostic.reason!=='OC_OK'?cloudDiagnostic.reason:(diagnostic.reason||'CHECK_UNAVAILABLE'),verifierVersion:'rb-20261211-v5'});
+   if(quote)return reply({status:'valid',id:quote.accountId,username:quote.username,name:quote.name,avatar:profile.avatar,identityConfirmed:true,checkoutEnabled:true,supplierValidation:quote.supplierValidation,verifierVersion:'rb-20261211-v6'});
+   return reply({status:profile.locatedOnly?'located':'valid',...profile,checkoutEnabled:false,verificationReason:!profile.identityConfirmed&&cloudDiagnostic.reason&&cloudDiagnostic.reason!=='OC_OK'?cloudDiagnostic.reason:(diagnostic.reason||'CHECK_UNAVAILABLE'),verifierVersion:'rb-20261211-v6'});
   }
-  return reply({status:profile.locatedOnly?'located':'valid',...profile,checkoutEnabled:false,verificationReason:'CHECKOUT_PAUSED',verifierVersion:'rb-20261211-v5'});
+  return reply({status:profile.locatedOnly?'located':'valid',...profile,checkoutEnabled:false,verificationReason:'CHECKOUT_PAUSED',verifierVersion:'rb-20261211-v6'});
  }catch(e){const reason=String(e?.message||'').match(/^(roblox_http_\d{3}|invalid_lookup_response|invalid_search_response|exact_lookup_unavailable|invalid_profile_response|supplier_not_connected|supplier_catalog_unavailable|supplier_target_unconfirmed|supplier_lookup_unavailable|supplier_validation_unconfirmed|supplier_validation_not_supported|supplier_username_mismatch|supplier_name_missing)$/)?.[0]||'request_failed';console.warn('roblox_verify_failure',stage,reason);return reply({error:stage==='rate_limit'?'Verificador temporalmente no disponible. (V02)':'No pudimos comprobar tu cuenta en este momento. Intenta nuevamente. (V04)'},503)}
 }
