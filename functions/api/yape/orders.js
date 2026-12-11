@@ -1,3 +1,4 @@
+import {susStockState} from '../../_lib/super-sus-stock.js';
 import {purchaseReceipt} from '../../_lib/purchase-receipt.js';
 import {superSusYapeGate} from '../../_lib/super-sus-yape.js';
 import {susId,susProduct,isSusId,susSchema,susMode,susPreflight} from '../../_lib/super-sus-delivery.js';
@@ -629,6 +630,8 @@ export async function onRequest({request,env,waitUntil}){
     }
     if(body.action==='start'){
       if(body.game==='super-sus'){
+       const requestedSus=susProduct(susId(body.product));
+       if(requestedSus&&(await susStockState(env.DB)).has(requestedSus.category))return json({error:'Esta categoría de Super Sus está en mantenimiento. No realices pagos.',code:'SUPER_SUS_MAINTENANCE'},409);
        if(body.preview===true){const result=superSusYapeGate(body);return json(result.body,result.status);}
        const pid=susId(body.product),p=susProduct(pid);
        if(!p||!/^\d{1,24}$/.test(typeof body.playerId==='string'?body.playerId:'')||body.expectedBaseCents!==p.cents||body.quantity!==1)return json({error:'Producto, ID o precio inválido.'},409);
@@ -644,7 +647,7 @@ export async function onRequest({request,env,waitUntil}){
        if(walletOnly&&await balance(env.DB,u.sub)<total)return json({error:'Saldo insuficiente',code:'INSUFFICIENT_BALANCE'},409);
        const id=crypto.randomUUID(),createdAt=Date.now(),expires=createdAt+TTL,productName='Super Sus · '+p.name;
        const statements=[
-        env.DB.prepare("INSERT INTO yape_orders(id,user_id,product_id,product_name,player_id,nickname,cents,created,expires) SELECT ?,?,?,?,?,?,?,?,? WHERE (SELECT COUNT(*) FROM yape_orders WHERE user_id=? AND created>?)<5 AND ("+amountFree+" OR ?=1) AND "+unlockedSQL+" AND NOT EXISTS(SELECT 1 FROM ciru_emergency_pause WHERE id=1 AND paused=1) AND NOT EXISTS(SELECT 1 FROM store_maintenance WHERE id=1 AND enabled=1)").bind(id,u.sub,pid,productName,body.playerId,q.name,total,createdAt,expires,u.sub,createdAt-TTL,total,createdAt,createdAt,walletOnly?1:0,u.sub,createdAt),
+        env.DB.prepare("INSERT INTO yape_orders(id,user_id,product_id,product_name,player_id,nickname,cents,created,expires) SELECT ?,?,?,?,?,?,?,?,? WHERE (SELECT COUNT(*) FROM yape_orders WHERE user_id=? AND created>?)<5 AND ("+amountFree+" OR ?=1) AND "+unlockedSQL+" AND NOT EXISTS(SELECT 1 FROM ciru_emergency_pause WHERE id=1 AND paused=1) AND NOT EXISTS(SELECT 1 FROM store_maintenance WHERE id=1 AND enabled=1) AND NOT EXISTS(SELECT 1 FROM super_sus_stock WHERE stock_group=? AND paused=1)").bind(id,u.sub,pid,productName,body.playerId,q.name,total,createdAt,expires,u.sub,createdAt-TTL,total,createdAt,createdAt,walletOnly?1:0,u.sub,createdAt,p.category),
         env.DB.prepare("INSERT INTO super_sus_orders(order_id,product_id,hexz_product_id,rate,quoted_cent) SELECT id,?,?,?,? FROM yape_orders WHERE id=? AND changes()=1").bind(pid,q.pid,q.rate,q.cost,id)
        ];
        if(walletOnly)statements.push(env.DB.prepare("INSERT INTO yape_closed_windows(order_id,closed_at) SELECT id,created-1 FROM yape_orders WHERE id=?").bind(id));
