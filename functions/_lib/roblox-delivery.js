@@ -61,12 +61,20 @@ export async function robloxPreflight(env,p,username,rate,{profile:knownProfile=
   const q=await robloxMarket(env,p,rate??(await hexzSettings(env.DB)).rate);
   if(!q)return fail('HEXZ_OFFER_UNAVAILABLE');
   const v=await read(q.key,'/api/v1/player/validate',{product_id:q.pid,target_payload:{[q.field]:profile.username}});
-  if(v.ok&&v.data?.status==='unverified'&&v.data.reason==='not_supported'&&env.ROBLOX_ALLOW_UNSUPPORTED_VALIDATION==='true'&&!profile.openCloudConfirmed)profile=await confirmRobloxOpenCloud(env,profile,username)||profile;
   const unsupported=v.ok&&v.data?.status==='unverified'&&v.data?.reason==='not_supported';
-  // Optional validation only when explicitly enabled by the merchant AND independently
-  // confirmed through authenticated Roblox Open Cloud; never allow invalid or ambiguous results.
-  const independent=unsupported&&env.ROBLOX_ALLOW_UNSUPPORTED_VALIDATION==='true'&&profile.identityConfirmed===true&&profile.openCloudConfirmed===true;
   const legacy=unsupported&&proven&&q.pid===proof.product_id;
+  const optionalEnabled=env.ROBLOX_ALLOW_UNSUPPORTED_VALIDATION===true||(typeof env.ROBLOX_ALLOW_UNSUPPORTED_VALIDATION==='string'&&env.ROBLOX_ALLOW_UNSUPPORTED_VALIDATION.trim().toLowerCase()==='true');
+  // Require explicit merchant opt-in and official Open Cloud identity; never accept an invalid supplier response.
+  if(unsupported&&!legacy){
+   if(!optionalEnabled)return fail('ROBLOX_OPTIONAL_VALIDATION_DISABLED');
+   if(!profile.openCloudConfirmed){
+    const cloudDiagnostic={};
+    const confirmed=await confirmRobloxOpenCloud(env,profile,username,fetch,cloudDiagnostic);
+    if(!confirmed)return fail(cloudDiagnostic.reason||'ROBLOX_IDENTITY_UNCONFIRMED');
+    profile=confirmed;
+   }
+  }
+  const independent=unsupported&&optionalEnabled&&profile.identityConfirmed===true&&profile.openCloudConfirmed===true;
   if(!robloxValidationMatches(v,profile)&&!independent&&!legacy)return fail(unsupported?'HEXZ_VALIDATION_UNSUPPORTED':v.data?.status==='invalid'?'HEXZ_RECIPIENT_INVALID':'HEXZ_VALIDATION_UNCONFIRMED');
   return {...q,username:profile.username,accountId:profile.id,name:profile.identityConfirmed&&profile.name?profile.name:profile.username,supplierValidation:unsupported?'not_supported':'valid'};
  }catch{return fail('CHECK_UNAVAILABLE')}
