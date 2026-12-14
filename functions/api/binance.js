@@ -88,6 +88,35 @@ async function readDiagnostic(env){
  }catch(e){return json({...base,connected:false,stage,pingStatus,errorType:diagnosticError(e),reason:'DIAGNOSTIC_REQUEST_FAILED'},502)}
 }
 
+// Diagnostic bridge only: accept signed aggregate counts, not payment claims.
+const reportFields=['transactionId','orderId','amount','currency','transactionTime','note','remark','memo','receiverId','receiverName'];
+async function bridgeSchema(db){
+ await db.prepare("CREATE TABLE IF NOT EXISTS binance_bridge_report (id INTEGER PRIMARY KEY CHECK(id=1), reported_at INTEGER NOT NULL, report TEXT NOT NULL)").run();
+}
+async function bridgeReport(request,env,key,ts,sig){
+ if(!env.DB)return json({error:'Base de datos no disponible'},503);
+ const size=Number(request.headers.get('Content-Length')||0);
+ if(size>4096)return json({error:'Informe demasiado grande'},413);
+ const raw=await request.text();
+ if(raw.length>4096)return json({error:'Informe demasiado grande'},413);
+ const valid=await crypto.subtle.verify('HMAC',key,Uint8Array.from(sig.match(/../g),x=>parseInt(x,16)),new TextEncoder().encode('binance-report-v1\n'+ts+'\n'+raw));
+ if(!valid)return json({error:'Autenticacion invalida'},403);
+ let x;try{x=JSON.parse(raw)}catch{return json({error:'Informe invalido'},400)}
+ const bounded=(n,max)=>Number.isInteger(n)&&n>=0&&n<=max;
+ if(!x||!bounded(x.transactions,100)||!bounded(x.matchingRecipient,x.transactions)||!x.fields||reportFields.some(k=>!bounded(x.fields[k],x.matchingRecipient)))return json({error:'Informe invalido'},400);
+ const report={transactions:x.transactions,matchingRecipient:x.matchingRecipient,fields:Object.fromEntries(reportFields.map(k=>[k,x.fields[k]]))};
+ await bridgeSchema(env.DB);
+ const saved=await env.DB.prepare("INSERT INTO binance_bridge_report(id,reported_at,report) VALUES(1,?,?) ON CONFLICT(id) DO UPDATE SET reported_at=excluded.reported_at,report=excluded.report WHERE excluded.reported_at>binance_bridge_report.reported_at").bind(Number(ts),JSON.stringify(report)).run();
+ if(saved.meta.changes!==1)return json({error:'Informe repetido o anterior'},409);
+ return json({ok:true,bridge:'authenticated',reportAccepted:true,paymentsEnabled:false});
+}
+async function bridgeStatus(env){
+ if(!env.DB)return json({error:'Base de datos no disponible'},503);
+ await bridgeSchema(env.DB);
+ const row=await env.DB.prepare('SELECT reported_at,report FROM binance_bridge_report WHERE id=1').first();
+ return json({mode:'bridge-report',configured:/^[a-f0-9]{64}$/i.test(env.BINANCE_BRIDGE_SECRET||''),reportReceived:!!row,reportedAt:row?.reported_at||null,report:row?JSON.parse(row.report):null,paymentsEnabled:false});
+}
+
 export async function onRequest({request,env}){
  if(new URL(request.url).origin!==ORIGIN)return json({error:'Origen no autorizado'},403);
  if(request.method==='GET'&&new URL(request.url).searchParams.get('view')==='quote'){
@@ -96,6 +125,7 @@ export async function onRequest({request,env}){
  if(request.method==='GET'){
   if(!await ownerSession(request,env))return json({error:'Acceso exclusivo del propietario'},403);
   if(new URL(request.url).searchParams.get('view')==='read-test')return readDiagnostic(env);
+  if(new URL(request.url).searchParams.get('view')==='bridge-status')return bridgeStatus(env);
   return json({mode:'bridge-diagnostic',configured:/^[a-f0-9]{64}$/i.test(env.BINANCE_BRIDGE_SECRET||''),paymentsEnabled:false});
  }
  if(request.method!=='POST')return json({error:'Metodo no permitido'},405);
@@ -106,6 +136,7 @@ export async function onRequest({request,env}){
  try{
   const enc=new TextEncoder();
   const key=await crypto.subtle.importKey('raw',enc.encode(secret),{name:'HMAC',hash:'SHA-256'},false,['verify']);
+  if(new URL(request.url).searchParams.get('view')==='bridge-report')return await bridgeReport(request,env,key,ts,sig);
   const valid=await crypto.subtle.verify('HMAC',key,Uint8Array.from(sig.match(/../g),x=>parseInt(x,16)),enc.encode('binance-health-v1\n'+ts));
   if(!valid)return json({error:'Autenticacion invalida'},403);
   return json({ok:true,bridge:'authenticated',paymentsEnabled:false});
