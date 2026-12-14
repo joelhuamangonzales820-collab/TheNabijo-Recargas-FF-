@@ -20,7 +20,7 @@ async function previewSchema(db){
  await db.prepare("CREATE TABLE IF NOT EXISTS binance_preview_quotes(order_id TEXT PRIMARY KEY, user_id TEXT NOT NULL, note TEXT NOT NULL UNIQUE, amount_minor INTEGER NOT NULL CHECK(amount_minor>0), rate REAL NOT NULL CHECK(rate>0), rate_date TEXT NOT NULL, created INTEGER NOT NULL, expires INTEGER NOT NULL)").run();
 }
 async function currentRate(){
- const response=await fetch('https://api.frankfurter.dev/v2/rate/usd/pen',{signal:AbortSignal.timeout(6000),headers:{Accept:'application/json'},cf:{cacheTtl:300,cacheEverything:true}});
+ const response=await diagnosticFetch('https://api.frankfurter.dev/v2/rate/usd/pen',{Accept:'application/json'},10000);
  if(!response.ok)throw Error('FX unavailable');
  const x=await response.json(),observed=Date.parse(x.date+'T00:00:00Z');
  if(x.base!=='USD'||x.quote!=='PEN'||!Number.isFinite(x.rate)||x.rate<1||x.rate>10||!/^\d{4}-\d{2}-\d{2}$/.test(x.date)||!Number.isFinite(observed)||observed>Date.now()+86400000||Date.now()-observed>7*86400000)throw Error('Invalid or stale FX');
@@ -223,7 +223,7 @@ export async function onRequest({request,env}){
   return json({mode:'bridge-diagnostic',configured:/^[a-f0-9]{64}$/i.test(env.BINANCE_BRIDGE_SECRET||''),paymentsEnabled:false});
  }
  if(request.method!=='POST')return json({error:'Metodo no permitido'},405);
- if(new URL(request.url).searchParams.get('view')==='check-preview')return checkPreview(request,env);
+ if(new URL(request.url).searchParams.get('view')==='check-preview'){try{return await checkPreview(request,env)}catch{return json({error:'No se pudo comprobar la operación. Si ya pagaste, no repitas el pago y consulta soporte.'},503)}}
  const secret=env.BINANCE_BRIDGE_SECRET||'';
  if(!/^[a-f0-9]{64}$/i.test(secret))return json({error:'Puente no configurado'},503);
  const ts=request.headers.get('X-Bridge-Timestamp')||'',sig=request.headers.get('X-Bridge-Signature')||'';
