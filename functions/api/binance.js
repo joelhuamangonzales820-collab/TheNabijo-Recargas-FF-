@@ -49,26 +49,43 @@ async function preview(request,env){
 }
 
 // Owner-only read test. Never return credentials, raw payments or personal details.
+// Use manual redirects for compatibility with older Workers runtime dates. Never forward credentials.
+async function diagnosticFetch(url,headers,timeout=12000){
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeout);
+ try{return await fetch(url,{method:'GET',headers,redirect:'manual',signal:controller.signal})}
+ finally{clearTimeout(timer)}
+}
+function diagnosticError(e){
+ const name=String(e?.name||'Error');
+ return ['TypeError','AbortError','TimeoutError','NotSupportedError','DataError','OperationError','InvalidAccessError'].includes(name)?name:'Error';
+}
 async function readDiagnostic(env){
  const configured=Boolean(env.BINANCE_API_KEY&&env.BINANCE_API_SECRET);
- const base={mode:'read-diagnostic',configured,paymentsEnabled:false};
+ const base={mode:'read-diagnostic',version:2,configured,paymentsEnabled:false};
  if(!configured)return json({...base,connected:false,reason:'MISSING_SECRETS'},503);
+ let stage='public-ping',pingStatus=null;
  try{
-  const params=new URLSearchParams({limit:'20',recvWindow:'5000',timestamp:String(Date.now())});
+  const ping=await diagnosticFetch('https://api.binance.com/api/v3/ping',{Accept:'application/json'});
+  pingStatus=ping.status;
+  if(!ping.ok)return json({...base,connected:false,stage,pingStatus,reason:pingStatus===451?'REGION_RESTRICTED':'PUBLIC_ENDPOINT_REJECTED'},502);
+  stage='sign-request';
+  const params=new URLSearchParams({limit:'20',recvWindow:'10000',timestamp:String(Date.now())});
   const enc=new TextEncoder(),key=await crypto.subtle.importKey('raw',enc.encode(env.BINANCE_API_SECRET),{name:'HMAC',hash:'SHA-256'},false,['sign']);
   const sig=Array.from(new Uint8Array(await crypto.subtle.sign('HMAC',key,enc.encode(params.toString()))),b=>b.toString(16).padStart(2,'0')).join('');
-  const response=await fetch('https://api.binance.com/sapi/v1/pay/transactions?'+params.toString()+'&signature='+sig,{method:'GET',headers:{'X-MBX-APIKEY':env.BINANCE_API_KEY,Accept:'application/json'},redirect:'error',signal:AbortSignal.timeout(8000)});
+  stage='signed-request';
+  const response=await diagnosticFetch('https://api.binance.com/sapi/v1/pay/transactions?'+params.toString()+'&signature='+sig,{'X-MBX-APIKEY':env.BINANCE_API_KEY,Accept:'application/json'});
+  stage='decode-response';
   let result;try{result=await response.json()}catch{}
   const code=String(result?.code??'');
   if(!response.ok||code!=='000000'||result?.success!==true||!Array.isArray(result.data)){
-   return json({...base,connected:false,upstreamStatus:response.status,upstreamCode:/^-?\d{1,10}$/.test(code)?code:null,reason:'BINANCE_REJECTED_OR_UNAVAILABLE'},502);
+   return json({...base,connected:false,stage,pingStatus,upstreamStatus:response.status,upstreamCode:/^-?\d{1,10}$/.test(code)?code:null,reason:'BINANCE_REJECTED_OR_UNAVAILABLE'},502);
   }
   const rows=result.data.filter(x=>x&&typeof x==='object');
   const incoming=rows.filter(x=>String(x.receiverInfo?.binanceId??'')==='1035725945');
   const present=(x,k)=>Object.prototype.hasOwnProperty.call(x,k)&&x[k]!=null;
   const count=k=>incoming.filter(x=>present(x,k)).length;
-  return json({...base,connected:true,transactions:rows.length,matchingRecipient:incoming.length,fields:{transactionId:count('transactionId'),amount:count('amount'),currency:count('currency'),transactionTime:count('transactionTime'),note:count('note'),remark:count('remark'),memo:count('memo')},reason:incoming.length?'SCHEMA_CHECK_REQUIRED':'NO_MATCHING_INCOMING_SAMPLE'});
- }catch{return json({...base,connected:false,reason:'NETWORK_OR_TIMEOUT'},502)}
+  return json({...base,connected:true,pingStatus,transactions:rows.length,matchingRecipient:incoming.length,fields:{transactionId:count('transactionId'),amount:count('amount'),currency:count('currency'),transactionTime:count('transactionTime'),note:count('note'),remark:count('remark'),memo:count('memo')},reason:incoming.length?'SCHEMA_CHECK_REQUIRED':'NO_MATCHING_INCOMING_SAMPLE'});
+ }catch(e){return json({...base,connected:false,stage,pingStatus,errorType:diagnosticError(e),reason:'DIAGNOSTIC_REQUEST_FAILED'},502)}
 }
 
 export async function onRequest({request,env}){
