@@ -1,8 +1,58 @@
 import {ownerSession} from './ciru.js';
 const ORIGIN='https://thenabijo.pages.dev';
 const json=(body,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','X-Robots-Tag':'noindex, nofollow'}});
+
+// Preview quotations are owned by the authenticated store customer and locked for the order window.
+const un64=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/').padEnd(Math.ceil(s.length/4)*4,'=')),c=>c.charCodeAt(0));
+async function customerSession(request,env){
+ try{
+  if(!env.SESSION_SECRET||env.SESSION_SECRET.length<32)return null;
+  const token=request.headers.get('Cookie')?.split(';').map(s=>s.trim()).find(s=>s.startsWith('session='))?.slice(8);
+  const [p,h,...rest]=token.split('.');
+  const enc=new TextEncoder(),key=await crypto.subtle.importKey('raw',enc.encode(env.SESSION_SECRET),{name:'HMAC',hash:'SHA-256'},false,['verify']);
+  if(rest.length||!await crypto.subtle.verify('HMAC',key,un64(h),enc.encode(p)))return null;
+  const u=JSON.parse(new TextDecoder().decode(un64(p)));
+  return typeof u.sub==='string'&&u.sub&&typeof u.email==='string'&&u.exp>Date.now()?u:null;
+ }catch{return null}
+}
+async function previewSchema(db){
+ await db.prepare("CREATE TABLE IF NOT EXISTS binance_preview_quotes(order_id TEXT PRIMARY KEY, user_id TEXT NOT NULL, note TEXT NOT NULL UNIQUE, amount_minor INTEGER NOT NULL CHECK(amount_minor>0), rate REAL NOT NULL CHECK(rate>0), rate_date TEXT NOT NULL, created INTEGER NOT NULL, expires INTEGER NOT NULL)").run();
+}
+async function currentRate(){
+ const response=await fetch('https://api.frankfurter.dev/v2/rate/usd/pen',{signal:AbortSignal.timeout(6000),headers:{Accept:'application/json'},cf:{cacheTtl:300,cacheEverything:true}});
+ if(!response.ok)throw Error('FX unavailable');
+ const x=await response.json(),observed=Date.parse(x.date+'T00:00:00Z');
+ if(x.base!=='USD'||x.quote!=='PEN'||!Number.isFinite(x.rate)||x.rate<1||x.rate>10||!/^\d{4}-\d{2}-\d{2}$/.test(x.date)||!Number.isFinite(observed)||observed>Date.now()+86400000||Date.now()-observed>7*86400000)throw Error('Invalid or stale FX');
+ return {rate:x.rate,date:x.date};
+}
+async function preview(request,env){
+ if(!env.DB)return json({error:'Cotización no disponible.'},503);
+ const u=await customerSession(request,env);
+ if(!u)return json({error:'Inicia sesión para continuar.'},401);
+ const id=new URL(request.url).searchParams.get('orderId');
+ if(!/^[a-f0-9-]{36}$/i.test(id||''))return json({error:'Pedido inválido.'},400);
+ const now=Date.now();
+ const order=await env.DB.prepare("SELECT id,cents,expires FROM yape_orders WHERE id=? AND user_id=? AND status='awaiting' AND expires>? AND product_id>0 AND payment_id IS NULL").bind(id,u.sub,now).first();
+ if(!order||!Number.isSafeInteger(order.cents)||order.cents<=0)return json({error:'Pedido vencido o no disponible.'},409);
+ await previewSchema(env.DB);
+ let q=await env.DB.prepare('SELECT * FROM binance_preview_quotes WHERE order_id=? AND user_id=?').bind(id,u.sub).first();
+ if(!q){
+  const fx=await currentRate();
+  // The store catalogue is in PEN; use USD/PEN as a USDT reference, plus the existing 2% margin.
+  const amount=Math.ceil(order.cents*1.02/fx.rate);
+  const note='Nat_'+crypto.randomUUID().replace(/-/g,'').slice(0,16).toUpperCase();
+  await env.DB.prepare('INSERT OR IGNORE INTO binance_preview_quotes(order_id,user_id,note,amount_minor,rate,rate_date,created,expires) VALUES(?,?,?,?,?,?,?,?)').bind(id,u.sub,note,amount,fx.rate,fx.date,now,order.expires).run();
+  q=await env.DB.prepare('SELECT * FROM binance_preview_quotes WHERE order_id=? AND user_id=?').bind(id,u.sub).first();
+ }
+ if(!q||q.expires<=Date.now())return json({error:'Cotización vencida. No realices pagos.'},409);
+ return json({mode:'preview',paymentsEnabled:false,note:q.note,amount:(q.amount_minor/100).toFixed(2),rate:q.rate,rateDate:q.rate_date,expires:q.expires,receiver:{id:'1035725945',name:'TheNabijo'}});
+}
+
 export async function onRequest({request,env}){
  if(new URL(request.url).origin!==ORIGIN)return json({error:'Origen no autorizado'},403);
+ if(request.method==='GET'&&new URL(request.url).searchParams.get('view')==='quote'){
+  try{return await preview(request,env)}catch{return json({error:'No se pudo obtener una cotización vigente. No realices pagos.'},503)}
+ }
  if(request.method==='GET'){
   if(!await ownerSession(request,env))return json({error:'Acceso exclusivo del propietario'},403);
   return json({mode:'bridge-diagnostic',configured:/^[a-f0-9]{64}$/i.test(env.BINANCE_BRIDGE_SECRET||''),paymentsEnabled:false});
