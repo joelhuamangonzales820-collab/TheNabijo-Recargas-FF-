@@ -117,6 +117,75 @@ async function bridgeStatus(env){
  return json({mode:'bridge-report',configured:/^[a-f0-9]{64}$/i.test(env.BINANCE_BRIDGE_SECRET||''),reportReceived:!!row,reportedAt:row?.reported_at||null,report:row?JSON.parse(row.report):null,paymentsEnabled:false});
 }
 
+
+// Signed snapshots contain only transfers bearing a store-generated note.
+// Deliberately read-only until the incoming-payment mapping is tested end to end.
+const recipientId='1035725945';
+const validRef=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(x);
+function exactMinor(x){
+ if(typeof x!=='string'||!/^\d{1,10}(?:\.\d{1,18})?$/.test(x))return null;
+ const [whole,fraction='']=x.split('.');
+ if(/[1-9]/.test(fraction.slice(2)))return null;
+ const n=Number(whole)*100+Number((fraction+'00').slice(0,2));
+ return Number.isSafeInteger(n)&&n>0?n:null;
+}
+async function paymentSchema(db){
+ await previewSchema(db);
+ await db.batch([
+ db.prepare("CREATE TABLE IF NOT EXISTS binance_bridge_state(id INTEGER PRIMARY KEY CHECK(id=1), reported_at INTEGER NOT NULL, matched INTEGER NOT NULL)"),
+ db.prepare("CREATE TABLE IF NOT EXISTS binance_payment_evidence(transaction_id TEXT PRIMARY KEY, provider_order_id TEXT NOT NULL UNIQUE, order_id TEXT NOT NULL UNIQUE, note TEXT NOT NULL UNIQUE, amount_minor INTEGER NOT NULL, received INTEGER NOT NULL, observed INTEGER NOT NULL)"),
+ db.prepare("CREATE TABLE IF NOT EXISTS binance_preview_checks(order_id TEXT PRIMARY KEY, transaction_id TEXT NOT NULL UNIQUE, provider_order_id TEXT NOT NULL UNIQUE, checked_at INTEGER NOT NULL)")
+ ]);
+}
+async function paymentSnapshot(request,env,key,ts,sig){
+ if(!env.DB)return json({error:'Base de datos no disponible'},503);
+ const raw=await request.text();
+ if(raw.length>65536)return json({error:'Informe demasiado grande'},413);
+ const valid=await crypto.subtle.verify('HMAC',key,Uint8Array.from(sig.match(/../g),x=>parseInt(x,16)),new TextEncoder().encode('binance-payments-v1\n'+ts+'\n'+raw));
+ if(!valid)return json({error:'Autenticacion invalida'},403);
+ let x;try{x=JSON.parse(raw)}catch{return json({error:'Informe invalido'},400)}
+ if(!Array.isArray(x.payments)||x.payments.length>100)return json({error:'Informe invalido'},400);
+ await paymentSchema(env.DB);
+ const now=Date.now(),seen=new Set(),statements=[];
+ for(const p of x.payments){
+  if(!p||!validRef(p.transactionId)||!validRef(p.orderId)||p.receiverId!==recipientId||p.currency!=='USDT'||!/^Nat_[A-F0-9]{16}$/.test(p.note||'')||!Number.isSafeInteger(p.transactionTime)||p.transactionTime>now||p.transactionTime<now-86400000)continue;
+  const minor=exactMinor(p.amount);
+  if(minor===null||seen.has(p.transactionId))continue;
+  seen.add(p.transactionId);
+  statements.push(env.DB.prepare("INSERT OR IGNORE INTO binance_payment_evidence(transaction_id,provider_order_id,order_id,note,amount_minor,received,observed) SELECT ?,?,q.order_id,q.note,?,?,? FROM binance_preview_quotes q JOIN yape_orders o ON o.id=q.order_id AND o.user_id=q.user_id WHERE q.note=? AND q.amount_minor=? AND ? BETWEEN q.created AND q.expires AND o.product_id>0 AND o.status='awaiting' AND o.payment_id IS NULL").bind(p.transactionId,p.orderId,minor,p.transactionTime,now,p.note,minor,p.transactionTime));
+ }
+ const old=await env.DB.prepare("SELECT reported_at FROM binance_bridge_state WHERE id=1").first();
+ if(old&&old.reported_at>=Number(ts))return json({error:'Informe repetido o anterior'},409);
+ const saved=statements.length?await env.DB.batch(statements):[];
+ const matched=saved.reduce((n,z)=>n+(z.meta?.changes||0),0);
+ await env.DB.prepare("INSERT INTO binance_bridge_state(id,reported_at,matched) VALUES(1,?,?) ON CONFLICT(id) DO UPDATE SET reported_at=excluded.reported_at,matched=excluded.matched WHERE excluded.reported_at>binance_bridge_state.reported_at").bind(Number(ts),matched).run();
+ return json({ok:true,bridge:'authenticated',matched,paymentsEnabled:false});
+}
+async function checkPreview(request,env){
+ const u=await customerSession(request,env);
+ if(!u)return json({error:'Inicia sesión'},401);
+ if(!await ownerSession(request,env))return json({error:'Prueba privada del propietario. No realices pagos.'},403);
+ if(!env.DB)return json({error:'Base de datos no disponible'},503);
+ let x;try{x=await request.json()}catch{return json({error:'Solicitud invalida'},400)}
+ if(!/^[a-f0-9-]{36}$/i.test(x?.orderId||'')||!validRef(x?.providerOrderId))return json({error:'ID de orden inválido'},400);
+ await paymentSchema(env.DB);
+ const q=await env.DB.prepare("SELECT q.order_id,q.expires,o.status,o.payment_id FROM binance_preview_quotes q JOIN yape_orders o ON o.id=q.order_id AND o.user_id=q.user_id WHERE q.order_id=? AND q.user_id=?").bind(x.orderId,u.sub).first();
+ if(!q||q.expires<Date.now()||q.status!=='awaiting'||q.payment_id)return json({error:'Pedido vencido o no disponible'},409);
+ const state=await env.DB.prepare("SELECT reported_at FROM binance_bridge_state WHERE id=1").first();
+ if(!state||Date.now()-state.reported_at>90000)return json({ok:true,matched:false,reason:'BRIDGE_OFFLINE',message:'Puente sin conexión reciente. No realices pagos.',paymentsEnabled:false});
+ const payment=await env.DB.prepare("SELECT transaction_id,provider_order_id FROM binance_payment_evidence WHERE order_id=? AND provider_order_id=?").bind(x.orderId,x.providerOrderId).first();
+ if(!payment)return json({ok:true,matched:false,reason:'NO_MATCH',message:'No existe coincidencia exacta en el historial. No realices pagos.',paymentsEnabled:false});
+ await env.DB.prepare("INSERT OR IGNORE INTO binance_preview_checks(order_id,transaction_id,provider_order_id,checked_at) VALUES(?,?,?,?)").bind(x.orderId,payment.transaction_id,payment.provider_order_id,Date.now()).run();
+ const checked=await env.DB.prepare("SELECT order_id FROM binance_preview_checks WHERE order_id=? AND transaction_id=? AND provider_order_id=?").bind(x.orderId,payment.transaction_id,payment.provider_order_id).first();
+ return json({ok:true,matched:!!checked,reason:checked?'MATCHED_PREVIEW':'DUPLICATE',message:checked?'Coincidencia validada en prueba; no se ha aprobado ni enviado el pedido.':'Operación ya vinculada.',paymentsEnabled:false});
+}
+async function pilotStatus(env){
+ if(!env.DB)return json({error:'Base de datos no disponible'},503);
+ await paymentSchema(env.DB);
+ const state=await env.DB.prepare("SELECT reported_at,matched FROM binance_bridge_state WHERE id=1").first();
+ return json({mode:'payment-pilot',bridgeOnline:!!state&&Date.now()-state.reported_at<90000,lastSeen:state?.reported_at||null,matched:state?.matched||0,paymentsEnabled:false});
+}
+
 export async function onRequest({request,env}){
  if(new URL(request.url).origin!==ORIGIN)return json({error:'Origen no autorizado'},403);
  if(request.method==='GET'&&new URL(request.url).searchParams.get('view')==='quote'){
@@ -126,9 +195,11 @@ export async function onRequest({request,env}){
   if(!await ownerSession(request,env))return json({error:'Acceso exclusivo del propietario'},403);
   if(new URL(request.url).searchParams.get('view')==='read-test')return readDiagnostic(env);
   if(new URL(request.url).searchParams.get('view')==='bridge-status')return bridgeStatus(env);
+  if(new URL(request.url).searchParams.get('view')==='pilot-status')return pilotStatus(env);
   return json({mode:'bridge-diagnostic',configured:/^[a-f0-9]{64}$/i.test(env.BINANCE_BRIDGE_SECRET||''),paymentsEnabled:false});
  }
  if(request.method!=='POST')return json({error:'Metodo no permitido'},405);
+ if(new URL(request.url).searchParams.get('view')==='check-preview')return checkPreview(request,env);
  const secret=env.BINANCE_BRIDGE_SECRET||'';
  if(!/^[a-f0-9]{64}$/i.test(secret))return json({error:'Puente no configurado'},503);
  const ts=request.headers.get('X-Bridge-Timestamp')||'',sig=request.headers.get('X-Bridge-Signature')||'';
@@ -137,6 +208,7 @@ export async function onRequest({request,env}){
   const enc=new TextEncoder();
   const key=await crypto.subtle.importKey('raw',enc.encode(secret),{name:'HMAC',hash:'SHA-256'},false,['verify']);
   if(new URL(request.url).searchParams.get('view')==='bridge-report')return await bridgeReport(request,env,key,ts,sig);
+  if(new URL(request.url).searchParams.get('view')==='payment-snapshot')return await paymentSnapshot(request,env,key,ts,sig);
   const valid=await crypto.subtle.verify('HMAC',key,Uint8Array.from(sig.match(/../g),x=>parseInt(x,16)),enc.encode('binance-health-v1\n'+ts));
   if(!valid)return json({error:'Autenticacion invalida'},403);
   return json({ok:true,bridge:'authenticated',paymentsEnabled:false});
