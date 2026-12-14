@@ -232,7 +232,7 @@ function render(o){
 async function binancePreviewData(o){
   const response=await fetch('/api/binance?view=quote&orderId='+encodeURIComponent(o.orderId),{cache:'no-store'});
   const data=await response.json();
-  if(!response.ok||!['preview','owner-pilot'].includes(data.mode)||data.paymentsEnabled!==(data.mode==='owner-pilot')||!/^\d+\.\d{2}$/.test(data.amount)||!/^Nat_[A-F0-9]{16}$/.test(data.note)||!Number.isFinite(data.rate)||data.expires!==o.expires)throw Error(data.error||'Cotización no disponible.');
+  if(!response.ok||!['preview','owner-pilot'].includes(data.mode)||data.paymentsEnabled!==(data.mode==='owner-pilot')||!/^\d+\.\d{2}$/.test(data.amount)||!/^(?:Nat_[A-F0-9]{16}|NAT-[0-9]{4})$/.test(data.note)||!Number.isFinite(data.rate)||data.expires!==o.expires)throw Error(data.error||'Cotización no disponible.');
   return data;
 }
 function binanceCopyField(card,label,value,buttonText){
