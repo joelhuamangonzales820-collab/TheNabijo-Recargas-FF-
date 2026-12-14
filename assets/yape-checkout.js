@@ -204,17 +204,61 @@ function render(o){
   cancelOrderOption(o);
   startCountdown(o,timer,clock);
 }
+// Binance is intentionally a UI-only preview until the payment bridge can verify real receipts.
+function binancePreviewData(o){
+  const key='thenabijo-binance-preview:'+o.orderId;
+  let note;try{note=sessionStorage.getItem(key)}catch{}
+  if(!/^Nat_[A-Z0-9]{4}$/.test(note||'')){
+    const alphabet='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    note='Nat_'+Array.from(crypto.getRandomValues(new Uint8Array(4)),n=>alphabet[n%alphabet.length]).join('');
+    try{sessionStorage.setItem(key,note)}catch{}
+  }
+  return {note,amount:(Math.ceil(o.cents*1.02/3.35)/100).toFixed(2)};
+}
+function binanceCopyField(card,label,value,buttonText){
+  const row=node('div',undefined,'yp-number-row'),input=node('input',undefined,'yp-number'),copy=node('button',buttonText,'yp-copy'),status=node('p','','yp-feedback');
+  input.value=value;input.readOnly=true;input.setAttribute('aria-label',label);input.style.fontSize='22px';input.style.fontWeight='800';input.style.textAlign='center';input.style.color='#F0B90B';input.style.width='100%';copy.type='button';copy.style.width='100%';status.setAttribute('role','status');
+  copy.onclick=async()=>{try{await navigator.clipboard.writeText(value);copy.textContent='COPIADO ✓';status.textContent=label+' copiado.'}catch{input.focus();input.select();status.textContent='Copia el texto seleccionado manualmente.'}};
+  row.append(input,copy);card.append(node('span',label,'yp-label'),row,status);
+}
+function binancePreviewTimer(o,label){
+  const timer=node('div',undefined,'yp-countdown'),clock=node('strong','15:00');timer.append(node('span',label),clock);section.append(timer);startCountdown(o,timer,clock);
+}
 function renderBinancePreview(o){
-  show('Binance · Simulación sin pagos reales');
+  if(Date.now()>=o.expires){expire(o);return}
+  const data=binancePreviewData(o);
+  show('Binance Pay · Paso 1 de 2');
+  section.append(node('p','MODO PRUEBA: no envíes dinero. La validación de pagos reales aún no está habilitada.','yp-feedback'));
   const quote=node('div',undefined,'yp-summary');
-  const usdt=Math.ceil(o.cents*100/335)/100+.05;
-  quote.append(node('p','Precio de referencia · tipo de cambio simulado S/ 3.35'),node('strong',usdt.toFixed(2)+' USDT'),node('p','Incluye 0.05 USDT de margen para comisiones.'));section.append(quote);
+  quote.append(node('p','Importe de referencia en USDT'),node('strong',data.amount+' USDT'),node('p','Tipo de cambio simulado S/ 3.35 · margen 2%'));section.append(quote);
   const card=node('div',undefined,'yp-card');
-  card.append(node('p','Nota de ejemplo: Nat_7K9M'),node('p','El generador de notas únicas, la verificación de ingresos y el envío están pendientes. No transfieras dinero.'));
-  const id=node('input');id.placeholder='ID de orden de ejemplo';id.setAttribute('aria-label','ID de ejemplo');card.append(id);
-  const verify=node('button','SIMULAR VERIFICACIÓN','yp-primary');verify.type='button';const result=node('p','','yp-feedback');verify.onclick=()=>{result.textContent='Simulación: verificación real aún no disponible. No se ha aprobado ningún pago.'};card.append(verify,result);section.append(card);
-  const back=node('button','VOLVER A MÉTODOS DE PAGO','yp-primary');back.type='button';back.onclick=()=>render(o);section.append(back);cancelOrderOption(o);
-  const timer=node('div',undefined,'yp-countdown'),clock=node('strong','15:00');timer.append(node('span','Tiempo del pedido'),clock);section.append(timer);startCountdown(o,timer,clock);
+  const title=node('h3','Datos de Binance Pay');title.style.color='#F0B90B';
+  card.append(title,node('p','Destinatario: TheNabijo','yp-center'));
+  const qr=node('img',undefined,'yp-qr');qr.alt='QR de recepción de Binance Pay';qr.width=210;qr.height=210;qr.hidden=true;qr.style.display='none';
+  const unavailable=node('p','QR de recepción pendiente de cargar.','yp-center');
+  qr.onload=()=>{qr.hidden=false;qr.style.display='block';unavailable.hidden=true};
+  qr.onerror=()=>{qr.hidden=true;qr.style.display='none';unavailable.hidden=false};
+  card.append(qr,unavailable);qr.src='/assets/binance-pay-qr.png';
+  binanceCopyField(card,'Binance Pay ID','1035725945','COPIAR ID');
+  binanceCopyField(card,'Nota de este pedido (simulación)',data.note,'COPIAR NOTA');
+  card.append(node('p','En un pago real, la nota deberá coincidir exactamente con la del pedido. No uses estos datos para transferir durante la prueba.'));
+  section.append(card);
+  const paid=node('button','YA PAGUÉ','yp-primary');paid.type='button';paid.onclick=()=>{if(!busy)renderBinancePreviewCode(o)};section.append(paid);
+  const back=node('button','CAMBIAR MÉTODO DE PAGO','yp-wallet');back.type='button';back.onclick=()=>render(o);section.append(back);cancelOrderOption(o);
+  binancePreviewTimer(o,'Tiempo del pedido');
+}
+function renderBinancePreviewCode(o){
+  if(Date.now()>=o.expires){expire(o);return}
+  show('Binance Pay · Paso 2 de 2');
+  const data=binancePreviewData(o),summary=node('div',undefined,'yp-summary');
+  summary.append(node('p','Importe de referencia'),node('strong',data.amount+' USDT'),node('p','Nota: '+data.note));section.append(summary);
+  const form=node('form',undefined,'yp-card yp-verify-card'),label=node('label','ID de orden de Binance Pay','yp-label'),id=node('input',undefined,'yp-number'),verify=node('button','VERIFICAR PAGO','yp-primary'),status=node('p','','yp-feedback');
+  id.id='binanceOrderId';id.placeholder='Ingresa el ID de orden';id.autocomplete='off';id.required=true;id.maxLength=128;id.style.width='100%';label.htmlFor=id.id;verify.type='submit';status.setAttribute('role','status');
+  form.append(node('h3','Verifica tu operación'),label,id,node('p','Busca el ID de orden en los detalles de la operación de Binance Pay. No ingreses tu contraseña.'),verify,status);
+  form.onsubmit=e=>{e.preventDefault();if(busy)return;if(Date.now()>=o.expires){expire(o);return}if(!id.value.trim()){status.textContent='Ingresa el ID de orden.';return}status.textContent='Modo prueba: no se ha aprobado ningún pago ni se ha enviado ningún producto.'};
+  section.append(form);
+  const back=node('button','VOLVER A LOS DATOS DE PAGO','yp-wallet');back.type='button';back.onclick=()=>renderBinancePreview(o);section.append(back);
+  binancePreviewTimer(o,'Tiempo del pedido');try{id.focus({preventScroll:true})}catch{}
 }
 function renderYape(o){
   if(o.walletOnly){render(o);return;}
