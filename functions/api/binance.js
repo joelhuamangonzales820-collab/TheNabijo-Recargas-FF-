@@ -48,6 +48,29 @@ async function preview(request,env){
  return json({mode:'preview',paymentsEnabled:false,note:q.note,amount:(q.amount_minor/100).toFixed(2),rate:q.rate,rateDate:q.rate_date,expires:q.expires,receiver:{id:'1035725945',name:'TheNabijo'}});
 }
 
+// Owner-only read test. Never return credentials, raw payments or personal details.
+async function readDiagnostic(env){
+ const configured=Boolean(env.BINANCE_API_KEY&&env.BINANCE_API_SECRET);
+ const base={mode:'read-diagnostic',configured,paymentsEnabled:false};
+ if(!configured)return json({...base,connected:false,reason:'MISSING_SECRETS'},503);
+ try{
+  const params=new URLSearchParams({limit:'20',recvWindow:'5000',timestamp:String(Date.now())});
+  const enc=new TextEncoder(),key=await crypto.subtle.importKey('raw',enc.encode(env.BINANCE_API_SECRET),{name:'HMAC',hash:'SHA-256'},false,['sign']);
+  const sig=Array.from(new Uint8Array(await crypto.subtle.sign('HMAC',key,enc.encode(params.toString()))),b=>b.toString(16).padStart(2,'0')).join('');
+  const response=await fetch('https://api.binance.com/sapi/v1/pay/transactions?'+params.toString()+'&signature='+sig,{method:'GET',headers:{'X-MBX-APIKEY':env.BINANCE_API_KEY,Accept:'application/json'},redirect:'error',signal:AbortSignal.timeout(8000)});
+  let result;try{result=await response.json()}catch{}
+  const code=String(result?.code??'');
+  if(!response.ok||code!=='000000'||result?.success!==true||!Array.isArray(result.data)){
+   return json({...base,connected:false,upstreamStatus:response.status,upstreamCode:/^-?\d{1,10}$/.test(code)?code:null,reason:'BINANCE_REJECTED_OR_UNAVAILABLE'},502);
+  }
+  const rows=result.data.filter(x=>x&&typeof x==='object');
+  const incoming=rows.filter(x=>String(x.receiverInfo?.binanceId??'')==='1035725945');
+  const present=(x,k)=>Object.prototype.hasOwnProperty.call(x,k)&&x[k]!=null;
+  const count=k=>incoming.filter(x=>present(x,k)).length;
+  return json({...base,connected:true,transactions:rows.length,matchingRecipient:incoming.length,fields:{transactionId:count('transactionId'),amount:count('amount'),currency:count('currency'),transactionTime:count('transactionTime'),note:count('note'),remark:count('remark'),memo:count('memo')},reason:incoming.length?'SCHEMA_CHECK_REQUIRED':'NO_MATCHING_INCOMING_SAMPLE'});
+ }catch{return json({...base,connected:false,reason:'NETWORK_OR_TIMEOUT'},502)}
+}
+
 export async function onRequest({request,env}){
  if(new URL(request.url).origin!==ORIGIN)return json({error:'Origen no autorizado'},403);
  if(request.method==='GET'&&new URL(request.url).searchParams.get('view')==='quote'){
@@ -55,6 +78,7 @@ export async function onRequest({request,env}){
  }
  if(request.method==='GET'){
   if(!await ownerSession(request,env))return json({error:'Acceso exclusivo del propietario'},403);
+  if(new URL(request.url).searchParams.get('view')==='read-test')return readDiagnostic(env);
   return json({mode:'bridge-diagnostic',configured:/^[a-f0-9]{64}$/i.test(env.BINANCE_BRIDGE_SECRET||''),paymentsEnabled:false});
  }
  if(request.method!=='POST')return json({error:'Metodo no permitido'},405);
