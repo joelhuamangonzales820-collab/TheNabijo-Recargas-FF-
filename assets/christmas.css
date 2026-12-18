@@ -78,3 +78,56 @@ button.danger:not(:disabled),button.remove:not(:disabled),.order-trash:not(:disa
 #promotions-carousel .slides{border:1px solid #e6c87b;box-shadow:0 0 8px #ffd36c70,0 0 20px #42d99144,0 12px 24px #0007}
 dialog{border-color:#d9f2ff!important;box-shadow:0 24px 80px #0009,0 0 18px #c7eaff44!important}
 @media(max-width:480px){#catalogo article::before,.tn-holiday::before,.rating-banner::before,.account-prompt::before,.public-review::before,#customer-welcome::before{background-size:56px 12px,56px 12px,12px 56px,12px 56px;inset:-2px}}
+
+
+/* Bronze is an insignia, not a surface theme. Christmas customer edition 2026-12-17. */
+html body[data-profile-rank="0"]{
+ --profile-dark:#0b192c!important;--profile-panel:#142c44!important;--profile-edge:#52768e!important;
+ --profile-bright:#edf7ff!important;--profile-mid:#91c1df!important;--profile-deep:#183c56!important;
+ --profile-accent:#8bc6e4!important;--profile-pattern:repeating-linear-gradient(135deg,transparent 0 29px,#cceeff06 30px 31px)!important;
+}
+html body[data-vip-surface="0"]{
+ --vs-dark:#0b192c!important;--vs-panel:#142c44!important;--vs-edge:#52768e!important;
+ --vs-light:#edf7ff!important;--vs-mid:#91c1df!important;--vs-deep:#183c56!important;
+}
+html body[data-profile-rank="0"],html body[data-vip-surface="0"].tn-vip-orders{
+ background:radial-gradient(ellipse at 0 4%,#17634d55,transparent 40%),radial-gradient(ellipse at 100% 7%,#932d4844,transparent 38%),linear-gradient(155deg,#0b2038,#081321 68%,#102b2b)!important;
+}
+html header[data-profile-rank="0"]{
+ --head-dark:#0c1b30!important;--head-panel:#17334a!important;--head-edge:#52768e!important;
+ --head-light:#edf7ff!important;--head-mid:#91c1df!important;--head-deep:#183c56!important;
+ background:radial-gradient(ellipse at 0 0,#21674d55,transparent 60%),radial-gradient(ellipse at 100% 0,#8c2a4238,transparent 55%),linear-gradient(145deg,#17334a,#0c1b30)!important;
+}
+html header[data-profile-rank="0"] .tn-head-identity{--header-rank:#9cc9e2!important}
+html header[data-profile-rank="0"] #cuentaGoogle button.tn-head-rank[data-rank="0"]{
+ --header-rank:#c1d9e8!important;background:#10253a!important;border-color:#52768e!important;color:#f1f8ff!important;box-shadow:none!important;
+}
+html header[data-profile-rank="0"] .tn-head-avatar{background:#13283d!important;border-color:#52768e!important;box-shadow:none!important}
+html body[data-vip-surface="0"] #nav-drawer .tn-surface-emblem{display:none}
+html body[data-profile-rank="0"] #profile{--vip-color:#91c1df!important}
+html body[data-profile-rank="0"] #profile .vip-profile-banner,
+html body[data-profile-rank="0"] #profile .vip-frame-emblem,
+html body[data-profile-rank="0"] #profile .vip-frame-ornaments,
+html body[data-profile-rank="0"] #tn-vip .vip-emblem-hero>.vip-insignia{display:none!important}
+html body[data-profile-rank="0"] #profile .vip-avatar-shell{--frame-size:112px;--frame-inset:5px;filter:none;margin-bottom:0}
+html body[data-profile-rank="0"] #profile .vip-avatar-shell::before,
+html body[data-profile-rank="0"] #profile .vip-avatar-shell::after{display:none}
+html body[data-profile-rank="0"] #profile .vip-avatar-shell :is(.avatar,.avatar-placeholder){border:1px solid #729bb5!important;box-shadow:none!important}
+html body[data-profile-rank="0"] #profile .vip-customer-rank-tag{border-color:#52768e;color:#edf7ff;background:#10253a}
+html body[data-profile-rank="0"] #tn-vip{--vip-color:#91c1df!important}
+html body[data-profile-rank="0"] #tn-vip .vip-emblem-hero{align-items:flex-start;text-align:left;padding:4px 0 12px}
+html body[data-vip-surface="0"] #tn-vip-ranks .tn-vip-hero:has(.vip-insignia[data-emblem="0"]),
+html body[data-vip-surface="0"] #tn-vip-ranks .tn-vip-tier:has(.vip-insignia[data-emblem="0"]){--tier:#91c1df!important;background:#10253a}
+html body[data-profile-rank="0"] #tn-vip .vip-emblem-row:has(.vip-insignia[data-emblem="0"]){--tier-color:#edf7ff!important}
+/* Festive garland on customer subpages; no JS or overlay intercepting clicks. */
+html .tn-customer-header::after{
+ content:"";display:block;flex:0 0 100%;height:16px;pointer-events:none;
+ background-image:radial-gradient(ellipse 4px 5px at 11px 7px,#ff657c 85%,transparent 100%),radial-gradient(ellipse 4px 5px at 35px 9px,#62e7ab 85%,transparent 100%),radial-gradient(ellipse 4px 5px at 59px 7px,#ffdb7b 85%,transparent 100%),radial-gradient(ellipse 4px 5px at 83px 9px,#8fd6ff 85%,transparent 100%),linear-gradient(#47765d,#47765d);
+ background-size:96px 16px,96px 16px,96px 16px,96px 16px,100% 2px;background-repeat:repeat-x;background-position:0 0,0 0,0 0,0 0,0 2px;
+ filter:drop-shadow(0 0 4px #ffd67d77);animation:tn-customer-festive 3.8s ease-in-out infinite alternate;
+}
+@keyframes tn-customer-festive{from{opacity:.65}to{opacity:1}}
+html body[data-profile-rank="0"] #profile,html body[data-vip-surface="0"].tn-vip-orders .tn-customer-header{
+ box-shadow:0 10px 30px #0006,0 0 18px #69dca41a;
+}
+@media(prefers-reduced-motion:reduce){html .tn-customer-header::after{animation:none}}
