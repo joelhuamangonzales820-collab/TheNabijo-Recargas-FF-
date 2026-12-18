@@ -13,7 +13,7 @@ const subtitle=identity?.querySelector('.tn-head-subtitle');if(subtitle)subtitle
 const money=c=>'S/ '+(c/100).toLocaleString('es-PE',{minimumFractionDigits:2,maximumFractionDigits:2});
 const pct=b=>String(b/100)+'%';
 const benefits=[
- ['Insignia 3D de miembro y diseño Bronce','Acceso a promociones generales cuando estén disponibles'],
+ ['Insignia 3D de miembro','Acceso a promociones generales cuando estén disponibles'],
  ['Insignia 3D, marco y diseño plateado','Promociones exclusivas cuando se habiliten'],
  ['Insignia 3D, marco dorado animado y diseño Oro','Atención prioritaria y acceso anticipado a campañas cuando se habiliten'],
  ['Insignia 3D, marco cristalino y diseño azul eléctrico','Cupones exclusivos y acceso anticipado cuando se habiliten'],
