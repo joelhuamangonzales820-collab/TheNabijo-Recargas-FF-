@@ -1,0 +1,65 @@
+name: Diagnostico de entregas sin datos personales
+on:
+  push:
+    branches: [diagnostico-hexz-entregas-20261220]
+    paths: ['.github/workflows/diagnostico-hexz-temporal.yml']
+permissions:
+  contents: read
+jobs:
+  diagnostico:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Consultar solo estados anonimizados de D1
+        shell: bash
+        env:
+          CF_TOKEN: ${{ secrets.BACKUP_CF_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          DB_NAME: ${{ secrets.BACKUP_D1_DATABASE }}
+        run: |
+          python3 - <<'PY'
+          import hashlib, json, os, re, sys, urllib.request, urllib.parse
+          try:
+              token, account, name = (os.environ[k] for k in ('CF_TOKEN','CF_ACCOUNT','DB_NAME'))
+              if not token or not account or not name:
+                  raise RuntimeError()
+              base = 'https://api.cloudflare.com/client/v4/accounts/' + urllib.parse.quote(account, safe='') + '/d1/database'
+              def api(path='', payload=None):
+                  req = urllib.request.Request(base + path, data=None if payload is None else json.dumps(payload).encode(), headers={'Authorization': 'Bearer ' + token, 'Content-Type':'application/json'})
+                  with urllib.request.urlopen(req, timeout=20) as response:
+                      data = json.load(response)
+                  if not data.get('success'):
+                      raise RuntimeError()
+                  return data['result']
+              if re.fullmatch(r'[0-9a-fA-F-]{36}', name):
+                  dbid = name
+              else:
+                  dbs = api('?name='+urllib.parse.quote(name, safe=''))
+                  matches = [d['uuid'] for d in dbs if d.get('name')==name]
+                  if len(matches)!=1: raise RuntimeError()
+                  dbid = matches[0]
+              def select(sql):
+                  if not sql.lstrip().upper().startswith('SELECT '): raise RuntimeError()
+                  result = api('/'+urllib.parse.quote(dbid, safe='')+'/query', {'sql':sql})
+                  return result[0]['results']
+              rows = select("SELECT o.id,o.status,s.provider_id AS route,d.state,d.remote_id IS NOT NULL AS remote_exists,d.remote_state,r.error FROM yape_orders o LEFT JOIN ciru_diamond_orders s ON s.order_id=o.id LEFT JOIN ciru_dispatch d ON d.order_id=o.id LEFT JOIN ciru_recovery r ON r.order_id=o.id WHERE o.created>=CAST(strftime('%s','now') AS INTEGER)*1000-172800000")
+              target_hash = '90de7c3dc2909bd4b4880eec79c36e66d6169f6e58e79e52aaeb770d3c6c472f'
+              row = next((r for r in rows if hashlib.sha256(r['id'].encode()).hexdigest()==target_hash),None)
+              if row is None:
+                  print('RESULTADO: no encontrado en la ventana reciente')
+              else:
+                  status = row['status'] if row['status'] in ('paid','delivered','review','cancelled','awaiting') else 'otro'
+                  route = 'HEXZ' if (row['route'] or '').startswith('hexz:') else 'otra ruta' if row['route'] else 'sin vinculo'
+                  state = row['state'] if row['state'] in ('sending','submitted','needs_review','failed','cancelled','delivered') else 'sin intento' if row['state'] is None else 'otro'
+                  remote = row['remote_state'] if row['remote_state'] in ('confirmed','processing','completed','partially_completed','failed','cancelled') else 'no confirmado'
+                  err = (row['error'] or '').lower()
+                  reason = ('saldo_stock_precio' if 'hexz sin saldo' in err else 'validacion_jugador' if 'hexz no confirmó' in err else 'hexz_pausado' if 'envíos hexz pausados' in err else 'resultado_incierto' if 'resultado hexz incierto' in err else 'mantenimiento' if 'mantenimiento' in err else 'seguridad' if 'suspendidos' in err else 'reclamado' if 'reclamado' in err else 'fallo_interno' if 'no se pudo iniciar' in err else 'en_cola' if 'en cola' in err else 'sin_error' if not err else 'otro')
+                  print('RESULTADO: estado='+status+' ruta='+route+' envio='+state+' remoto='+remote+' referencia_remota='+str(bool(row['remote_exists']))+' motivo='+reason)
+              settings = select("SELECT mode FROM hexz_diamond_settings WHERE id=1")
+              print('MODO: '+(settings[0]['mode'] if settings and settings[0]['mode'] in ('all','pilot','off') else 'no confirmado'))
+              health = select("SELECT CASE WHEN finished>=CAST(strftime('%s','now') AS INTEGER)*1000-180000 THEN 1 ELSE 0 END AS recent,CASE WHEN errors=0 THEN 1 ELSE 0 END AS healthy FROM ciru_sync_health WHERE id=1")
+              print('SINCRONIZADOR: '+('activo' if health and health[0]['recent'] and health[0]['healthy'] else 'sin confirmacion reciente'))
+          except Exception:
+              print('Diagnostico no disponible: no se pudo consultar D1 con las credenciales existentes.')
+              sys.exit(1)
+          PY
