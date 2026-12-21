@@ -5,7 +5,7 @@ import {nabijoAI,parseConversation,extractText,RESERVE_SQL,LIMITS} from '../func
 const url='https://thenabijo.pages.dev/api/auth/nabijo-ai';
 const req=(body={question:'¿Qué recargas venden?',history:[]},opts={})=>new Request(url,{method:'POST',headers:{Origin:'https://thenabijo.pages.dev','Content-Type':'application/json'},body:JSON.stringify(body),...opts});
 const user={sub:'private-customer-id',email:'private@example.com'};
-function dbMock({allow=true}={}){return {batch:async()=>[],prepare(sql){return {bind(...args){this.args=args;return this},async run(){assert.equal(sql,RESERVE_SQL);assert.equal(this.args[6],LIMITS.perUserDay);assert.notEqual(this.args[1],user.sub);return {meta:{changes:allow?1:0}}},async all(){assert.match(sql,/SELECT name,cents FROM catalog/);return {results:[{name:'110 diamantes',cents:320,secret:'internal-cost'}]}}}}}}
+function dbMock({allow=true}={}){return {batch:async()=>[],prepare(sql){return {bind(...args){this.args=args;return this},async run(){assert.equal(sql,RESERVE_SQL);assert.equal(this.args[6],LIMITS.perUserDay);assert.notEqual(this.args[1],user.sub);return {meta:{changes:allow?1:0}}},async all(){assert.match(sql,/SELECT c\.name,c\.cents,[\s\S]+FROM catalog c/);return {results:[{name:'110 diamantes',cents:320,secret:'internal-cost'},{name:'Maxeo nivel 1 a 7',cents:11500,sku:'evo-max-1-7'},{name:'Tarjeta semanal',cents:700,saved_category:'cards'}]}}}}}}
 const env=()=>({DB:dbMock(),OPENAI_API_KEY:'dummy-key-not-real'});
 test('validates and bounds conversation; rejects secrets and identifiers',()=>{
  assert.deepEqual(parseConversation({question:'Hola',history:[]}),[{role:'user',content:'Hola'}]);
@@ -18,6 +18,7 @@ test('server uses only public catalog data and a restricted, bounded Responses r
   assert.equal(opts.headers.Authorization,'Bearer dummy-key-not-real');
   const b=JSON.parse(opts.body);assert.equal(b.model,'gpt-6-luna');assert.equal(b.store,false);assert.equal(b.max_output_tokens,300);assert.equal(b.reasoning.effort,'none');assert.ok(!('tools' in b));
   assert.match(b.instructions,/110 diamantes/);assert.match(b.instructions,/3\.20/);assert.doesNotMatch(opts.body,/private-customer-id|private@example.com|internal-cost|dummy-key-not-real/);
+  const publicPrices=JSON.parse(b.instructions.split('Datos públicos de referencia: ').at(-1));assert.deepEqual(publicPrices.freeFire,[{producto:'110 diamantes',precioBasePEN:'3.20'}]);
   return Response.json({status:'completed',output:[{type:'message',role:'assistant',content:[{type:'output_text',text:'¡Hola!'}]}]});
  });assert.equal(r.status,200);assert.deepEqual(await r.json(),{answer:'¡Hola!'});assert.match(r.headers.get('Cache-Control'),/no-store/);
 });
