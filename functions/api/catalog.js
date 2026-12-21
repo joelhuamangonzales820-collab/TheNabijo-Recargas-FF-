@@ -17,16 +17,18 @@ export function effectiveCategory(p){
  return p.saved_category||categoryFor(p.name);
 }
 export const STOCK_GROUPS={diamonds:'Diamantes',fragments:'Fragmentos evolutivos',crates:'Cajas evolutivas',maxeo:'Maxeos de armas',passes:'Pases Booyah'};
+export function isMaxeoName(name){return /maxeo|maxear|maxim|nivel\s*[1-6]\s*(?:a|al|→|->|–|-)\s*(?:nivel\s*)?7|\bmx[1-6]\b/.test(String(name||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase())}
 export function productGroup(p){
  if(['evo-token','evo-token-1000'].includes(p.sku))return 'fragments';
  if(p.sku==='evo-crate')return 'crates';
- if(/^evo-max-[1-6]-7$/.test(p.sku||''))return 'maxeo';
+ if(/^evo-max-[1-6]-7$/.test(p.sku||'')||isMaxeoName(p.name))return 'maxeo';
  if(p.category!=='evo')return p.category;
  const name=String(p.name).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
- if(/maxeo|maxear|maxim|nivel\s*[1-6]\s*(?:a|al|→|->|–|-)\s*(?:nivel\s*)?7|\bmx[1-6]\b/.test(name))return 'maxeo';
  if(/caja|crate/.test(name))return 'crates';
  return 'fragments';
 }
+// Hide these products from new customer purchases, retaining internal records and paid fulfillment.
+export function isPublicFreeFireProduct(p){return ['diamonds','passes','fragments','crates'].includes(productGroup(p))}
 export async function stockState(db){
  await db.prepare("CREATE TABLE IF NOT EXISTS store_stock (stock_group TEXT PRIMARY KEY CHECK(stock_group IN ('diamonds','fragments','crates','maxeo','passes')), paused INTEGER NOT NULL CHECK(paused IN (0,1)))").run();
  const schema=await db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='store_stock'").first();
@@ -147,10 +149,15 @@ await db.batch([
  db.prepare("INSERT INTO store_sales_pause(id,paused) SELECT 1,0 WHERE NOT EXISTS(SELECT 1 FROM catalog_migrations WHERE name='direct-sales-dec10-v1') ON CONFLICT(id) DO UPDATE SET paused=0"),
  db.prepare("INSERT OR IGNORE INTO catalog_migrations(name) VALUES('direct-sales-dec10-v1')")
 ]);
+// Owner requested hiding maxeos and suspending non-diamond sales on Dec 21. Do not change diamond/provider availability or past orders.
+await db.batch([
+ ...['passes','fragments','crates','maxeo'].map(group=>db.prepare("INSERT INTO store_stock(stock_group,paused) SELECT ?,1 WHERE NOT EXISTS(SELECT 1 FROM catalog_migrations WHERE name='ff-gifts-paused-dec21-v1') ON CONFLICT(stock_group) DO UPDATE SET paused=1").bind(group)),
+ db.prepare("INSERT OR IGNORE INTO catalog_migrations(name) VALUES('ff-gifts-paused-dec21-v1')")
+]);
 return (await db.prepare('SELECT c.*,g.category AS saved_category,u.sku,u.min_qty,u.max_qty FROM catalog c LEFT JOIN catalog_categories g ON g.product_id=c.id LEFT JOIN catalog_units u ON u.product_id=c.id ORDER BY c.id').all()).results.map(p=>({...p,category:effectiveCategory(p),unit:['evo-token','evo-crate'].includes(p.sku)}))}
 export async function onRequestGet({env}){
  try{
-  const all=await catalog(env.DB),paused=await stockState(env.DB),items=all.filter(p=>p.active===1);
+  const all=await catalog(env.DB),paused=await stockState(env.DB),items=all.filter(p=>p.active===1&&isPublicFreeFireProduct(p));
   let limits,diamondReady=new Map(),sixoReady=new Set(),salesOpen=false,diamondStatus='check_unavailable';try{const {publicCatalogAvailability}=await import('./ciru.js');({limits,diamondReady,sixoReady,salesOpen,diamondStatus}=await publicCatalogAvailability(env,items.filter(p=>!paused.has(productGroup(p)))))}catch{}
   await ensureBooyahFlash(env.DB);
   const products=items.map(({id,name,cents,old,image,category,unit,min_qty,max_qty,sku})=>{

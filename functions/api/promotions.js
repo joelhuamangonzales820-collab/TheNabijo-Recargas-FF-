@@ -1,4 +1,4 @@
-import {catalog} from './catalog.js';
+import {catalog,isPublicFreeFireProduct,isMaxeoName} from './catalog.js';
 
 const FLASH_END=Date.parse('2026-12-08T23:30:00-05:00');
 export async function promotionRows(db){
@@ -45,7 +45,7 @@ export async function promotionRows(db){
 export async function onRequestGet({env}){
  try{
  const {products,rows}=await promotionRows(env.DB);
- const active=new Set(products.filter(p=>p.active===1).map(p=>p.id));
- return Response.json({promotions:rows.filter(p=>p.active===1&&(!p.product_id||active.has(p.product_id))).map(({id,title,product_id,layout,image})=>({id,title,productId:product_id,layout,image,...(Date.now()<FLASH_END&&((product_id===6&&title==='⚡ Oferta relámpago · 6160 diamantes')||(product_id===7&&title==='⚡ Oferta relámpago · Pase Booyah'))?{ends:FLASH_END}:{})}))},{headers:{'Cache-Control':'no-store'}});
+ const active=new Set(products.filter(p=>p.active===1&&isPublicFreeFireProduct(p)).map(p=>p.id));
+ return Response.json({promotions:rows.filter(p=>p.active===1&&!isMaxeoName(p.title)&&(!p.product_id||active.has(p.product_id))).map(({id,title,product_id,layout,image})=>({id,title,productId:product_id,layout,image,...(Date.now()<FLASH_END&&((product_id===6&&title==='⚡ Oferta relámpago · 6160 diamantes')||(product_id===7&&title==='⚡ Oferta relámpago · Pase Booyah'))?{ends:FLASH_END}:{})}))},{headers:{'Cache-Control':'no-store'}});
  }catch{return Response.json({error:'Promociones no disponibles'},{status:503,headers:{'Cache-Control':'no-store'}})}
 }

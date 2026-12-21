@@ -8,7 +8,7 @@ import {maintenanceEnabled} from '../../_lib/maintenance.js';
 import {settleReferralRewards} from '../../_lib/referrals.js';
 import {hasAdminAccess,isOwner} from '../../_lib/admin-access.js';
 import {getProfile,ensureProfiles} from '../../_lib/customer-profile.js';
-import {catalog,productGroup,stockState} from '../catalog.js';
+import {catalog,productGroup,stockState,isPublicFreeFireProduct} from '../catalog.js';
 import {dispatchPaidOrder,syncDelivery,checkEvoCheckout,diamondCheckout,supplierSalesOpen,recoverPaidOrder,reconcileSupplierCosts,evoProviderLimits,diamondProduct,evoSelection} from '../ciru.js';
 import {autoSchema,autoDiagnostics,tryAutoApprove,rejectAmountMismatch,sweepUnmatchedReviews} from '../../_lib/yape-auto.js';
 
@@ -617,7 +617,7 @@ export async function onRequest({request,env,waitUntil}){
        const result=await (await approvedResult(env,id)).json();return json({...result,orderId:id,balanceCent:await balance(env.DB,u.sub)});
       }
       if(!await supplierSalesOpen(env))return json({error:'Compras temporalmente suspendidas. No realices pagos todavía. Intenta más tarde.'},503);
-      const p=(await catalog(env.DB)).find(x=>x.id===o.product_id&&x.active===1);
+      const p=(await catalog(env.DB)).find(x=>x.id===o.product_id&&x.active===1&&isPublicFreeFireProduct(x));
       const units=await env.DB.prepare("SELECT quantity FROM yape_order_quantities WHERE order_id=?").bind(id).first();
       const qty=units?.quantity||1;
       const campaignTable=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='campaign_orders'").first();
@@ -699,7 +699,7 @@ export async function onRequest({request,env,waitUntil}){
       // The supplied QR and the number are one fixed merchant destination.
       if(!LIVE_PAYMENTS||env.YAPE_CHECKOUT_ENABLED!=='true')return json({error:'Pagos aún no habilitados. No realices transferencias.'},503);
       if(!Number.isSafeInteger(body.productId)||typeof body.playerId!=='string'||!/^\d{5,20}$/.test(body.playerId))return json({error:'Producto o ID inválido'},400);
-      const p=(await catalog(env.DB)).find(x=>x.id===body.productId&&x.active===1);
+      const p=(await catalog(env.DB)).find(x=>x.id===body.productId&&x.active===1&&isPublicFreeFireProduct(x));
       if(!p)return json({error:'Producto no disponible'},404);
       if(p.category==='cards')return json({error:'Próximamente disponible. No realices pagos por este producto.'},409);
       if((await stockState(env.DB)).has(productGroup(p)))return json({error:'Producto sin stock. No realices pagos todavía.'},409);
