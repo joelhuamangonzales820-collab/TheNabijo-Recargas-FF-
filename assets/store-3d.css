@@ -1,0 +1,73 @@
+/* TheNabijo Store — Navidad 3D. Storefront only; no checkout or account overrides. */
+html[data-game-view] body:not([data-vip-surface]),html[data-game-view] body[data-vip-surface="0"]{
+ background:radial-gradient(ellipse at 8% 2%,#17656c80,transparent 40%),radial-gradient(ellipse at 94% 3%,#6d205e99,transparent 38%),radial-gradient(ellipse at 78% 58%,#154c8d55,transparent 48%),linear-gradient(155deg,#081e39,#0b132e 57%,#082b32)!important;
+}
+body.tn-sus-holiday{background:radial-gradient(ellipse at 85% 0,#6b37bfa0,transparent 43%),radial-gradient(ellipse at 5% 36%,#125d9180,transparent 60%),linear-gradient(150deg,#1d153c,#10182f 65%,#122e3c)}
+body.tn-roblox-3d{background:radial-gradient(ellipse at 85% 7%,#563f8966,transparent 45%),radial-gradient(ellipse at 5% 25%,#176d8b88,transparent 55%),linear-gradient(155deg,#0b1c35,#101527 62%,#142a3d)}
+html[data-game-view] body::before{opacity:.32}
+html[data-game-view] body::after{opacity:.14}
+.tn-lights,.tn-season-garland{--tn-bulb:#ffd66d;--tn-glow:#ffb83b; border-top:0; background:linear-gradient(180deg,#123e30,#297650 36%,#0d352a 65%,transparent 70%) center 0/100% 5px no-repeat; border-radius:0; filter:none}
+.tn-lights{height:36px;padding:4px 10px 5px;gap:8px;margin-bottom:10px}
+.tn-season-garland{height:28px;padding-top:4px}
+.tn-lights i,.tn-season-garland i{--tn-bulb:#ffe6a0;--tn-glow:#ffb840;width:12px;height:18px;border:0;border-top:4px solid #306640;border-radius:3px 3px 48% 48%;background:radial-gradient(ellipse at 30% 20%,#fffdf5 0, var(--tn-bulb) 28%,var(--tn-glow) 72%,#5f442b 100%);box-shadow:0 0 8px var(--tn-glow),0 3px 3px #0005,inset -2px -3px 4px #0004;animation:none!important}
+.tn-lights i:nth-child(4n+1),.tn-season-garland i:nth-child(4n+1){--tn-bulb:#ffc3d0;--tn-glow:#fb4763}
+.tn-lights i:nth-child(4n+2),.tn-season-garland i:nth-child(4n+2){--tn-bulb:#b7ffe2;--tn-glow:#32d58e}
+.tn-lights i:nth-child(4n+3),.tn-season-garland i:nth-child(4n+3){--tn-bulb:#c6eaff;--tn-glow:#58a5ff}
+.tn-lights i:nth-child(4n),.tn-season-garland i:nth-child(4n){--tn-bulb:#fff6c6;--tn-glow:#ffbf46}
+#tn-game-home>.tn-holiday{min-height:122px;padding:22px 22px;border-radius:22px;border:1px solid #efcf80!important;background:radial-gradient(ellipse at 80% 0,#ffcf7155,transparent 48%),radial-gradient(ellipse at 10% 100%,#1c93666b,transparent 56%),linear-gradient(112deg,#103e37 0%,#1a4059 49%,#6e233f 100%);box-shadow:0 6px 0 #071e36,0 16px 28px #0006,inset 0 1px 1px #fff6}
+#tn-game-home>.tn-holiday::before{inset:0;background:radial-gradient(circle at 8px 8px,#f8df97 0 1px,transparent 2px) 0 0/32px 32px;opacity:.13;z-index:-1;filter:none}
+#tn-game-home>.tn-holiday .tn-copy{position:relative;z-index:1}
+#tn-game-home>.tn-holiday .tn-greeting{color:#fff7df;letter-spacing:-.02em;text-shadow:0 2px 1px #2d243c,0 4px 14px #0007}
+#tn-game-home>.tn-holiday svg{width:82px;height:98px;filter:drop-shadow(0 5px 2px #131e29aa) drop-shadow(0 0 11px #ffdf8788);transform:rotate(-5deg)}
+#tn-game-home .tn-games-intro h1{color:#fff5d8;letter-spacing:-.035em;text-shadow:0 3px 0 #293c65,0 6px 17px #071225}
+#tn-game-home .tn-games-grid{gap:16px}
+#tn-game-home .tn-game-card{--card-edge:#59a9ed;position:relative;border:1px solid var(--card-edge);border-radius:23px;background:radial-gradient(ellipse at 15% 8%,#40b9f270,transparent 60%),linear-gradient(150deg,#254e88,#122b53 53%,#191d40);box-shadow:0 6px 0 #071a34,0 14px 27px #0008,inset 0 1px 1px #fff5;transition:transform .18s,box-shadow .18s}
+#tn-game-home .tn-game-card.tn-game-sus{--card-edge:#d49dff;background:radial-gradient(ellipse at 20% 7%,#bd66ff80,transparent 55%),linear-gradient(145deg,#633a9b,#392c6e 55%,#241d49)}
+#tn-game-home .tn-game-card.tn-game-roblox{--card-edge:#91dad9;background:radial-gradient(ellipse at 20% 10%,#43d6da65,transparent 58%),linear-gradient(145deg,#245c70,#24436e 60%,#15273e)}
+#tn-game-home .tn-game-art{background:radial-gradient(ellipse at 50% 50%,#fff2,transparent 70%)}
+#tn-game-home .tn-game-cover{filter:drop-shadow(0 5px 6px #0005)}
+#tn-game-home .tn-game-cta,.tn-season-cta,.tn-storefront-cart-launch{border:1px solid #fff0b0;background:linear-gradient(180deg,#fff0b7 0%,#ffd66c 36%,#eaa829 100%)!important;color:#30200a!important;box-shadow:0 4px 0 #95621c,0 7px 12px #0005,inset 0 1px 1px #fff8;text-shadow:0 1px 0 #fff6}
+#tn-game-home .tn-game-cta{min-height:44px;margin-bottom:3px}
+#tn-ff-hero,.tn-sus-holiday .hero,#rb-hero{border:1px solid #f1ce83;box-shadow:0 5px 0 #112341,0 13px 26px #0006,0 0 20px #ffd47022;overflow:hidden}
+#promotions-carousel .slides{box-shadow:0 5px 0 #122644,0 14px 24px #0006,0 0 17px #f8cf7030;border-color:#ffe7a5}
+#catalogo article,#catalogo .evo-max-grid article,.tn-sus-holiday :is(#products,#passes) article,.tn-roblox-3d #products article{--tn-card-edge:#5eaddb;--tn-card-light:#2678aa;--tn-card-mid:#254473;--tn-card-base:#101e3d;min-width:0;position:relative;border:1px solid var(--tn-card-edge);border-radius:19px;padding-top:16px;background:radial-gradient(ellipse at 20% 0,var(--tn-card-light),transparent 65%),linear-gradient(145deg,var(--tn-card-mid),var(--tn-card-base) 83%);box-shadow:0 5px 0 #08182e,0 10px 18px #0005,inset 0 1px 1px #fff4;transition:transform .18s,box-shadow .18s}
+#catalogo article:nth-child(3n+2),.tn-sus-holiday :is(#products,#passes) article:nth-child(3n+2),.tn-roblox-3d #products article:nth-child(3n+2){--tn-card-edge:#c493ed;--tn-card-light:#8a50ba;--tn-card-mid:#4e397b;--tn-card-base:#201b47;border-color:var(--tn-card-edge)}
+#catalogo article:nth-child(3n),.tn-sus-holiday :is(#products,#passes) article:nth-child(3n),.tn-roblox-3d #products article:nth-child(3n){--tn-card-edge:#5bd6bc;--tn-card-light:#168a83;--tn-card-mid:#205b6b;--tn-card-base:#112d40;border-color:var(--tn-card-edge)}
+#catalogo article:nth-child(3n+1){border-color:var(--tn-card-edge)}
+#catalogo article::before,.tn-sus-holiday :is(#products,#passes) article::before,.tn-roblox-3d #products article::before{content:"";position:absolute;inset:5px 10px auto;height:6px;border-radius:8px;pointer-events:none;z-index:1;background:radial-gradient(circle at 4px 3px,#ffe2a2 0 2px,transparent 3px) 0 0/48px 6px repeat-x,radial-gradient(circle at 16px 3px,#fc7292 0 2px,transparent 3px) 0 0/48px 6px repeat-x,radial-gradient(circle at 28px 3px,#74f5c5 0 2px,transparent 3px) 0 0/48px 6px repeat-x,radial-gradient(circle at 40px 3px,#89baff 0 2px,transparent 3px) 0 0/48px 6px repeat-x;filter:drop-shadow(0 0 2px #ffe0a355);opacity:.9}
+#catalogo article img,.tn-sus-holiday :is(#products,#passes) article img,.tn-roblox-3d #products article img{filter:drop-shadow(0 5px 6px #0006)}
+#catalogo article h2,.tn-sus-holiday :is(#products,#passes) article h2,.tn-roblox-3d #products article h3{color:#f5f8ff;text-shadow:0 1px 2px #0007}
+#catalogo article strong,.tn-sus-holiday article .price,.tn-roblox-3d #products article strong{color:#ffe4a2;text-shadow:0 2px 0 #63451b,0 3px 9px #0006}
+#category-tabs button,.tn-sus-holiday .catalog-nav a{border-radius:12px;background:linear-gradient(165deg,#334e87,#1a2e58);border:1px solid #5b80b5;color:#f4f9ff;box-shadow:0 3px 0 #0c1e37,inset 0 1px 0 #ffffff24}
+#category-tabs button[aria-pressed="true"]{background:linear-gradient(180deg,#fff0b2,#eebc41);border-color:#ffe9aa;color:#30220b;box-shadow:0 3px 0 #906123,inset 0 1px 0 #fff7}
+.tn-card-actions{display:grid;grid-template-columns:minmax(0,1fr) 44px;align-items:stretch;gap:7px;width:100%;min-width:0;margin-top:auto;padding-bottom:4px}
+#catalogo article .tn-card-buy,#catalogo article>button:not(.tn-favorite):not(.tn-cart-add):not(:disabled),.tn-sus-holiday :is(#products,#passes) article button:not(.tn-cart-add):not(:disabled),.tn-roblox-3d #products article button:not(.tn-cart-add):not(:disabled){min-width:0;min-height:44px;margin:0;padding:10px 4px;color:#30200a!important;background:linear-gradient(180deg,#fff0b4 0%,#ffd679 40%,#e7a52c 100%)!important;border:1px solid #ffebac!important;border-radius:11px;box-shadow:0 4px 0 #9e6521,0 6px 12px #0004,inset 0 1px 1px #fff8;text-shadow:0 1px 0 #fff8;font-weight:850}
+#catalogo article .tn-card-buy::before,#catalogo article .tn-card-buy::after,.tn-sus-holiday article .tn-card-buy::before,.tn-sus-holiday article .tn-card-buy::after,.tn-roblox-3d #products .tn-card-buy::before,.tn-roblox-3d #products .tn-card-buy::after{content:none!important;display:none}
+#catalogo article .tn-card-actions .tn-cart-add,.tn-sus-holiday article .tn-card-actions .tn-cart-add,.tn-roblox-3d article .tn-card-actions .tn-cart-add{position:relative;display:grid;place-items:center;width:44px;height:44px;min-width:44px;min-height:44px;max-width:44px;margin:0;padding:0;border:1px solid #b5dcff!important;border-radius:11px;background:linear-gradient(160deg,#a1dfff,#3495de 43%,#1a51a0)!important;color:white;box-shadow:0 4px 0 #12366b,0 6px 12px #0005,inset 0 1px 1px #fff8;cursor:pointer}
+.tn-cart-symbol{display:block;position:relative;width:27px;height:28px;filter:drop-shadow(0 2px 1px #153f75);pointer-events:none}
+.tn-cart-symbol::before{content:"";position:absolute;top:4px;left:1px;width:9px;height:3px;border-radius:2px;background:linear-gradient(#fff,#bde1ff);transform:rotate(12deg)}
+.tn-cart-symbol i{position:absolute;top:7px;left:6px;width:20px;height:14px;clip-path:polygon(0 0,100% 0,78% 100%,17% 100%);background:repeating-linear-gradient(90deg,transparent 0 4px,#225e9b44 4px 5px),linear-gradient(160deg,#ffffff,#b9ddf5 38%,#75abdb 80%,#f2faff);border-top:2px solid white;transform:skewX(-6deg)}
+.tn-cart-symbol::after{content:"";position:absolute;left:8px;bottom:1px;width:5px;height:5px;border-radius:50%;background:radial-gradient(circle at 30% 30%,#fff,#91c9ed 35%,#224776 75%);box-shadow:12px 0 0 #b5daef}
+.tn-card-actions .tn-cart-add::before{content:none!important}
+.tn-card-actions .tn-cart-add::after{content:none!important}
+.tn-card-actions .tn-cart-add[aria-pressed="true"]{background:linear-gradient(155deg,#b6ffe0,#36a77b 55%,#146347)!important;border-color:#b9ffd8!important;box-shadow:0 4px 0 #0b4935,0 6px 12px #0005,inset 0 1px 0 #fff8!important}
+.tn-card-actions .tn-cart-add[aria-pressed="true"]::after{content:"✓"!important;display:grid;place-items:center;position:absolute;top:-5px;right:-5px;width:17px;height:17px;background:#eaffdb;border:1px solid #1b805d;border-radius:50%;color:#10563d!important;font:900 12px system-ui;margin:0}
+.tn-card-actions button:focus-visible,.tn-storefront-cart-launch:focus-visible{outline:3px solid #fff;outline-offset:3px}
+.tn-card-actions button:active:not(:disabled){transform:translateY(3px);box-shadow:inset 0 2px 4px #0004!important}
+.tn-storefront-cart-launch{display:inline-flex;justify-content:center;align-items:center;gap:8px;min-height:44px;border-radius:12px;padding:8px 13px;font:800 14px system-ui;cursor:pointer}
+.tn-game-cart-bar{display:flex;justify-content:flex-end;align-items:center;gap:10px;margin:14px 0 18px}
+.tn-game-cart-status{font-size:12px;color:#e9edff;min-width:0;max-width:260px}
+.tn-game-cart-dialog{width:min(94vw,480px);max-height:85dvh;overflow:auto;background:linear-gradient(145deg,#243b69,#121c36);color:#f7f8ff;border:1px solid #e6c984;border-radius:20px;padding:17px;box-shadow:0 16px 45px #0007}
+.tn-game-cart-dialog::backdrop{background:#030b1bd9}
+.tn-game-cart-dialog h2{margin:0;font-size:22px;color:#ffe7a3}
+.tn-game-cart-dialog .tn-game-cart-head{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.tn-game-cart-dialog button{font:750 13px system-ui;cursor:pointer;padding:10px;min-height:40px;background:#344e79;border:1px solid #8099c8;border-radius:10px;color:white}
+.tn-game-cart-dialog button:disabled{opacity:.55;cursor:not-allowed}
+.tn-game-cart-dialog .tn-game-cart-row{border-top:1px solid #647aab66;padding:12px 0;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px}
+.tn-game-cart-dialog .tn-game-cart-row small{display:block;margin-top:4px}
+.tn-game-cart-dialog .tn-game-cart-row>div:last-child{display:flex;gap:6px}
+.tn-game-cart-dialog .tn-game-cart-row>div:last-child button:first-child:not(:disabled){background:linear-gradient(#fff0b7,#e9ad39);color:#281d0d;border-color:#ffe1a1}
+@media(hover:hover) and (pointer:fine){#catalogo article:hover,.tn-sus-holiday :is(#products,#passes) article:hover,.tn-roblox-3d #products article:hover,#tn-game-home .tn-game-card:hover{transform:translateY(-3px);box-shadow:0 8px 0 #08182e,0 17px 28px #0007,0 0 14px #70caff2a}}
+@media(max-width:480px){#tn-game-home>.tn-holiday{padding:15px 13px;min-height:94px;gap:8px}#tn-game-home>.tn-holiday svg{width:59px;height:74px}#tn-game-home .tn-games-grid{gap:11px}#catalogo article,#catalogo .evo-max-grid article{padding-inline:10px}#catalogo article .tn-card-actions{gap:5px}#catalogo article .tn-card-buy{font-size:clamp(9px,2.8vw,13px);overflow-wrap:normal} .tn-lights i:nth-child(n+17){display:none}.tn-game-cart-dialog .tn-game-cart-row{grid-template-columns:1fr}}
+@media(max-width:360px){#catalogo article,#catalogo .evo-max-grid article{padding-inline:6px}.tn-card-actions{gap:4px}#catalogo article .tn-card-buy{font-size:9px;padding-inline:1px}}
+@media(prefers-reduced-motion:reduce){#catalogo article,.tn-sus-holiday article,.tn-roblox-3d article,.tn-game-card,.tn-card-actions button{transition:none!important;animation:none!important;transform:none!important}}

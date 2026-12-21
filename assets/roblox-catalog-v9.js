@@ -34,8 +34,9 @@
  for(const el of [username,eligible])el.addEventListener('input',()=>{revision++;clearProfile();submit.disabled=false;message.textContent='Verifica nuevamente los datos.'});
  avatar.addEventListener('error',()=>{if(!avatar.src.endsWith('/assets/roblox-icon.svg'))avatar.src='/assets/roblox-icon.svg'});
  const node=(tag,t)=>{const e=document.createElement(tag);if(t!==undefined)e.textContent=t;return e};
+ const cart=window.TNGameCart?.create('roblox',grid);
  async function load(){
-  grid.replaceChildren();retry.hidden=true;status.textContent='Consultando catálogo…';
+  cart?.sync([]);const cartRows=[];grid.replaceChildren();retry.hidden=true;status.textContent='Consultando catálogo…';
   try{
    const r=await fetch('/api/game-catalog?game=roblox',{cache:'no-store'}),j=await r.json();
    if(!r.ok||!Array.isArray(j.products))throw Error();
@@ -45,8 +46,9 @@
    for(const p of rows){
     const card=node('article'),img=node('img'),b=node('button',Number.isSafeInteger(p.cents)&&p.cents>0&&p.checkoutEnabled?'COMPRAR':'NO DISPONIBLE');
     const artAmounts=new Set([100,400,800,1500,2500,4500]);img.src=artAmounts.has(p.amount)?'/assets/robux-'+p.amount+'.webp':'/assets/roblox-icon.svg';img.alt=p.amount.toLocaleString('en-US')+' Robux';img.loading='lazy';img.decoding='async';img.width=128;img.height=128;img.addEventListener('error',()=>{img.src='/assets/roblox-icon.svg'},{once:true});b.disabled=!Number.isSafeInteger(p.cents)||p.cents<=0||p.checkoutEnabled!==true;if(!b.disabled)b.onclick=()=>openVerify(p);
-    card.append(img,node('h3',p.amount.toLocaleString('en-US')+' Robux'),node('p',p.confirmed===false?'Disponibilidad pendiente':p.available?'Disponible en catálogo':'Disponibilidad pendiente'),node('strong',Number.isSafeInteger(p.cents)&&p.cents>0?'S/ '+(p.cents/100).toFixed(2):'Precio por confirmar'),b);grid.append(card);
+    card.append(img,node('h3',p.amount.toLocaleString('en-US')+' Robux'),node('p',p.confirmed===false?'Disponibilidad pendiente':p.available?'Disponible en catálogo':'Disponibilidad pendiente'),node('strong',Number.isSafeInteger(p.cents)&&p.cents>0?'S/ '+(p.cents/100).toFixed(2):'Precio por confirmar'),b);grid.append(card);cartRows.push({id:p.amount,name:p.name||p.amount+' Robux',cents:p.cents,button:b,card});
    }
+   cart?.sync(cartRows);
   }catch{status.textContent='Catálogo temporalmente no disponible. No realices pagos.';retry.hidden=false}
  }
  retry.onclick=load;load();

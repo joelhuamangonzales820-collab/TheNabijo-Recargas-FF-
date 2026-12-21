@@ -1,5 +1,6 @@
 (()=>{'use strict';
 const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n};
+function cartIcon(){const icon=el('span',undefined,'tn-cart-symbol');icon.setAttribute('aria-hidden','true');icon.append(el('i'));return icon}
 const money=n=>'S/ '+(n/100).toFixed(2),key='tn-shopping-list-v1';
 let saved=[];try{const x=JSON.parse(sessionStorage.getItem(key)||'[]');if(Array.isArray(x))saved=[...new Set(x.filter(Number.isSafeInteger))].slice(0,20)}catch{}
 let items=new Map(),host,cartBtn,cartDialog,cartList,cartStatus;
@@ -7,7 +8,7 @@ function save(){try{sessionStorage.setItem(key,JSON.stringify(saved))}catch{}ren
 function render(){if(!cartBtn)return;cartBtn.textContent='🛒 Carrito ('+saved.length+')';cartList.replaceChildren();let total=0;
  for(const id of saved){const item=items.get(id),row=el('div',undefined,'tn-shop-row'),info=el('div'),name=el('strong',item?.p.name||'Producto no disponible'),available=item&&!item.b.disabled&&!item.p.unit,price=Number(item?.p.flashPrice??item?.p.cents);info.append(name,el('small',available?money(price):'No disponible actualmente'));row.append(info);const actions=el('div',undefined,'tn-shop-actions'),buy=el('button','Comprar'),remove=el('button','Quitar');buy.type=remove.type='button';buy.disabled=!available;buy.onclick=()=>{cartDialog.close();item.b.click()};remove.onclick=()=>{saved=saved.filter(x=>x!==id);save()};actions.append(buy,remove);row.append(actions);cartList.append(row);if(available)total+=price}
  cartStatus.textContent=saved.length?'Total orientativo de productos disponibles: '+money(total)+'. Cada producto se paga por separado; revisa el precio antes de pagar.':'Tu carrito está vacío.';
- for(const [id,item] of items){if(item.addBtn){item.addBtn.textContent=saved.includes(id)?'✓ En carrito':'+ Añadir al carrito';item.addBtn.setAttribute('aria-pressed',String(saved.includes(id)))}}
+ for(const [id,item] of items){if(item.addBtn){const added=saved.includes(id);item.addBtn.title=added?'Quitar del carrito':'Añadir al carrito';item.addBtn.setAttribute('aria-label',(added?'Quitar del carrito: ':'Añadir al carrito: ')+item.p.name);item.addBtn.setAttribute('aria-pressed',String(added))}}
 }
 function modal(title){const d=el('dialog',undefined,'tn-shop-modal'),head=el('div',undefined,'tn-shop-head'),h=el('h2',title),close=el('button','✕');close.type='button';close.setAttribute('aria-label','Cerrar');close.onclick=()=>d.close();head.append(h,close);d.append(head);document.body.append(d);return d}
 function open(d){if(!d.open)d.showModal()}
@@ -29,6 +30,6 @@ function mount(){if(host)return;const tabs=document.querySelector('#category-tab
  catch{noticeContent.textContent=missionContent.textContent='No se pudo consultar. Cierra y vuelve a abrir.'}finally{loading=false}}
  noticeBtn.onclick=()=>{open(notices);load(true)};missionBtn.onclick=()=>{open(missions);load()};window.addEventListener('tn-customer-authenticated',()=>{if(!document.hidden)void load()},{once:true});if(window.TNCustomerAuthenticated===true&&!document.hidden)void load();render();
 }
-window.TNShopping={attach(map,features){items=map;mount();if(host)for(const e of host.querySelectorAll('[data-optional-feature]'))e.hidden=features?.[e.dataset.optionalFeature]!==true;for(const [id,item] of items){if(item.p.unit||item.b.disabled||item.addBtn)continue;const b=el('button','+ Añadir al carrito','tn-cart-add');b.type='button';b.onclick=()=>{if(item.b.disabled)return;if(saved.includes(id))saved=saved.filter(x=>x!==id);else if(saved.length<20)saved.push(id);else return;save()};item.a.append(b);item.addBtn=b}render()}};
+window.TNShopping={attach(map,features){items=map;mount();if(host)for(const e of host.querySelectorAll('[data-optional-feature]'))e.hidden=features?.[e.dataset.optionalFeature]!==true;for(const [id,item] of items){if(item.p.unit||item.b.disabled||item.addBtn)continue;const b=el('button',undefined,'tn-cart-add');b.type='button';b.append(cartIcon());b.onclick=()=>{if(item.b.disabled)return;if(saved.includes(id))saved=saved.filter(x=>x!==id);else if(saved.length<20)saved.push(id);else return;save()};const row=el('div',undefined,'tn-card-actions');item.b.classList.add('tn-card-buy');item.b.replaceWith(row);row.append(item.b,b);item.addBtn=b}render()}};
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',mount,{once:true});else mount();
 })();
