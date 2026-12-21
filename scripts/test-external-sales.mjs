@@ -65,3 +65,49 @@ test('only owner can register or view; private page, cross-site denial, monthly 
  assert.match(await (await externalRoute({request:req(path),env})).text(),/Anulada/);
  sql.close();
 });
+
+test('owner cost selector uses configured costs and most recent delivered supplier costs only',async()=>{
+ const {sql,db}=fixture();
+ sql.exec("CREATE TABLE catalog(id INTEGER PRIMARY KEY,name TEXT,cents INTEGER,cost INTEGER,active INTEGER); CREATE TABLE catalog_units(product_id INTEGER PRIMARY KEY,sku TEXT); CREATE TABLE yape_order_quantities(order_id TEXT PRIMARY KEY,quantity INTEGER); ALTER TABLE order_supplier_costs ADD COLUMN recorded_at INTEGER; INSERT INTO catalog VALUES(1,'110 diamantes',320,215,1),(2,'Fragmentos evolutivos',8,6,0),(3,'Pase Booyah',500,0,0),(4,'Cajas evolutivas',55,0,0),(5,'Maxeo nivel 1 a 7',11500,7500,0); INSERT INTO catalog_units VALUES(2,'evo-token'),(4,'evo-crate'),(5,'evo-max-1-7');");
+ sql.prepare("UPDATE order_supplier_costs SET recorded_at=?").run(now-100000);
+ function history(id,product,name,cost,qty,status,dispatch,time){
+  sql.prepare("INSERT INTO yape_orders VALUES(?,?,?,?,1000,?,'paid',?,NULL)").run(id,'u-test',product,name,status,time);
+  sql.prepare("INSERT INTO ciru_dispatch VALUES(?,?)").run(id,dispatch);
+  sql.prepare("INSERT INTO order_supplier_costs VALUES(?,?,?)").run(id,cost,time);
+  if(qty!==null)sql.prepare("INSERT INTO yape_order_quantities VALUES(?,?)").run(id,qty);
+ }
+ history('newer',1,'110 diamantes',205,null,'delivered','delivered',now-2000);
+ history('failed',1,'110 diamantes',111,null,'paid','failed',now-1000);
+ history('variable',2,'Fragmentos evolutivos × 50',260,50,'delivered','delivered',now-2000);
+ history('no-qty',2,'Fragmentos evolutivos',30,null,'delivered','delivered',now-1000);
+ history('missing-qty',4,'Cajas evolutivas',500,null,'delivered','delivered',now-1000);
+ history('sus',900001,'128 Goldstar',190,null,'delivered','delivered',now-1000);
+ history('roblox',910001,'100 Robux',300,null,'paid','delivered',now-1000);
+ const {externalCostChoices}=await import('../functions/_lib/external-costs.js');
+ const products=await externalCostChoices(db),byId=new Map(products.map(p=>[p.id,p]));
+ assert.equal(byId.get(1).configured,215);assert.equal(byId.get(1).history.cost,205);
+ assert.equal(byId.get(2).unit,true);assert.equal(byId.get(2).history.quantity,50);assert.equal(byId.get(2).history.cost,260);
+ assert.equal(byId.get(3).configured,null);assert.equal(byId.get(3).history,undefined);
+ assert.equal(byId.get(4).history,undefined);assert.equal(byId.get(5).unit,false);assert.equal(byId.get(5).configured,7500);
+ assert.equal(byId.get(900001).history.cost,190);assert.equal(byId.get(910001).history.cost,300);
+ const env={DB:db,ADMIN_EMAIL:'owner@example.test',SESSION_SECRET:secret};
+ const html=await (await externalRoute({request:req('/ventas-externas'),env})).text();
+ assert.match(html,/data-product="110 diamantes" data-unit="no" data-configured="215" data-history="205"/);
+ assert.match(html,/data-product="Fragmentos evolutivos" data-unit="yes" data-configured="6" data-history="260" data-base="50"/);
+ assert.match(html,/external-sale-costs\.js/);
+ const anon=await externalRoute({request:new Request('https://thenabijo.pages.dev/ventas-externas'),env});assert.equal(anon.status,403);assert.doesNotMatch(await anon.text(),/data-history/);
+ assert.equal(sql.prepare("SELECT COUNT(*) n FROM yape_orders").get().n,9);
+ sql.close();
+});
+test('automatic cost scales by package or actual units without floating point currency drift',async()=>{
+ const {referenceTotal,inputCents}=await import('../assets/external-sale-costs.js');
+ assert.equal(referenceTotal(205,1,3),615);
+ assert.equal(referenceTotal(260,50,1450),7540);
+ assert.equal(referenceTotal(266,50,7),37);
+ assert.equal(referenceTotal(100,1,0),null);
+ assert.equal(referenceTotal(100000000,1,2),null);
+ assert.equal(referenceTotal(100,0,2),null);
+ assert.equal(inputCents('12,05'),1205);
+ assert.equal(inputCents('0'),0);
+ assert.equal(inputCents('NaN'),null);
+});
