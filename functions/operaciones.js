@@ -1,6 +1,8 @@
 import {ownerSession,operationsSupplierStatus,operationsSixoStatus} from './api/ciru.js';
 import {backupSummary} from './respaldos.js';
 import {criticalLabels} from './_lib/operations-alerts.js';
+import {operationsHexzStatus} from './_lib/hexz-diamonds.js';
+import {pendingPaidFilter,paymentTimeSQL} from './_lib/order-monitor.js';
 const headers={'Cache-Control':'private, no-store, max-age=0','X-Content-Type-Options':'nosniff','X-Robots-Tag':'noindex, nofollow','Referrer-Policy':'no-referrer','Content-Type':'text/html; charset=utf-8'};
 const esc=v=>String(v??'—').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const date=v=>Number.isFinite(v)&&v>0?new Date(v).toLocaleString('es-PE',{timeZone:'America/Lima'}):'Sin registro';
@@ -17,24 +19,25 @@ export async function onRequest({request,env}){
  const db=env.DB,now=Date.now(),cards=[];
  const card=(name,state,value,detail,link='',label='Consultar')=>cards.push({name,state,value,detail,link,label});
  const safe=async f=>{try{return await f()}catch{return null}};
- const supplierPromise=safe(()=>operationsSupplierStatus(env)),sixoPromise=safe(()=>operationsSixoStatus(env)),backupPromise=safe(()=>backupSummary(env));
+ const supplierPromise=safe(()=>operationsSupplierStatus(env)),sixoPromise=safe(()=>operationsSixoStatus(env)),backupPromise=safe(()=>backupSummary(env)),hexzPromise=safe(()=>operationsHexzStatus(env));
  const schema=await safe(async()=>new Set((await db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all()).results.map(x=>x.name)));
  const has=(...tables)=>schema&&tables.every(t=>schema.has(t));
  const read=(tables,sql,...args)=>has(...tables)?safe(()=>{let p=db.prepare(sql);return (args.length?p.bind(...args):p).first()}):null;
  const list=(tables,sql,...args)=>has(...tables)?safe(async()=>{let p=db.prepare(sql);return (await (args.length?p.bind(...args):p).all()).results}):null;
- const [hb,pay,audit,sync,orders,dispatch,recovery,maint,manual,emergency,stock,supplier,sixo,backup]=await Promise.all([
+ const pendingFilter=pendingPaidFilter(schema),{joins,paidAt}=paymentTimeSQL(schema);
+ const [hb,pay,audit,sync,orders,dispatch,recovery,maint,manual,emergency,stock,supplier,sixo,backup,hexz]=await Promise.all([
   read(['yape_heartbeat'],'SELECT received FROM yape_heartbeat WHERE id=1'),
   read(['yape_inbox'],"SELECT MAX(received) AS latest,COUNT(CASE WHEN status='review' AND received<? AND received>=? THEN 1 END) AS unmatched FROM yape_inbox",now-15*MIN,now-1440*MIN),
   read(['yape_auto_audit'],'SELECT MAX(approved_at) AS latest FROM yape_auto_audit'),
   read(['ciru_sync_health'],'SELECT started,finished,checked,delivered,errors FROM ciru_sync_health WHERE id=1'),
-  read(['yape_orders'],"SELECT COUNT(CASE WHEN status='paid' AND product_id>0 AND payment_id IS NOT NULL THEN 1 END) AS pending,COUNT(CASE WHEN status='paid' AND product_id>0 AND payment_id IS NOT NULL AND created<? THEN 1 END) AS older,COUNT(CASE WHEN status='review' THEN 1 END) AS review FROM yape_orders",now-15*MIN),
-  read(['ciru_dispatch','yape_orders'],"SELECT COUNT(CASE WHEN d.state IN ('needs_review','failed','cancelled','sixo_rejected') OR d.remote_state IN ('fallido','cancelado') THEN 1 END) AS attention,COUNT(CASE WHEN d.state='submitted' THEN 1 END) AS submitted,COUNT(CASE WHEN d.state='sending' THEN 1 END) AS sending FROM ciru_dispatch d JOIN yape_orders o ON o.id=d.order_id WHERE o.status='paid' AND o.product_id>0 AND o.payment_id IS NOT NULL"),
-  read(['ciru_recovery','yape_orders','ciru_dispatch'],"SELECT COUNT(*) AS total FROM ciru_recovery r JOIN yape_orders o ON o.id=r.order_id WHERE o.status='paid' AND o.product_id>0 AND o.payment_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM ciru_dispatch d WHERE d.order_id=o.id)"),
+  read(['yape_orders'],"SELECT COUNT(CASE WHEN "+pendingFilter+" THEN 1 END) AS pending,COUNT(CASE WHEN "+pendingFilter+" AND "+paidAt+"<? THEN 1 END) AS older,COUNT(CASE WHEN o.status='review' THEN 1 END) AS review FROM yape_orders o"+joins,now-5*MIN),
+  read(['ciru_dispatch','yape_orders'],"SELECT COUNT(CASE WHEN d.state IN ('needs_review','failed','cancelled','sixo_rejected') OR d.remote_state IN ('fallido','cancelado') THEN 1 END) AS attention,COUNT(CASE WHEN d.state='submitted' THEN 1 END) AS submitted,COUNT(CASE WHEN d.state='sending' THEN 1 END) AS sending FROM ciru_dispatch d JOIN yape_orders o ON o.id=d.order_id WHERE "+pendingFilter),
+  read(['ciru_recovery','yape_orders','ciru_dispatch'],"SELECT COUNT(*) AS total FROM ciru_recovery r JOIN yape_orders o ON o.id=r.order_id WHERE "+pendingFilter+" AND NOT EXISTS(SELECT 1 FROM ciru_dispatch d WHERE d.order_id=o.id)"),
   read(['store_maintenance'],'SELECT enabled FROM store_maintenance WHERE id=1'),
   read(['store_sales_pause'],'SELECT paused FROM store_sales_pause WHERE id=1'),
   read(['ciru_emergency_pause'],'SELECT paused FROM ciru_emergency_pause WHERE id=1'),
   list(['store_stock'],'SELECT stock_group FROM store_stock WHERE paused=1 ORDER BY stock_group'),
-  supplierPromise,sixoPromise,backupPromise
+  supplierPromise,sixoPromise,backupPromise,hexzPromise
  ]);
  card('Base de datos',schema?'good':'bad',schema?'Consulta correcta':'No disponible','Verifica que la base de datos responde; no certifica la integridad de todos sus registros.');
  const configured=env.YAPE_CHECKOUT_ENABLED==='true'&&env.YAPE_AUTO_ENABLED!=='false'&&typeof env.YAPE_WEBHOOK_SECRET==='string'&&env.YAPE_WEBHOOK_SECRET.length>=32;
@@ -44,6 +47,8 @@ export async function onRequest({request,env}){
  card('Pagos en revisión',orders&&pay?(pay.unmatched>0?'warn':orders.review>0?'warn':'good'):'unknown',orders?orders.review+' pedidos en revisión':'Sin datos','Notificaciones no conciliadas de entre 15 minutos y 24 horas: '+(pay?.unmatched??'sin datos')+'. Pueden corresponder a pagos externos.','/yape-review.html?pending=1','Revisar pagos');
  const supplierOk=supplier?.ok===true;
  card('API de CiruStore',supplierOk?'good':'bad',supplierOk?'Respuesta válida':supplier?.configured===false?'Sin configurar':'No se pudo comprobar','Consulta de saldo autenticada y de solo lectura; no crea pedidos.','/cirustore','Abrir CiruStore');
+ const hexzReady=hexz?.packages?.filter(p=>p.available).length,hexzLimit=hexz?.packages?.filter(p=>p.priceExceeded).map(p=>p.amount);
+ card('HEXZ · proveedor de recargas',!hexz?'unknown':!hexz.ok?'bad':hexzReady===0||hexzLimit.length?'warn':'good',hexz?.ok?'USD '+(hexz.balanceUnits/10000).toFixed(4):hexz?.configured===false?'Sin llave real configurada':'Sin respuesta verificada',hexz?.ok?'Paquetes FF con stock, saldo y dentro del límite: '+hexzReady+'/6. '+(hexzLimit.length?'Aumento superior a USD 3: '+hexzLimit.join(', ')+'. ':'')+'No verifica el estado de checkout ni confirma entregas.':'Consulta autenticada de catálogo y saldo, sin realizar compras.','/hexz','Abrir HEXZ');
  const passPaused=stock?.some(x=>x.stock_group==='passes');
  card('Sixolabs · pases',!sixo?'unknown':!sixo.ok||!sixo.permission?'bad':passPaused?'warn':sixo.passReady?'good':'warn',!sixo?'Sin verificar':!sixo.configured?'Sin configurar':!sixo.ok?'API sin respuesta válida':!sixo.permission?'Sin permiso de pedidos':passPaused?'Pases pausados':sixo.passReady?'Pase disponible según API':'Pase no confirmado','Productos informados: '+(sixo?.catalogSize??'—')+'. Verifica el catálogo y el permiso de pedidos; no acredita stock físico ni entrega real.','/sixolabs','Abrir Sixolabs');
  card('Respaldos D1',backup?.state||'unknown',backup?.state==='good'?'Copia reciente verificada':backup?.state==='warn'?'Copia retrasada':backup?.state==='bad'?'Copia vencida o no disponible':'Sin verificar',(backup?.reason||'Estado de respaldo no disponible')+' Última verificación: '+date(backup?.marker?.verifiedAt)+'.','/respaldos','Ver respaldos');
@@ -59,8 +64,8 @@ export async function onRequest({request,env}){
  const syncState=!cronConfigured?'bad':cron==='bad'?'bad':sync?.errors>0?'bad':cron==='good'?'good':cron;
  card('Sincronizador 24/7',syncState,!cronConfigured?'Sin configurar':syncState==='good'?'Ejecución reciente':syncState==='bad'?'Sin señal reciente o con errores':syncState==='warn'?'Ejecución retrasada':'Sin ejecución registrada','Último inicio: '+date(sync?.started)+'. Último fin: '+date(sync?.finished)+'. Revisados: '+(sync?.checked??'—')+' · Entregados: '+(sync?.delivered??'—')+' · Errores: '+(sync?.errors??'—')+'.');
  card('Sincronización de respaldo',fallbackRecent?'good':syncState==='good'?'unknown':'warn',fallbackRecent?'MacroDroid activo':syncState==='good'?'En espera del respaldo':'Sin respaldo confirmado','Última ejecución: '+date(fallback?.finished)+'. Depende de la señal de MacroDroid; no sustituye al temporizador independiente.');
- const deliveryState=dispatch&&orders&&recovery?(dispatch.attention>0?'bad':orders.older>0||recovery.total>0?'warn':'good'):'unknown';
- card('Entregas automáticas',deliveryState,orders?orders.pending+' pedidos pagados sin entregar':'Sin datos','Pedidos de más de 15 min desde creación: '+(orders?.older??'—')+' · En recuperación: '+(recovery?.total??'—')+' · Envíos registrados en curso: '+(dispatch?dispatch.submitted+dispatch.sending:'—')+' · Requieren atención: '+(dispatch?.attention??'—')+'.','/yape-review.html?delivery=1','Consultar pedidos');
+ const deliveryState=dispatch&&orders&&recovery?(dispatch.attention>0?'bad':orders.pending>0||recovery.total>0?'warn':'good'):'unknown';
+ card('Entregas automáticas',deliveryState,orders?orders.pending+' pedidos pagados sin entregar':'Sin datos','Pedidos de más de 5 min desde pago (hora estimada si falta auditoría): '+(orders?.older??'—')+' · En recuperación: '+(recovery?.total??'—')+' · Envíos registrados en curso: '+(dispatch?dispatch.submitted+dispatch.sending:'—')+' · Requieren atención: '+(dispatch?.attention??'—')+'.','/yape-review.html?delivery=1','Consultar pedidos');
  const paused=maint?.enabled===1||manual?.paused===1||emergency?.paused===1;
  const gatesKnown=schema&&(!has('store_maintenance')||maint!==null)&&(!has('store_sales_pause')||manual!==null)&&(!has('ciru_emergency_pause')||emergency!==null);
  // Missing rows are deliberately not reported as proof of availability.

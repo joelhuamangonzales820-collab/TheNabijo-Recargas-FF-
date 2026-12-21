@@ -52,6 +52,22 @@ export function hexzDiamondPriceExceeded(market,amount){
  const p=matchingDiamond(market,amount),units=usdUnits(p?.price),base=DIAMOND_REFERENCE_USD_UNITS[amount];
  return Number.isSafeInteger(units)&&Number.isSafeInteger(base)&&units-base>MAX_INCREASE_USD_UNITS;
 }
+// Read-only operational summary: never returns credentials or provider product IDs.
+export function hexzHealthSummary(market){
+ if(!market||!Number.isSafeInteger(market.available)||market.available<0||!Array.isArray(market.products))return {ok:false};
+ const packages=DIAMOND_PORTAL_SKUS.map(([amount])=>{
+  const p=matchingDiamond(market,amount),units=usdUnits(p?.price);
+  return {amount,known:!!p&&Number.isSafeInteger(units)&&units>0,
+   available:!!p&&p.in_stock===true&&p.available_stock!==0&&Number.isSafeInteger(units)&&units>0&&market.available>=units&&!hexzDiamondPriceExceeded(market,amount),
+   priceExceeded:hexzDiamondPriceExceeded(market,amount)};
+ });
+ return {ok:true,balanceUnits:market.available,packages};
+}
+export async function operationsHexzStatus(env){
+ if(!liveKey(env))return {ok:false,configured:false};
+ try{return {...hexzHealthSummary(await hexzMarket(env)),configured:true}}
+ catch{return {ok:false,configured:true}}
+}
 export function hexzQuote(market,amount,rate,sale,margin){
  if(!Number.isSafeInteger(sale)||sale<=0)return null;
  const p=matchingDiamond(market,amount);
