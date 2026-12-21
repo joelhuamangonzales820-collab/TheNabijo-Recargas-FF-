@@ -272,6 +272,7 @@ export async function recoverySchema(db){
   db.prepare("CREATE TABLE IF NOT EXISTS ciru_queue_health (id INTEGER PRIMARY KEY CHECK(id=1), finished INTEGER NOT NULL, checked INTEGER NOT NULL, delivered INTEGER NOT NULL, errors INTEGER NOT NULL)"),
   db.prepare("CREATE TABLE IF NOT EXISTS ciru_dispatch (order_id TEXT PRIMARY KEY, reference TEXT NOT NULL UNIQUE, provider_id TEXT NOT NULL, quantity INTEGER NOT NULL, state TEXT NOT NULL, remote_id TEXT, remote_state TEXT, updated INTEGER NOT NULL)"),
  db.prepare("CREATE INDEX IF NOT EXISTS ciru_dispatch_pending_v2 ON ciru_dispatch(updated,order_id) WHERE state='submitted' AND remote_id IS NOT NULL"),
+ db.prepare("CREATE INDEX IF NOT EXISTS ciru_dispatch_hexz_review_v1 ON ciru_dispatch(updated,order_id) WHERE state='needs_review' AND remote_id IS NOT NULL"),
  db.prepare("CREATE INDEX IF NOT EXISTS ciru_recovery_attempted_v2 ON ciru_recovery(attempted,order_id)")
  ]);
  // Queue the delivery atomically with payment confirmation, before any external call.
@@ -343,7 +344,10 @@ export async function processSupplierQueue(env,{reconcileOnly=false,recoveryLimi
  // Read-only delivery reconciliation is safe even if new sales have been disabled.
  const pending=(await env.DB.prepare("SELECT d.order_id FROM ciru_dispatch d JOIN yape_orders o ON o.id=d.order_id WHERE o.status='paid' AND o.payment_id IS NOT NULL AND d.remote_id IS NOT NULL AND d.state='submitted' AND d.updated<=? ORDER BY d.updated,d.order_id LIMIT 8").bind(Date.now()-20000).all()).results;
  const late=(await env.DB.prepare("SELECT d.order_id FROM ciru_dispatch d JOIN yape_orders o ON o.id=d.order_id WHERE o.product_id BETWEEN 910001 AND 910006 AND d.state='delivered' AND d.remote_id IS NOT NULL AND o.created>=? AND d.updated<=? ORDER BY d.updated LIMIT 2").bind(Date.now()-7*86400000,Date.now()-300000).all()).results;
- pending.push(...late);
+ // Recheck a bounded set of previously submitted Hexz orders with known remote IDs.
+ // Do not resend or relax the dedicated Roblox partial-delivery rules.
+ const review=(await env.DB.prepare("SELECT d.order_id FROM ciru_dispatch d JOIN yape_orders o ON o.id=d.order_id WHERE o.status='paid' AND o.product_id>0 AND o.payment_id IS NOT NULL AND d.remote_id IS NOT NULL AND d.state='needs_review' AND d.reference='hexz-'||d.order_id AND d.provider_id LIKE 'hexz:%' AND o.product_id NOT BETWEEN 910001 AND 910006 AND d.updated<=? ORDER BY d.updated,d.order_id LIMIT 2").bind(Date.now()-120000).all()).results;
+ pending.push(...review,...late);
  let recoveryError=0,recoveryAttempted=0;const recovery=reconcileOnly?Promise.resolve():recoverPendingOrders(env,recoveryLimit).then(n=>{recoveryAttempted=n||0}).catch(e=>{recoveryError=1;console.error('Ciru recovery failed',e?.name)});
  const results=[];
  for(let i=0;i<pending.length;i+=4)results.push(...await Promise.allSettled(pending.slice(i,i+4).map(row=>syncDelivery(env,row.order_id))));

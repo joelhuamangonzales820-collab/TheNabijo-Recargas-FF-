@@ -1,5 +1,7 @@
 import {autoSchema,tryAutoApprove,sweepUnmatchedReviews,sweepVerifiedPayments} from '../../_lib/yape-auto.js';
 import {processSupplierQueue} from '../ciru.js';
+import {collectCriticalAlerts} from '../../_lib/operations-alerts.js';
+import {processAdminPush} from '../../_lib/admin-push.js';
 export async function onRequestPost({request,env,waitUntil}){
 const reply=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store'}});
 if(!env.YAPE_WEBHOOK_SECRET||env.YAPE_WEBHOOK_SECRET.length<32||!env.DB)return reply({error:'Webhook no configurado'},503);
@@ -21,6 +23,23 @@ const work=task=>waitUntil(task.catch(e=>console.error('Ciru queue operation fai
 const reconcile=async()=>{
  const results=await Promise.allSettled([sweepVerifiedPayments(env,work),processSupplierQueue(env)]);
  await sweepUnmatchedReviews(env);
+ // Authenticated MacroDroid is a fallback monitor while the independent cron
+ // has no recent completion. Payment matching and dispatch logic are unchanged.
+ try{
+  const now=Date.now(),db=env.DB;
+  const exists=await db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='ciru_sync_health'").first();
+  const cron=exists?await db.prepare('SELECT finished FROM ciru_sync_health WHERE id=1').first():null;
+  if(!cron?.finished||now-cron.finished>180000){
+   await db.prepare("CREATE TABLE IF NOT EXISTS ciru_fallback_health(id INTEGER PRIMARY KEY CHECK(id=1),started INTEGER NOT NULL,finished INTEGER NOT NULL DEFAULT 0,errors INTEGER NOT NULL DEFAULT 0)").run();
+   const claim=await db.prepare("INSERT INTO ciru_fallback_health(id,started) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET started=excluded.started WHERE ciru_fallback_health.started<=? AND (ciru_fallback_health.finished>=ciru_fallback_health.started OR ciru_fallback_health.started<=?)").bind(now,now-45000,now-180000).run();
+   if(claim.meta.changes===1){
+    const queue=results[1].status==='fulfilled'?results[1].value:{errors:1};
+    let errors=queue.errors||0;
+    try{await collectCriticalAlerts(env,queue);await processAdminPush(env)}catch(e){errors++;console.error('Fallback alert checks failed',e?.name)}
+    await db.prepare('UPDATE ciru_fallback_health SET finished=?,errors=? WHERE id=1 AND started=?').bind(Date.now(),errors,now).run();
+   }
+  }
+ }catch(e){console.error('Fallback monitoring failed',e?.name)}
  return results;
 };
 let message=raw;

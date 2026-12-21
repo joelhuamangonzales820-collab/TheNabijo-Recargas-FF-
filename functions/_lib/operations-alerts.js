@@ -1,7 +1,7 @@
 import {operationsSixoStatus,operationsSupplierStatus,monitorDiamondPrices} from '../api/ciru.js';
 import {backupSummary} from '../respaldos.js';
 const MIN=60000;
-export const criticalLabels={macro_offline:'MacroDroid sin señal reciente',yape_disabled:'Verificación automática de Yape deshabilitada',supplier_unavailable:'CiruStore no responde',supplier_low:'Saldo de CiruStore bajo o insuficiente',supplier_plan:'Plan o despacho de CiruStore no disponible',delivery_issue:'Pedidos pagados requieren atención',sync_error:'Error en la sincronización de entregas',sixo_unavailable:'Sixolabs sin respuesta o permiso de pedidos',sixo_stock:'Pase Booyah no disponible en Sixolabs',backup_issue:'Respaldo D1 vencido o no verificado',diamond_margin:'Margen insuficiente en diamantes',diamond_cost_up:'Aumento de costo de diamantes detectado',security_locks:'Tres o más cuentas con bloqueo de seguridad activo',delivery_overdue:'Pedido pagado sin entrega después de 30 minutos desde su creación',backup_unconfigured:'Almacenamiento privado de respaldos no vinculado'};
+export const criticalLabels={macro_offline:'MacroDroid sin señal reciente',yape_disabled:'Verificación automática de Yape deshabilitada',supplier_unavailable:'CiruStore no responde',supplier_low:'Saldo de CiruStore bajo o insuficiente',supplier_plan:'Plan o despacho de CiruStore no disponible',delivery_issue:'Pedidos pagados requieren atención',sync_error:'Error en la sincronización de entregas',sync_offline:'Sincronizador independiente sin ejecución reciente',sixo_unavailable:'Sixolabs sin respuesta o permiso de pedidos',sixo_stock:'Pase Booyah no disponible en Sixolabs',backup_issue:'Respaldo D1 vencido o no verificado',diamond_margin:'Margen insuficiente en diamantes',diamond_cost_up:'Aumento de costo de diamantes detectado',security_locks:'Tres o más cuentas con bloqueo de seguridad activo',delivery_overdue:'Pedido pagado sin entrega durante más de 5 minutos',backup_unconfigured:'Almacenamiento privado de respaldos no vinculado'};
 export async function collectCriticalAlerts(env,result){
  const db=env.DB,now=Date.now();
  await db.batch([
@@ -16,6 +16,9 @@ export async function collectCriticalAlerts(env,result){
   names.has('yape_orders')?read('ciru_dispatch',"SELECT COUNT(*) AS n FROM ciru_dispatch d JOIN yape_orders o ON o.id=d.order_id WHERE o.status='paid' AND o.payment_id IS NOT NULL AND (d.state IN ('needs_review','failed','cancelled','sixo_rejected') OR d.remote_state IN ('fallido','cancelado'))"):null,
   operationsSupplierStatus(env)
  ]);
+ const joins=(names.has('yape_auto_audit')?' LEFT JOIN yape_auto_audit aa ON aa.order_id=o.id':'')+(names.has('yape_approval_audit')?' LEFT JOIN yape_approval_audit ma ON ma.order_id=o.id':'');
+ const paidAt='COALESCE('+(names.has('yape_auto_audit')?'aa.approved_at,':'')+(names.has('yape_approval_audit')?'ma.approved_at,':'')+'o.submitted,o.created)';
+ const cron=await read('ciru_sync_health','SELECT finished FROM ciru_sync_health WHERE id=1');
  const configured=env.YAPE_CHECKOUT_ENABLED==='true'&&env.YAPE_AUTO_ENABLED!=='false'&&typeof env.YAPE_WEBHOOK_SECRET==='string'&&env.YAPE_WEBHOOK_SECRET.length>=32;
  const balanceKnown=provider.ok&&Number.isSafeInteger(provider.saldoCent)&&Number.isSafeInteger(provider.reserveCent)&&provider.reserveCent>=0;
  const checks={
@@ -26,7 +29,9 @@ export async function collectCriticalAlerts(env,result){
   supplier_plan:provider.ok?!(provider.planActive&&provider.dispatchConfigured):null,
   delivery_issue:dispatch?dispatch.n>0:null,
   sync_error:Number.isSafeInteger(result?.errors)?result.errors>0:null,
-  delivery_overdue:names.has('yape_orders')?!!(await db.prepare("SELECT 1 AS n FROM yape_orders o WHERE o.status='paid' AND o.product_id>0 AND o.payment_id IS NOT NULL AND o.created<=?"+(names.has('royal_test_orders')?" AND NOT EXISTS(SELECT 1 FROM royal_test_orders t WHERE t.order_id=o.id)":"")+" LIMIT 1").bind(now-30*MIN).first()):null
+  // A running cron has not yet recorded its current completion; tolerate a brief gap.
+  sync_offline:typeof env.CIRU_SYNC_SECRET!=='string'||env.CIRU_SYNC_SECRET.length<32||(!cron?.finished||now-cron.finished>3*MIN),
+  delivery_overdue:names.has('yape_orders')?!!(await db.prepare("SELECT 1 AS n FROM yape_orders o"+joins+" WHERE o.status='paid' AND o.product_id>0 AND o.payment_id IS NOT NULL AND "+paidAt+"<=?"+(names.has('royal_test_orders')?" AND NOT EXISTS(SELECT 1 FROM royal_test_orders t WHERE t.order_id=o.id)":"")+" LIMIT 1").bind(now-5*MIN).first()):null
  };
  // Expensive external checks run at most every five minutes, separately from payment processing.
  const last=await db.prepare("SELECT last_checked FROM operations_alert_state WHERE kind='extended_probe'").first();

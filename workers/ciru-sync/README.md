@@ -1,7 +1,9 @@
-# Sincronización de entrega autónoma
-El Worker thenabijo-ciru-sync ejecuta una consulta cada minuto. No registra pagos, no crea pedidos en CiruStore, no modifica saldos manualmente. Requiere el secreto independiente CIRU_SYNC_SECRET (mínimo 32 caracteres aleatorios).
-1. En Cloudflare Pages > thenabijo > Settings > Variables and Secrets, guardar CIRU_SYNC_SECRET como Secret en producción y volver a desplegar Pages.
-2. En GitHub > Settings > Secrets and variables > Actions, guardar el mismo valor en CIRU_SYNC_SECRET. No compartir el valor en chats ni guardarlo en el repositorio.
-3. En Actions > Activar temporizador CiruStore > Run workflow. El token de Cloudflare debe tener permisos Workers Scripts Edit en la cuenta.
-4. En el panel CiruStore, verificar la fecha de la última ejecución, las consultas y entregas. El cron puede tardar hasta 15 minutos en propagarse.
-El botón manual sigue disponible para contingencias. El heartbeat existente de MacroDroid también procesa la cola, con la misma protección contra concurrencia. No hay reenvíos por parte del cron.
+# Sincronización independiente de entregas
+El Worker `thenabijo-ciru-sync` consulta cada minuto. De forma predeterminada solo concilia pedidos existentes: no registra pagos, no crea pedidos en proveedores, no vuelve a enviar recargas y no modifica saldos manualmente.
+- El workflow **Activar temporizador CiruStore** utiliza los secretos de despliegue existentes de Cloudflare y genera, si falta, un secreto independiente aleatorio sin mostrarlo. Primero valida el despliegue de la revisión actual y no sobrescribe otros secretos.
+- El token de despliegue necesita Pages Write y Workers Scripts Write en la cuenta. Si carece de permiso, el workflow se detiene y el panel conserva la indicación real de estado.
+- Puede ejecutarse manualmente desde Actions. Si `CIRU_SYNC_SECRET` no está guardado también en GitHub Actions, cada ejecución de activación genera una nueva credencial para Pages y el Worker; ninguna se publica.
+- El cron puede demorar hasta 15 minutos en propagarse. Comprueba **Sincronizador 24/7** y **Sincronización de respaldo** en el Centro de operaciones.
+- MacroDroid sigue conciliando pedidos y, cuando el cron no presenta una ejecución reciente, comprueba alertas y push con una frecuencia limitada.
+- La recuperación de envíos por el cron es optativa únicamente con `CIRU_CRON_RECOVERY=true`; una referencia incierta nunca se vuelve a enviar.
+- Los pedidos con prueba incompleta permanecen en revisión. Los costos desconocidos no se estiman ni cuentan en el margen documentado.

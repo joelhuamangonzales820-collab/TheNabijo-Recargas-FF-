@@ -1,6 +1,10 @@
 name: Activar temporizador CiruStore
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/deploy-ciru-sync.yml'
 permissions:
   contents: read
 concurrency:
@@ -9,24 +13,72 @@ concurrency:
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Deploy independent cron Worker
+      - name: Validar conciliación antes de activar
+        run: node --experimental-default-type=module --test scripts/test-delivery-reconciliation.mjs
+      - name: Configurar temporizador con credencial exclusiva
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CIRU_SYNC_SECRET: ${{ secrets.CIRU_SYNC_SECRET }}
+        shell: bash
         run: |
-          set -eu
-          if [ "${#CIRU_SYNC_SECRET}" -lt 32 ]; then
-            echo 'Falta el secreto CIRU_SYNC_SECRET en GitHub y Pages.'
+          set -euo pipefail
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::error::Faltan las credenciales existentes de Cloudflare"
             exit 1
           fi
           umask 077
-          tmp="$(mktemp)"
-          trap 'rm -f "$tmp"' EXIT
-          node -e 'require("fs").writeFileSync(process.argv[1],JSON.stringify({CIRU_SYNC_SECRET:process.env.CIRU_SYNC_SECRET}))' "$tmp"
-          npx --yes wrangler@4 deploy --config workers/ciru-sync/wrangler.jsonc --secrets-file "$tmp"
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          if [ "${#CIRU_SYNC_SECRET}" -lt 32 ]; then
+            CIRU_SYNC_SECRET="$(openssl rand -hex 32)"
+            echo "::add-mask::$CIRU_SYNC_SECRET"
+            export CIRU_SYNC_SECRET
+          fi
+          # Do not configure the production binding before the matching source
+          # commit is deployed. Never retry a different or older deployment.
+          base="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/pages/projects/thenabijo"
+          deployment=""
+          for attempt in $(seq 1 30); do
+            if curl -fsS --max-time 15 -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$base/deployments?env=production&per_page=10" -o "$tmp/deployments.json"; then
+              deployment="$(jq -r --arg sha "$GITHUB_SHA" '[.result[] | select(.environment=="production" and .deployment_trigger.metadata.commit_hash==$sha and .latest_stage.status=="success")][0].id // empty' "$tmp/deployments.json")"
+              [ -z "$deployment" ] || break
+            fi
+            sleep 8
+          done
+          if [ -z "$deployment" ]; then
+            echo "::error::No se confirmó el despliegue Pages de esta revisión; no se tocaron secretos ni pedidos"
+            exit 1
+          fi
+          node -e 'require("fs").writeFileSync(process.argv[1],JSON.stringify({CIRU_SYNC_SECRET:process.env.CIRU_SYNC_SECRET}))' "$tmp/worker-secrets.json"
+          # If the token lacks Workers permissions, exit before editing Pages.
+          npx --yes wrangler@4 deploy --config workers/ciru-sync/wrangler.jsonc --secrets-file "$tmp/worker-secrets.json"
+          printf '%s' "$CIRU_SYNC_SECRET" | npx --yes wrangler@4 pages secret put CIRU_SYNC_SECRET --project-name thenabijo
+          # The authenticated request is reconciliation-only by default. Check
+          # the active binding, without printing any headers or response data.
+          probe() {
+            local status
+            status="$(curl -sS --max-time 120 --output "$tmp/probe.json" --write-out '%{http_code}' -X POST -H "X-Ciru-Sync-Secret: $CIRU_SYNC_SECRET" https://thenabijo.pages.dev/api/ciru-sync)" || return 1
+            [ "$status" = 200 ] && jq -e '.ok == true' "$tmp/probe.json" >/dev/null
+          }
+          if ! probe; then
+            # Retry only the verified current commit so the new binding loads.
+            curl -fsS --max-time 20 -X POST -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$base/deployments/$deployment/retry" -o "$tmp/retry.json"
+            jq -e '.success == true' "$tmp/retry.json" >/dev/null
+            verified=false
+            for attempt in $(seq 1 15); do
+              if probe; then verified=true; break; fi
+              sleep 10
+            done
+            if [ "$verified" != true ]; then
+              echo "::error::No se confirmó la ejecución; revisar permisos o el estado del sincronizador en operaciones"
+              exit 1
+            fi
+          fi
+          echo 'Temporizador desplegado y endpoint de conciliación confirmado.'

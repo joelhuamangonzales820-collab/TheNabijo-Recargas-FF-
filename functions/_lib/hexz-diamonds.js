@@ -95,6 +95,16 @@ export async function dispatchHexzDiamond(env,o,snap,localAmount,margin){
   return reply({error:'Resultado Hexz incierto o rechazado. No repetir ni enviar por otro proveedor sin reconciliar.',reference},502);
  }
 }
+// Delivery evidence is independent of the cost audit. Never infer completion
+// from the provider's top-level status alone.
+export function hexzCompletedItemMatches(remote,row){
+ const item=Array.isArray(remote?.items)&&remote.items.length===1?remote.items[0]:null;
+ return !!(remote?.id===row.remote_id&&remote.status==='completed'&&
+  (remote.idempotency_key==null||remote.idempotency_key===row.reference)&&
+  isHexzDiamond(row.provider_id)&&row.quantity===1&&item&&
+  item.product_id===row.provider_id.slice(PREFIX.length)&&item.quantity===1&&
+  item.status==='completed'&&(item.delivered_quantity==null||item.delivered_quantity===1));
+}
 export async function syncHexzDiamond(env,row,leaseTime){
  const key=liveKey(env);if(!key)throw Error('Llave real Hexz no disponible');
  const result=await read(key,'/api/v1/orders/'+encodeURIComponent(row.remote_id)),o=result.data?.order;
@@ -102,18 +112,18 @@ export async function syncHexzDiamond(env,row,leaseTime){
  const remote=String(o.status||'');
  if(!['confirmed','processing','completed','partially_completed','failed','cancelled'].includes(remote))throw Error('Estado Hexz desconocido');
  let next=remote==='completed'?'delivered':remote==='failed'?'failed':remote==='cancelled'?'cancelled':remote==='partially_completed'?'needs_review':'submitted';
- if(row.state==='needs_review')next='needs_review';
+ if(row.state==='needs_review'&&remote!=='completed')next='needs_review';
  await ensureCosts(env.DB);
  const basis=await env.DB.prepare('SELECT rate FROM hexz_order_cost_basis WHERE order_id=?').bind(row.order_id).first();
  const cost=o.currency==='USD'?hexzCost(o.total_amount,basis?.rate):null;
  if(next==='delivered'){
-  const items=o.items;
-  if(!cost||!Array.isArray(items)||items.length!==1||items[0].product_id!==row.provider_id.slice(PREFIX.length)||items[0].quantity!==1||items[0].status!=='completed'||(items[0].delivered_quantity!=null&&items[0].delivered_quantity!==1))next='needs_review';
+  if(!hexzCompletedItemMatches(o,row))next='needs_review';
  }
  const statements=[env.DB.prepare("UPDATE ciru_dispatch SET state=?,remote_state=?,updated=? WHERE order_id=? AND reference=? AND remote_id=? AND updated=?").bind(next,remote,Date.now(),row.order_id,row.reference,row.remote_id,leaseTime)];
  if(next==='delivered'){
-  statements.push(env.DB.prepare("INSERT OR IGNORE INTO order_supplier_costs(order_id,cost_cent,recorded_at) SELECT order_id,?,? FROM ciru_dispatch WHERE order_id=? AND reference=? AND state='delivered' AND changes()=1").bind(cost,Date.now(),row.order_id,row.reference));
-  statements.push(env.DB.prepare("UPDATE yape_orders SET status='delivered' WHERE id=? AND status='paid' AND payment_id IS NOT NULL AND EXISTS(SELECT 1 FROM ciru_dispatch d JOIN order_supplier_costs c ON c.order_id=d.order_id WHERE d.order_id=? AND d.reference=? AND d.state='delivered')").bind(row.order_id,row.order_id,row.reference));
+  // A missing cost is explicitly unknown in the CEO dashboard; do not invent it.
+  if(cost)statements.push(env.DB.prepare("INSERT OR IGNORE INTO order_supplier_costs(order_id,cost_cent,recorded_at) SELECT order_id,?,? FROM ciru_dispatch WHERE order_id=? AND reference=? AND state='delivered' AND changes()=1").bind(cost,Date.now(),row.order_id,row.reference));
+  statements.push(env.DB.prepare("UPDATE yape_orders SET status='delivered' WHERE id=? AND status='paid' AND payment_id IS NOT NULL AND EXISTS(SELECT 1 FROM ciru_dispatch d WHERE d.order_id=? AND d.reference=? AND d.remote_id=? AND d.state='delivered')").bind(row.order_id,row.order_id,row.reference,row.remote_id));
  }
  const [updated]=await env.DB.batch(statements);
  if(next==='delivered'&&updated.meta.changes===1)await settleReferralRewards(env.DB,row.order_id);
