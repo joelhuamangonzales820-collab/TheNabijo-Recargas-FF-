@@ -1,3 +1,4 @@
+import {nabijoAI} from '../../_lib/nabijo-ai.js';
 import {customerCenter} from '../../_lib/customer-center.js';
 import {supportRoute} from '../../_lib/support-tickets.js';
 import {quickRoute} from '../../_lib/quick-shopping.js';
@@ -121,6 +122,11 @@ if(action==='game-id'){
  const player={playerId:b.playerId,nickname:String(data.nickname||'').slice(0,120),region:String(data.region||'').slice(0,32),verifiedAt:Date.now()};
  await e.DB.prepare('INSERT INTO customer_game_ids(user_id,player_id,nickname,region,verified_at) VALUES(?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET player_id=excluded.player_id,nickname=excluded.nickname,region=excluded.region,verified_at=excluded.verified_at').bind(u.sub,player.playerId,player.nickname,player.region,player.verifiedAt).run();
  return json({ok:true,player});
+}
+if(action==='nabijo-ai'){
+ const u=await read(e,get(r,'session'));if(!u||typeof u.sub!=='string'||!u.sub||typeof u.email!=='string')return json({error:'Inicia sesión con Google'},401);
+ if(await isClosed(e.DB,u.sub))return json({error:'Esta cuenta fue eliminada.'},401);
+ return await nabijoAI(r,e,u);
 }
 if(action==='customer-center'){
  const u=await read(e,get(r,'session'));if(!u||typeof u.sub!=='string'||!u.sub||typeof u.email!=='string')return json({error:'Inicia sesión con Google'},401);
