@@ -13,9 +13,11 @@ export async function onRequest({request,env}){
  const has=(...t)=>names&&t.every(x=>names.has(x));
  const paid=has('yape_orders')?"status='delivered' AND payment_id IS NOT NULL AND product_id>0 AND cents>0":"0";
  const test=has('royal_test_orders')?" AND NOT EXISTS(SELECT 1 FROM royal_test_orders t WHERE t.order_id=o.id)":"";
+ const ext=has('owner_external_sales')?" UNION ALL SELECT occurred AS when_ms,sale_cent AS cents FROM owner_external_sales WHERE voided_at IS NULL":"";
+ const saleSource="SELECT created AS when_ms,cents FROM yape_orders o WHERE "+paid+test+ext;
  const [sales,first,liabilities,stock,products,ciru,sixo,unfulfilled]=await Promise.all([
- has('yape_orders')?safe(async()=>(await db.prepare("SELECT CAST((created-18000000)/86400000 AS INTEGER) AS d,COUNT(*) AS n,SUM(cents) AS cents FROM yape_orders o WHERE "+paid+test+" AND created>=? AND created<? GROUP BY d ORDER BY d").bind(start,end).all()).results):null,
- has('yape_orders')?safe(()=>db.prepare("SELECT MIN(created) AS first FROM yape_orders o WHERE "+paid+test).first()):null,
+ has('yape_orders')?safe(async()=>(await db.prepare("WITH sales AS ("+saleSource+") SELECT CAST((when_ms-18000000)/86400000 AS INTEGER) AS d,COUNT(*) AS n,SUM(cents) AS cents FROM sales WHERE when_ms>=? AND when_ms<? GROUP BY d ORDER BY d").bind(start,end).all()).results):null,
+ has('yape_orders')?safe(()=>db.prepare("SELECT MIN(when_ms) AS first FROM ("+saleSource+")").first()):null,
  has('yape_orders','wallet_adjustments')?safe(()=>db.prepare("WITH movements AS (SELECT user_id,CASE WHEN product_id=0 AND status='paid' THEN cents WHEN product_id>0 AND status IN ('paid','delivered') AND payment_id LIKE 'wallet:%' THEN -cents ELSE 0 END AS delta FROM yape_orders UNION ALL SELECT user_id,delta_cent FROM wallet_adjustments), balances AS (SELECT user_id,SUM(delta) AS balance FROM movements GROUP BY user_id) SELECT COALESCE(SUM(CASE WHEN balance>0 THEN balance ELSE 0 END),0) AS total,COUNT(CASE WHEN balance<0 THEN 1 END) AS negative FROM balances").first()):null,
  has('store_stock')?safe(async()=>(await db.prepare("SELECT stock_group,paused FROM store_stock ORDER BY stock_group").all()).results):null,
  has('catalog')?safe(async()=>(await db.prepare("SELECT name,active FROM catalog ORDER BY id LIMIT 150").all()).results):null,

@@ -1,3 +1,4 @@
+import {externalDaily,mergeExternalDaily} from '../../_lib/external-sales.js';
 import {robloxProduct,robloxId,isRobloxId,robloxPilot,robloxSchema,robloxPreflight} from '../../_lib/roblox-delivery.js';
 import {susStockState} from '../../_lib/super-sus-stock.js';
 import {purchaseReceipt} from '../../_lib/purchase-receipt.js';
@@ -240,7 +241,7 @@ export async function onRequest({request,env,waitUntil}){
             }
           }catch{catalogAvailable=false;}
         }
-        return json({month,days,catalogAvailable});
+        return json({month,days:mergeExternalDaily(days,await externalDaily(env.DB,start,end)),catalogAvailable});
       }
       if(query.get('view')==='royal_tests'){
         if(!owner)return json({error:'Acceso restringido'},403);
