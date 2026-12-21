@@ -1,21 +1,54 @@
-// Optional player metadata varies by provider response version. Do not fabricate missing values.
-function avatarUrl(value){
- if(typeof value!=='string'||value.length>4096)return null;
- try{const u=new URL(value);return u.protocol==='https:'&&!u.username&&!u.password&&u.hostname?u.href:null}catch{return null}
+// Normalize only avatar-specific fields provided by the existing game verifier.
+// No guessed item IDs, external profile lookups, or invented player images.
+const AVATAR_FORMAT=2, MAX_AVATAR_URLS=4, MAX_INLINE=160000;
+function inlineAvatar(value){
+ if(typeof value!=='string'||value.length>MAX_INLINE)return null;
+ const m=/^(?:data:image\/(?:png|jpeg|webp);base64,)?([A-Za-z0-9+/]+={0,2})$/i.exec(value);
+ if(!m||m[1].length<32||m[1].length%4)return null;
+ try{
+  const b=atob(m[1].slice(0,24));
+  const type=b.startsWith('\x89PNG\r\n\x1a\n')?'png':b.startsWith('\xff\xd8\xff')?'jpeg':b.startsWith('RIFF')&&b.slice(8,12)==='WEBP'?'webp':null;
+  if(!type)return null;
+  return 'data:image/'+type+';base64,'+m[1];
+ }catch{return null}
 }
-function playerExtras(j){
- const profiles=[j,j.player,j.jugador,j.data,j.profile,j.basicInfo,j.data?.basicInfo].filter(v=>v&&typeof v==='object');
- let avatar=avatarUrl(j.foto),likes=null;
- for(const p of profiles){
-  for(const candidate of [p.avatarUrl,p.avatarURL,p.avatar_url,p.avatarImageUrl,p.avatar_image_url,p.avatarImage,p.avatar_image,p.avatar,p.avatar?.url,p.avatar?.imageUrl,p.avatar?.src,p.iconUrl,p.icon_url,p.profilePicture,p.profilePictureUrl,p.profile_picture,p.foto,p.fotoUrl,p.foto_url]){
-   avatar=avatar||avatarUrl(candidate);
+function avatarUrl(value){
+ if(typeof value!=='string')return null;
+ const v=value.trim();
+ if(v.length<=4096){
+  try{
+   const u=new URL(v.startsWith('//')?'https:'+v:v);
+   if(u.protocol==='https:'&&!u.username&&!u.password&&u.hostname.includes('.')&&!/^(?:\d+\.|localhost\.|.*\.(?:localhost|local|internal)$)/i.test(u.hostname))return u.href;
+  }catch{}
+ }
+ return inlineAvatar(v);
+}
+const avatarFields=['foto','fotoUrl','foto_url','photo','photoUrl','photo_url','avatarUrl','avatarURL','avatar_url','avatarImageUrl','avatar_image_url','avatarImage','avatar_image','avatar','avatarIcon','avatar_icon','iconUrl','icon_url','profilePicture','profilePictureUrl','profile_picture','profile_picture_url','profilePic','profile_pic','headPic','head_pic','headImg','head_img','headImage','headImageUrl','head_img_url','headimgurl','headIcon','head_icon','headUrl','head_url','Account Avatar Image','accountAvatarImage','account_avatar_image','avatarBase64','avatar_base64','fotoBase64','foto_base64'];
+const wrappers=['data','result','player','jugador','profile','basicInfo','basic_info','account','accountInfo','account_info','playerInfo','player_info','info','details','metadata','extra','extras','images'];
+const imageFields=['url','src','href','image','imageUrl','image_url','downloadUrl','download_url','base64','data','content','value'];
+function profilesOf(j){
+ const out=[],seen=new Set(),queue=[[j,0]];
+ while(queue.length&&out.length<40){
+  const [p,depth]=queue.shift();if(!p||typeof p!=='object'||Array.isArray(p)||seen.has(p))continue;
+  seen.add(p);out.push(p);
+  if(depth<4)for(const k of wrappers)if(p[k]&&typeof p[k]==='object')queue.push([p[k],depth+1]);
+ }
+ return out;
+}
+export function playerExtras(j){
+ const avatars=[],seen=new Set();let likes=null;
+ const add=v=>{const url=avatarUrl(v);if(url&&!seen.has(url)&&avatars.length<MAX_AVATAR_URLS){seen.add(url);avatars.push(url)}};
+ for(const p of profilesOf(j)){
+  for(const k of avatarFields){
+   const v=p[k];add(v);
+   if(v&&typeof v==='object'&&!Array.isArray(v))for(const prop of imageFields)add(v[prop]);
   }
   if(likes===null)for(const value of [p.likes,p.liked,p.likeCount,p.like_count,p.totalLikes,p.total_likes,p.meGusta]){
    const n=typeof value==='number'?value:typeof value==='string'&&/^(?:\d+|\d{1,3}(?:,\d{3})+)$/.test(value.trim())?Number(value.replace(/,/g,'')):NaN;
    if(Number.isSafeInteger(n)&&n>=0){likes=n;break}
   }
  }
- return {foto:avatar,avatarUrl:avatar,likes};
+ return {foto:avatars[0]??null,avatarUrl:avatars[0]??null,avatarUrls:avatars,avatarFormat:AVATAR_FORMAT,likes};
 }
 export async function onRequestPost({request,env}){
 const reply=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store'}});
@@ -30,7 +63,7 @@ if(row.hits>8)return reply({error:'Espera un minuto antes de volver a verificar'
 await env.DB.prepare('DELETE FROM verify_limits WHERE slot<?').bind(slot-10).run();
 await env.DB.prepare('CREATE TABLE IF NOT EXISTS player_cache (id TEXT PRIMARY KEY, data TEXT NOT NULL, expires INTEGER NOT NULL)').run();
 const cached=await env.DB.prepare('SELECT data FROM player_cache WHERE id=? AND expires>?').bind(playerId,Date.now()).first();
-if(cached){const data=JSON.parse(cached.data);if(Object.hasOwn(data,'foto')&&Object.hasOwn(data,'avatarUrl')&&Object.hasOwn(data,'likes'))return reply(data)}
+if(cached){const data=JSON.parse(cached.data);if(data.avatarFormat===AVATAR_FORMAT&&Array.isArray(data.avatarUrls)&&Object.hasOwn(data,'likes'))return reply(data)}
 stage='conexión con el servicio de verificación';const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),30000);const r=await fetch('https://cirustore-api.cirustore-api.workers.dev/v1/jugador',{method:'POST',headers:{'Content-Type':'application/json','X-API-Key':env.CIRU_API_KEY},body:JSON.stringify({playerId}),redirect:'manual',signal:controller.signal});
 clearTimeout(timer);if(r.status>=300&&r.status<400)return reply({error:'el servicio de verificación devolvió una redirección HTTP '+r.status},502);if(r.status===401||r.status===403)return reply({error:'El servicio de verificación rechazó la autenticación. Contacta al administrador.'},502);if(r.status===429)return reply({error:'el servicio de verificación limita las consultas. Intenta más tarde.'},429);stage='respuesta de el servicio de verificación';const j=await r.json();if(!r.ok||!j.ok)return reply({error:'El servicio de verificación rechazó la consulta (HTTP '+r.status+').'},502);
 if(j.valido!==true)return reply({ok:true,valido:false});

@@ -54,3 +54,5 @@ body[data-vip-surface] .tag.review{background:#4b3b17;color:#ffe29a}
 #track-player .tracking-player-icon.has-avatar{background:var(--vs-dark,#10243c);box-shadow:0 0 0 2px var(--vs-edge,#d5ad5855),0 3px 12px #0005}
 
 body[data-vip-surface="queen"]{--vs-dark:#1b0a2f;--vs-panel:#3e1760;--vs-edge:#b66bf1;--vs-light:#fae6ff;--vs-mid:#d798ff;--vs-deep:#602b99}
+
+#track-player .tracking-avatar-note{display:block;margin-top:5px;color:var(--vs-text,#b8cbe3);font-size:12px}#track-player .tracking-avatar-note[hidden]{display:none!important}

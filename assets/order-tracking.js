@@ -16,11 +16,30 @@ function render(o,delivery){
 }
 const loginLink=document.querySelector('#track-login');let busy=false,next=null,active='';
 const avatarBox=profile.querySelector('.tracking-player-icon'),avatarFallback=avatarBox.querySelector('svg');let avatarRequest=null;
-function resetAvatar(){avatarRequest?.abort();avatarRequest=null;avatarBox.querySelector('img')?.remove();avatarFallback.hidden=false;avatarBox.classList.remove('has-avatar')}
-function showAvatar(j,version){if(version!==profileVersion)return;let url=null;for(const value of [j.foto,j.avatarUrl]){if(typeof value!=='string'||value.length>4096)continue;try{const u=new URL(value);if(u.protocol==='https:'&&!u.username&&!u.password){url=u.href;break}}catch{}}if(!url)return;
- const img=el('img',undefined,'tracking-player-avatar');img.alt='Avatar de Free Fire';img.referrerPolicy='no-referrer';img.decoding='async';img.hidden=true;
- img.onload=()=>{if(version!==profileVersion||!img.isConnected)return;img.hidden=false;avatarFallback.hidden=true;avatarBox.classList.add('has-avatar')};
- img.onerror=()=>{if(version!==profileVersion||!img.isConnected)return;img.remove();avatarFallback.hidden=false;avatarBox.classList.remove('has-avatar')};avatarBox.append(img);img.src=url;
+let avatarImageTimer=null;
+const avatarNote=el('small',undefined,'tracking-avatar-note');avatarNote.hidden=true;playerSource.after(avatarNote);
+function resetAvatar(){avatarRequest?.abort();avatarRequest=null;clearTimeout(avatarImageTimer);avatarImageTimer=null;avatarBox.querySelector('img')?.remove();avatarFallback.hidden=false;avatarBox.classList.remove('has-avatar');avatarNote.hidden=true;avatarNote.textContent=''}
+function safeAvatar(value){
+ if(typeof value!=='string'||value.length>160000)return null;
+ if(/^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/i.test(value))return value;
+ if(value.length>4096)return null;
+ try{const u=new URL(value);return u.protocol==='https:'&&!u.username&&!u.password&&u.hostname.includes('.')&&!/^(?:\d+\.|localhost\.|.*\.(?:localhost|local|internal)$)/i.test(u.hostname)?u.href:null}catch{return null}
+}
+function showAvatar(j,version){
+ if(version!==profileVersion)return;
+ const urls=[...new Set([...(Array.isArray(j.avatarUrls)?j.avatarUrls.slice(0,4):[]),j.foto,j.avatarUrl].map(safeAvatar).filter(Boolean))].slice(0,4);
+ if(!urls.length){avatarNote.textContent='Avatar no disponible en el verificador.';avatarNote.hidden=false;return}
+ avatarNote.textContent='Cargando avatar…';avatarNote.hidden=false;
+ let i=0;
+ function next(){
+  if(version!==profileVersion)return;
+  if(i===urls.length){avatarNote.textContent='No se pudo cargar el avatar.';return}
+  const img=el('img',undefined,'tracking-player-avatar');img.alt='Avatar de Free Fire';img.referrerPolicy='no-referrer';img.decoding='async';img.hidden=true;
+  const discard=()=>{if(version!==profileVersion||!img.isConnected)return;clearTimeout(avatarImageTimer);avatarImageTimer=null;img.remove();next()};
+  img.onload=()=>{if(version!==profileVersion||!img.isConnected)return;clearTimeout(avatarImageTimer);avatarImageTimer=null;img.hidden=false;avatarFallback.hidden=true;avatarBox.classList.add('has-avatar');avatarNote.hidden=true};
+  img.onerror=discard;avatarBox.append(img);avatarImageTimer=setTimeout(discard,10000);img.src=urls[i++];
+ }
+ next();
 }
 function showPlayer(player,orders,version){if(!orders.length)return;const saved=orders.find(o=>typeof o.nickname==='string'&&o.nickname.trim())?.nickname;playerName.textContent=saved||'Nombre no disponible';playerIdText.textContent='ID: '+player;playerSource.textContent=saved?'Nombre verificado al crear el pedido. Consultando perfil actual…':'Consultando perfil actual…';profile.hidden=false;const controller=new AbortController();avatarRequest=controller;const timer=setTimeout(()=>controller.abort(),35000);fetch('/api/player',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({playerId:player}),cache:'no-store',signal:controller.signal}).then(async r=>{if(!r.ok)throw Error('No disponible');const j=await r.json();if(j.valido!==true)throw Error('No disponible');if(version!==profileVersion)return;if(typeof j.nickname==='string'&&j.nickname.trim()){playerName.textContent=j.nickname;playerSource.textContent='✓ Nombre confirmado por el verificador de ID'}else{playerSource.textContent=saved?'Nombre registrado al crear el pedido.':'Nombre actual no disponible.'}showAvatar(j,version)}).catch(()=>{if(version===profileVersion)playerSource.textContent=saved?'Nombre verificado al crear el pedido. Verificación actual no disponible.':'No se pudo verificar el perfil actual.'}).finally(()=>{clearTimeout(timer);if(avatarRequest===controller)avatarRequest=null});}
 async function load(append=false){if(busy||append&&!next)return;const player=append?active:input.value.trim();if(!/^\d{5,20}$/.test(player)){status.textContent='Ingresa un ID de jugador válido de Free Fire.';return}busy=true;const button=form.querySelector('button');button.disabled=more.disabled=true;status.textContent='Buscando pedidos…';if(loginLink)loginLink.hidden=true;if(!append){active=player;next=null;profileVersion++;resetAvatar();profile.hidden=true;result.replaceChildren();more.hidden=true}try{const params={view:'track_player',playerId:player};if(append){params.before=String(next.before);params.beforeId=next.beforeId}const j=await fetchJSON(params);if(!append)showPlayer(player,j.orders,profileVersion);for(const o of j.orders)result.append(render(o,null));next=j.next;more.hidden=!next;status.textContent=result.children.length?result.children.length+' pedidos mostrados para el ID '+player:'No tienes pedidos registrados para este ID de jugador.'}catch(e){status.textContent=e.httpStatus===401?'Inicia sesión con Google para consultar tus pedidos.':e.message;if(loginLink)loginLink.hidden=e.httpStatus!==401}finally{busy=false;button.disabled=more.disabled=false}}
