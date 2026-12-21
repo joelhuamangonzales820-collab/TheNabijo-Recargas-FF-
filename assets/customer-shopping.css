@@ -4,11 +4,3 @@
 
 .tn-shop-toolbar [data-optional-feature][hidden]{display:none!important}
 
-/* Nabijo AI: lightweight conversational support, responsive and accessible. */
-.tn-ai-privacy{display:block;color:inherit;font-size:12px;line-height:1.45;opacity:.85;margin-bottom:10px}
-.tn-ai-chat{display:flex;flex-direction:column;gap:10px;max-height:min(38dvh,320px);min-height:130px;overflow:auto;padding:10px 3px;overscroll-behavior:contain}
-.tn-ai-message{max-width:90%;padding:10px 13px;border-radius:15px;background:#203d58;border:1px solid #45617f;color:#fff;align-self:flex-start;white-space:pre-wrap;overflow-wrap:anywhere}
-.tn-ai-message small{font-size:11px;font-weight:800;color:#ffe19a}.tn-ai-message p{margin:5px 0 0;font-size:14px;line-height:1.5}
-.tn-ai-user{align-self:flex-end;background:linear-gradient(145deg,#f4d781,#c59b42);color:#172238;border-color:#e2c479}.tn-ai-user small{color:#473713}
-.tn-ai-composer{display:flex;gap:8px;align-items:stretch}.tn-ai-composer input{min-width:0;flex:1;width:auto;font-size:16px}.tn-ai-composer button{width:auto;min-width:76px;margin:0;background:linear-gradient(145deg,#ffe09a,#bb8d36);color:#172238;font-weight:900}
-.tn-ai-status{font-size:12px;min-height:18px;margin:8px 0}.tn-ai-links{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}.tn-ai-links a{flex:1;min-width:90px;font-size:12px;text-align:center;padding:8px;margin:0}.tn-ai-fallback[hidden]{display:none!important}

@@ -1,5 +1,5 @@
 import {isRobloxId,dispatchRoblox,syncRoblox} from '../_lib/roblox-delivery.js';
-import {hexzSettings,routesHexz,hexzMarket,hexzQuote,hexzDiamondPriceExceeded,isHexzDiamond,dispatchHexzDiamond,syncHexzDiamond} from '../_lib/hexz-diamonds.js';
+import {hexzSettings,routesHexz,hexzMarket,hexzMarketCheck,hexzQuote,hexzDiamondPriceExceeded,isHexzDiamond,dispatchHexzDiamond,syncHexzDiamond} from '../_lib/hexz-diamonds.js';
 import {settleReferralRewards} from '../_lib/referrals.js';
 import {isSusId,dispatchSus} from '../_lib/super-sus-delivery.js';
 import {maintenanceEnabled} from '../_lib/maintenance.js';
@@ -98,11 +98,11 @@ export function diamondProduct(local,products){
  return matches.length===1?matches[0]:null;
 }
 export async function publicCatalogAvailability(env,items){
- const result={salesOpen:false,limits:null,diamondReady:new Map(),sixoReady:new Set()};
+ const diagnostic={status:'check_unavailable'},result={salesOpen:false,limits:null,diamondReady:new Map(),sixoReady:new Set(),diamondStatus:'check_unavailable'};
  try{
- if(await manualSalesPaused(env.DB)||await emergencyPaused(env.DB))return result;
- const [diamonds,products,account]=await Promise.allSettled([diamondAvailability(env,items),sixo(env,'/products'),sixo(env,'/me')]);
- if(diamonds.status==='fulfilled')result.diamondReady=diamonds.value;
+ if(await manualSalesPaused(env.DB)||await emergencyPaused(env.DB)){result.diamondStatus='sales_paused';return result;}
+ const [diamonds,products,account]=await Promise.allSettled([diamondAvailability(env,items,diagnostic),sixo(env,'/products'),sixo(env,'/me')]);
+ if(diamonds.status==='fulfilled'){result.diamondReady=diamonds.value;result.diamondStatus=diagnostic.status;}
  if(products.status==='fulfilled'&&account.status==='fulfilled'&&Array.isArray(products.value)&&account.value?.license?.permissions?.includes('orders:create')){
  for(const local of items){const m=sixoSelection(local,local.unit?local.min_qty:1);if(!m)continue;const p=products.value.find(x=>x.id===m.id);
  if(sixoProductReady(p,account.value,m))result.sixoReady.add(local.id);}
@@ -115,15 +115,15 @@ export async function publicCatalogAvailability(env,items){
  result.salesOpen=result.diamondReady.size>0||result.sixoReady.size>0;
  }catch{}return result;
 }
-export async function diamondAvailability(env,items){
- const result=new Map();
- if(env.YAPE_CHECKOUT_ENABLED!=='true')return result;
+export async function diamondAvailability(env,items,diagnostic){
+ const result=new Map();const status=value=>{if(diagnostic)diagnostic.status=value};status('not_confirmed');
+ if(env.YAPE_CHECKOUT_ENABLED!=='true'){status('payment_unavailable');return result;}
  try{
  const settings=await hexzSettings(env.DB),margins=await priceSettings(env.DB);
  const hexzItems=items.filter(p=>p.category==='diamonds'&&!p.unit&&routesHexz(settings,diamondAmount(p.name)));
  const pricePaused=new Set();
  if(hexzItems.length){
-  try{const market=await hexzMarket(env);for(const local of hexzItems){const amount=diamondAmount(local.name);if(hexzDiamondPriceExceeded(market,amount)){pricePaused.add(local.id);continue}const p=hexzQuote(market,amount,settings.rate,local.cents,margins.diamonds);if(p)result.set(local.id,p)}}catch{}
+  try{const check=await hexzMarketCheck(env),market=check.market;status(check.status);for(const local of hexzItems){const amount=diamondAmount(local.name);if(hexzDiamondPriceExceeded(market,amount)){pricePaused.add(local.id);continue}const p=hexzQuote(market,amount,settings.rate,local.cents,margins.diamonds);if(p)result.set(local.id,p)}}catch{}
  }
  // For the two owner-requested packages, check CiruStore only before order creation
  // when Hexz has no valid quote. Never retry an already submitted order on another provider.
@@ -132,7 +132,7 @@ export async function diamondAvailability(env,items){
   try{const [products,account]=await Promise.all([evoProviderLimits(env,true),ciru(env,'/saldo',undefined,5000)]);
   for(const local of remaining){const p=diamondProduct(local,products);if(p&&profitable(p.precioCent,local.cents,local.id===6&&local.cents===12000&&Date.now()<Date.parse('2026-12-08T23:30:00-05:00')?Math.min(margins.diamonds,9):margins.diamonds)&&Number.isSafeInteger(account.saldoCent)&&account.saldoCent>=p.precioCent&&account.plan?.activo===true)result.set(local.id,p)}}catch{}
  }
- }catch{}return result;
+ }catch{status('check_unavailable')}if(diagnostic?.status==='verified')status(result.size?'available':'not_confirmed');return result;
 }
 export async function diamondCheckout(env,local,total){
  const p=(await diamondAvailability(env,[{...local,cents:total}])).get(local.id);

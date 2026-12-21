@@ -31,13 +31,27 @@ export function hexzCost(value,rate){
  return Number((BigInt(units)*BigInt(rate)+999999n)/1000000n);
 }
 function liveKey(env){const key=credential(env.HEXZ_API_KEY);return key?.mode==='live'?key:null}
-export async function hexzMarket(env){
- const key=liveKey(env);if(!key)return null;
- const [catalog,balance]=await Promise.all([read(key,'/api/v1/catalog?family=free-fire&region=LATAM&limit=200'),read(key,'/api/v1/balance')]);
- if(!catalog.ok||!balance.ok||balance.data?.currency!=='USD'||!Array.isArray(catalog.data?.items))return null;
- const available=usdUnits(balance.data.available_balance);if(available===null)return null;
- return {key,products:catalog.data.items,available};
+// Return a coarse availability diagnosis, never a key, supplier balance or private raw error.
+export function classifyHexzMarket(catalog,balance){
+ const failed=[catalog,balance].filter(r=>!r?.ok);
+ if(failed.length){
+  if(failed.some(r=>r?.error==='timeout'))return 'provider_timeout';
+  if(failed.some(r=>r?.error==='network_error'))return 'provider_unreachable';
+  if(failed.some(r=>r?.http===429))return 'provider_busy';
+  if(failed.some(r=>[401,403].includes(r?.http)))return 'provider_connection_unavailable';
+  return 'provider_error';
+ }
+ if(balance.data?.currency!=='USD'||!Array.isArray(catalog.data?.items)||usdUnits(balance.data.available_balance)===null)return 'provider_invalid_response';
+ return 'verified';
 }
+export async function hexzMarketCheck(env,reader=read){
+ const key=liveKey(env);if(!key)return {status:'provider_connection_unavailable',market:null};
+ const [catalog,balance]=await Promise.all([reader(key,'/api/v1/catalog?family=free-fire&region=LATAM&limit=200'),reader(key,'/api/v1/balance')]);
+ const status=classifyHexzMarket(catalog,balance);
+ if(status!=='verified')return {status,market:null};
+ return {status,market:{key,products:catalog.data.items,available:usdUnits(balance.data.available_balance)}};
+}
+export async function hexzMarket(env){return (await hexzMarketCheck(env)).market;}
 // Owner-approved supplier reference prices (USD, four decimal places, Dec 10).
 // Do not move the reference on each poll: gradual increases must also be caught.
 const DIAMOND_REFERENCE_USD_UNITS=Object.freeze({110:7078,341:21185,572:34652,1166:66315,2398:131185,6160:334121});
