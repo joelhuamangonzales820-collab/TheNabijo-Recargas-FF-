@@ -33,7 +33,7 @@ async function preview(request,env){
  const id=new URL(request.url).searchParams.get('orderId');
  if(!/^[a-f0-9-]{36}$/i.test(id||''))return json({error:'Pedido inválido.'},400);
  const now=Date.now();
- const order=await env.DB.prepare("SELECT id,cents,expires FROM yape_orders WHERE id=? AND user_id=? AND status='awaiting' AND expires>? AND product_id>0 AND payment_id IS NULL").bind(id,u.sub,now).first();
+ const order=await env.DB.prepare("SELECT id,cents,expires FROM yape_orders WHERE id=? AND user_id=? AND status='awaiting' AND expires>? AND product_id>0 AND payment_id IS NULL AND bank_ref IS NULL AND submitted IS NULL AND code IS NULL AND NOT EXISTS(SELECT 1 FROM yape_closed_windows w WHERE w.order_id=yape_orders.id AND w.closed_at<yape_orders.created)").bind(id,u.sub,now).first();
  if(!order||!Number.isSafeInteger(order.cents)||order.cents<=0)return json({error:'Pedido vencido o no disponible.'},409);
  await paymentSchema(env.DB);
  const ownerPilot=env.BINANCE_OWNER_PILOT==='true'&&await ownerSession(request,env);
@@ -41,7 +41,11 @@ async function preview(request,env){
  const fresh=!!bridge&&Date.now()-bridge.reported_at<90000;
  const shortBridge=await env.DB.prepare('SELECT reported_at FROM binance_short_note_bridge WHERE id=1').first();
  const shortFresh=!!shortBridge&&Date.now()-shortBridge.reported_at<90000;
- const eligible=ownerPilot&&fresh&&order.cents<=500&&await supplierSalesOpen(env)&&!await maintenanceEnabled(env.DB)&&!await emergencyPaused(env.DB);
+ const publicEnabled=env.BINANCE_PUBLIC_ENABLED==='true';
+ const ready=!!((publicEnabled||ownerPilot)&&fresh&&shortFresh&&await supplierSalesOpen(env)&&!await maintenanceEnabled(env.DB)&&!await emergencyPaused(env.DB));
+ const eligible=ownerPilot&&ready&&order.cents<=500;
+ const publicEligible=publicEnabled&&ready;
+ if(!publicEligible&&!eligible)return json({error:'Binance no disponible temporalmente. No realices pagos.'},503);
  let q=await env.DB.prepare('SELECT * FROM binance_preview_quotes WHERE order_id=? AND user_id=?').bind(id,u.sub).first();
  if(!q){
   const fx=await currentRate();
@@ -51,14 +55,21 @@ async function preview(request,env){
   for(let attempt=0;attempt<40&&!q;attempt++){
    const note='NAT-'+String(crypto.getRandomValues(new Uint32Array(1))[0]%10000).padStart(4,'0');
    const inserted=await env.DB.prepare('INSERT OR IGNORE INTO binance_preview_quotes(order_id,user_id,note,amount_minor,rate,rate_date,created,expires) VALUES(?,?,?,?,?,?,?,?)').bind(id,u.sub,note,amount,fx.rate,fx.date,now,order.expires).run();
-   if(eligible&&shortFresh&&inserted.meta.changes===1)await env.DB.prepare('INSERT OR IGNORE INTO binance_owner_pilot(id,order_id,created) VALUES(1,?,?)').bind(id,now).run();
+   if(!publicEligible&&eligible&&shortFresh&&inserted.meta.changes===1)await env.DB.prepare('INSERT OR IGNORE INTO binance_owner_pilot(id,order_id,created) VALUES(1,?,?)').bind(id,now).run();
    q=await env.DB.prepare('SELECT * FROM binance_preview_quotes WHERE order_id=? AND user_id=?').bind(id,u.sub).first();
   }
  }
  if(!q||q.expires<=Date.now())return json({error:'Cotización vencida. No realices pagos.'},409);
  const pilot=await env.DB.prepare('SELECT order_id FROM binance_owner_pilot WHERE id=1').first();
- const live=!!(eligible&&pilot?.order_id===id&&(!q.note.startsWith('NAT-')||shortFresh));
- return json({mode:live?'owner-pilot':'preview',paymentsEnabled:live,note:q.note,amount:(q.amount_minor/100).toFixed(2),rate:q.rate,rateDate:q.rate_date,expires:q.expires,receiver:{id:'1035725945',name:'TheNabijo'}});
+ const privateLive=!!(eligible&&pilot?.order_id===id&&(!q.note.startsWith('NAT-')||shortFresh));
+ const publicLive=!!(publicEligible&&q.note.startsWith('NAT-'));
+ if(publicLive){
+  await env.DB.prepare("INSERT OR IGNORE INTO binance_public_orders(order_id,created) SELECT q.order_id,? FROM binance_preview_quotes q JOIN yape_orders o ON o.id=q.order_id AND o.user_id=q.user_id WHERE q.order_id=? AND q.user_id=? AND o.status='awaiting' AND o.payment_id IS NULL AND o.bank_ref IS NULL AND o.submitted IS NULL AND o.code IS NULL AND q.expires>? AND NOT EXISTS(SELECT 1 FROM binance_payment_evidence e WHERE e.order_id=q.order_id)").bind(Date.now(),id,u.sub,Date.now()).run();
+ }
+ const authorized=await env.DB.prepare('SELECT order_id FROM binance_public_orders WHERE order_id=?').bind(id).first();
+ const live=privateLive||!!(publicLive&&authorized);
+ if(!live)return json({error:'Binance no disponible temporalmente. No realices pagos.'},503);
+ return json({mode:publicLive&&authorized?'public':'owner-pilot',paymentsEnabled:live,note:q.note,amount:(q.amount_minor/100).toFixed(2),rate:q.rate,rateDate:q.rate_date,expires:q.expires,receiver:{id:'1035725945',name:'TheNabijo'}});
 }
 
 // Owner-only read test. Never return credentials, raw payments or personal details.
@@ -132,7 +143,7 @@ async function bridgeStatus(env){
 
 
 // Signed snapshots contain only transfers bearing a store-generated note.
-// Public checkout stays disabled; a single low-value owner pilot requires explicit server opt-in.
+// Public quotes require explicit server opt-in and persistent per-order authorization.
 const recipientId='1035725945';
 const validRef=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(x);
 function exactMinor(x){
@@ -149,7 +160,8 @@ async function paymentSchema(db){
  db.prepare("CREATE TABLE IF NOT EXISTS binance_short_note_bridge(id INTEGER PRIMARY KEY CHECK(id=1), reported_at INTEGER NOT NULL)"),
  db.prepare("CREATE TABLE IF NOT EXISTS binance_payment_evidence(transaction_id TEXT PRIMARY KEY, provider_order_id TEXT NOT NULL UNIQUE, order_id TEXT NOT NULL UNIQUE, note TEXT NOT NULL UNIQUE, amount_minor INTEGER NOT NULL, received INTEGER NOT NULL, observed INTEGER NOT NULL)"),
  db.prepare("CREATE TABLE IF NOT EXISTS binance_preview_checks(order_id TEXT PRIMARY KEY, transaction_id TEXT NOT NULL UNIQUE, provider_order_id TEXT NOT NULL UNIQUE, checked_at INTEGER NOT NULL)"),
- db.prepare("CREATE TABLE IF NOT EXISTS binance_owner_pilot(id INTEGER PRIMARY KEY CHECK(id=1), order_id TEXT NOT NULL UNIQUE, created INTEGER NOT NULL)")
+ db.prepare("CREATE TABLE IF NOT EXISTS binance_owner_pilot(id INTEGER PRIMARY KEY CHECK(id=1), order_id TEXT NOT NULL UNIQUE, created INTEGER NOT NULL)"),
+ db.prepare("CREATE TABLE IF NOT EXISTS binance_public_orders(order_id TEXT PRIMARY KEY, created INTEGER NOT NULL)")
  ]);
 }
 async function paymentSnapshot(request,env,key,ts,sig){
@@ -180,18 +192,21 @@ async function paymentSnapshot(request,env,key,ts,sig){
 async function checkPreview(request,env){
  const u=await customerSession(request,env);
  if(!u)return json({error:'Inicia sesión'},401);
- if(!await ownerSession(request,env))return json({error:'Prueba privada del propietario. No realices pagos.'},403);
  if(!env.DB)return json({error:'Base de datos no disponible'},503);
  let x;try{x=await request.json()}catch{return json({error:'Solicitud invalida'},400)}
  if(!/^[a-f0-9-]{36}$/i.test(x?.orderId||'')||!validRef(x?.providerOrderId))return json({error:'ID de orden inválido'},400);
  await paymentSchema(env.DB);
  const q=await env.DB.prepare("SELECT q.order_id,q.expires,q.note,o.status,o.payment_id,o.cents FROM binance_preview_quotes q JOIN yape_orders o ON o.id=q.order_id AND o.user_id=q.user_id WHERE q.order_id=? AND q.user_id=?").bind(x.orderId,u.sub).first();
+ if(!q)return json({error:'Pedido no autorizado para Binance. No realices pagos.'},403);
  const pilot=await env.DB.prepare('SELECT order_id FROM binance_owner_pilot WHERE id=1').first();
- const live=env.BINANCE_OWNER_PILOT==='true'&&pilot?.order_id===x.orderId&&q?.cents<=500;
- if(q&&pilot?.order_id===x.orderId&&['paid','delivered'].includes(q.status)&&q.payment_id?.startsWith('binance:')){
+ const authorized=await env.DB.prepare('SELECT order_id FROM binance_public_orders WHERE order_id=?').bind(x.orderId).first();
+ const ownerPilot=!!(pilot?.order_id===x.orderId&&q?.cents<=500&&await ownerSession(request,env));
+ const live=!!authorized||(env.BINANCE_OWNER_PILOT==='true'&&ownerPilot);
+ if(q&&(authorized||ownerPilot)&&['paid','delivered'].includes(q.status)&&q.payment_id?.startsWith('binance:')){
   const prior=await env.DB.prepare('SELECT transaction_id FROM binance_payment_evidence WHERE order_id=? AND provider_order_id=?').bind(x.orderId,x.providerOrderId).first();
   if(prior&&q.payment_id==='binance:'+prior.transaction_id)return json({ok:true,matched:true,status:q.status,message:'Pago ya confirmado; consulta Mis pedidos.'});
  }
+ if(!live)return json({error:'Pedido no autorizado para Binance. No realices pagos.'},403);
  if(!q||q.expires<Date.now()||q.status!=='awaiting'||q.payment_id)return json({error:'Pedido vencido o no disponible'},409);
  const state=await env.DB.prepare("SELECT reported_at FROM binance_bridge_state WHERE id=1").first();
  if(!state||Date.now()-state.reported_at>90000)return json({ok:true,matched:false,reason:'BRIDGE_OFFLINE',message:'Puente sin conexión reciente. No realices pagos.',paymentsEnabled:false});
@@ -203,7 +218,7 @@ async function checkPreview(request,env){
  if(live&&checked){
   if(await maintenanceEnabled(env.DB)||await emergencyPaused(env.DB)||!await supplierSalesOpen(env))return json({ok:true,matched:true,message:'Pago localizado, pero los envíos están suspendidos. No vuelvas a pagar.',paymentsEnabled:true});
   // A single atomic payment claim, guarded by existing unique payment_id and bank_ref.
-  const claim=await env.DB.prepare("UPDATE OR IGNORE yape_orders SET status='paid',payment_id=?,bank_ref=? WHERE id=? AND user_id=? AND status='awaiting' AND payment_id IS NULL AND bank_ref IS NULL AND submitted IS NULL AND code IS NULL AND product_id>0 AND cents<=500 AND expires>=? AND EXISTS(SELECT 1 FROM binance_owner_pilot p JOIN binance_payment_evidence e ON e.order_id=p.order_id JOIN binance_preview_quotes q ON q.order_id=e.order_id WHERE p.id=1 AND p.order_id=yape_orders.id AND e.transaction_id=? AND e.provider_order_id=? AND e.note=q.note AND e.amount_minor=q.amount_minor AND e.received BETWEEN p.created AND q.expires)").bind('binance:'+payment.transaction_id,'binance:'+payment.provider_order_id,x.orderId,u.sub,Date.now(),payment.transaction_id,payment.provider_order_id).run();
+  const claim=await env.DB.prepare("UPDATE OR IGNORE yape_orders SET status='paid',payment_id=?,bank_ref=? WHERE id=? AND user_id=? AND status='awaiting' AND payment_id IS NULL AND bank_ref IS NULL AND submitted IS NULL AND code IS NULL AND product_id>0 AND expires>=? AND EXISTS(SELECT 1 FROM binance_payment_evidence e JOIN binance_preview_quotes q ON q.order_id=e.order_id WHERE e.order_id=yape_orders.id AND q.user_id=yape_orders.user_id AND e.transaction_id=? AND e.provider_order_id=? AND e.note=q.note AND e.amount_minor=q.amount_minor AND e.received BETWEEN q.created AND q.expires AND (EXISTS(SELECT 1 FROM binance_public_orders a WHERE a.order_id=q.order_id AND e.received>=a.created) OR (yape_orders.cents<=500 AND EXISTS(SELECT 1 FROM binance_owner_pilot p WHERE p.id=1 AND p.order_id=q.order_id AND e.received>=p.created))))").bind('binance:'+payment.transaction_id,'binance:'+payment.provider_order_id,x.orderId,u.sub,Date.now(),payment.transaction_id,payment.provider_order_id).run();
   if(claim.meta.changes!==1){const current=await env.DB.prepare('SELECT status,payment_id,bank_ref FROM yape_orders WHERE id=? AND user_id=?').bind(x.orderId,u.sub).first();if(current&&['paid','delivered'].includes(current.status)&&current.payment_id==='binance:'+payment.transaction_id&&current.bank_ref==='binance:'+payment.provider_order_id)return json({ok:true,matched:true,status:current.status,message:current.status==='delivered'?'Recarga enviada correctamente.':'Pago confirmado; entrega en proceso.'});return json({error:'El pedido cambió o el pago ya fue utilizado. Consulta Mis pedidos; no vuelvas a pagar.'},409);}
   try{const d=await dispatchPaidOrder(env,x.orderId);return json({ok:true,matched:true,status:'paid',message:d.ok?'Pago confirmado; envío solicitado.':'Pago confirmado; entrega pendiente de revisión. No vuelvas a pagar.'})}
   catch{return json({ok:true,matched:true,status:'paid',message:'Pago confirmado; entrega pendiente de revisión. No vuelvas a pagar.'})}
@@ -216,7 +231,7 @@ async function pilotStatus(env){
  const state=await env.DB.prepare("SELECT reported_at,matched FROM binance_bridge_state WHERE id=1").first();
  const pilot=await env.DB.prepare('SELECT order_id FROM binance_owner_pilot WHERE id=1').first();
  const short=await env.DB.prepare('SELECT reported_at FROM binance_short_note_bridge WHERE id=1').first();
- return json({mode:'payment-pilot',shortNoteBridgeOnline:!!short&&Date.now()-short.reported_at<90000,bridgeOnline:!!state&&Date.now()-state.reported_at<90000,lastSeen:state?.reported_at||null,matched:state?.matched||0,paymentsEnabled:false,ownerPilotEnabled:env.BINANCE_OWNER_PILOT==='true',pilotReserved:!!pilot,maxPilotPen:5});
+ return json({mode:'payment-pilot',shortNoteBridgeOnline:!!short&&Date.now()-short.reported_at<90000,bridgeOnline:!!state&&Date.now()-state.reported_at<90000,lastSeen:state?.reported_at||null,matched:state?.matched||0,paymentsEnabled:false,publicEnabled:env.BINANCE_PUBLIC_ENABLED==='true',ownerPilotEnabled:env.BINANCE_OWNER_PILOT==='true',pilotReserved:!!pilot,maxPilotPen:5});
 }
 
 export async function onRequest({request,env}){
