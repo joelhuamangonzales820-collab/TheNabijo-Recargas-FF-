@@ -1,3 +1,4 @@
+import {binanceSchemaStatements,binanceSelected,markBinanceDeclared} from '../_lib/binance-state.js';
 import {ownerSession,dispatchPaidOrder,emergencyPaused,supplierSalesOpen} from './ciru.js';
 import {maintenanceEnabled} from '../_lib/maintenance.js';
 const ORIGIN='https://thenabijo.pages.dev';
@@ -16,9 +17,7 @@ async function customerSession(request,env){
   return typeof u.sub==='string'&&u.sub&&typeof u.email==='string'&&u.exp>Date.now()?u:null;
  }catch{return null}
 }
-async function previewSchema(db){
- await db.prepare("CREATE TABLE IF NOT EXISTS binance_preview_quotes(order_id TEXT PRIMARY KEY, user_id TEXT NOT NULL, note TEXT NOT NULL UNIQUE, amount_minor INTEGER NOT NULL CHECK(amount_minor>0), rate REAL NOT NULL CHECK(rate>0), rate_date TEXT NOT NULL, created INTEGER NOT NULL, expires INTEGER NOT NULL)").run();
-}
+
 async function currentRate(){
  const response=await diagnosticFetch('https://api.frankfurter.dev/v2/rate/usd/pen',{Accept:'application/json'},10000);
  if(!response.ok)throw Error('FX unavailable');
@@ -69,7 +68,8 @@ async function preview(request,env){
  const authorized=await env.DB.prepare('SELECT order_id FROM binance_public_orders WHERE order_id=?').bind(id).first();
  const live=privateLive||!!(publicLive&&authorized);
  if(!live)return json({error:'Binance no disponible temporalmente. No realices pagos.'},503);
- return json({mode:publicLive&&authorized?'public':'owner-pilot',paymentsEnabled:live,note:q.note,amount:(q.amount_minor/100).toFixed(2),rate:q.rate,rateDate:q.rate_date,expires:q.expires,receiver:{id:'1035725945',name:'TheNabijo'}});
+ const declared=await env.DB.prepare('SELECT order_id FROM binance_declared_orders WHERE order_id=? UNION SELECT order_id FROM binance_payment_evidence WHERE order_id=? UNION SELECT order_id FROM binance_payment_observations WHERE order_id=? LIMIT 1').bind(id,id,id).first();
+ return json({mode:publicLive&&authorized?'public':'owner-pilot',paymentsEnabled:live,paymentDeclared:!!declared,note:q.note,amount:(q.amount_minor/100).toFixed(2),rate:q.rate,rateDate:q.rate_date,expires:q.expires,receiver:{id:'1035725945',name:'TheNabijo'}});
 }
 
 // Owner-only read test. Never return credentials, raw payments or personal details.
@@ -153,17 +153,7 @@ function exactMinor(x){
  const n=Number(whole)*100+Number((fraction+'00').slice(0,2));
  return Number.isSafeInteger(n)&&n>0?n:null;
 }
-async function paymentSchema(db){
- await previewSchema(db);
- await db.batch([
- db.prepare("CREATE TABLE IF NOT EXISTS binance_bridge_state(id INTEGER PRIMARY KEY CHECK(id=1), reported_at INTEGER NOT NULL, matched INTEGER NOT NULL)"),
- db.prepare("CREATE TABLE IF NOT EXISTS binance_short_note_bridge(id INTEGER PRIMARY KEY CHECK(id=1), reported_at INTEGER NOT NULL)"),
- db.prepare("CREATE TABLE IF NOT EXISTS binance_payment_evidence(transaction_id TEXT PRIMARY KEY, provider_order_id TEXT NOT NULL UNIQUE, order_id TEXT NOT NULL UNIQUE, note TEXT NOT NULL UNIQUE, amount_minor INTEGER NOT NULL, received INTEGER NOT NULL, observed INTEGER NOT NULL)"),
- db.prepare("CREATE TABLE IF NOT EXISTS binance_preview_checks(order_id TEXT PRIMARY KEY, transaction_id TEXT NOT NULL UNIQUE, provider_order_id TEXT NOT NULL UNIQUE, checked_at INTEGER NOT NULL)"),
- db.prepare("CREATE TABLE IF NOT EXISTS binance_owner_pilot(id INTEGER PRIMARY KEY CHECK(id=1), order_id TEXT NOT NULL UNIQUE, created INTEGER NOT NULL)"),
- db.prepare("CREATE TABLE IF NOT EXISTS binance_public_orders(order_id TEXT PRIMARY KEY, created INTEGER NOT NULL)")
- ]);
-}
+async function paymentSchema(db){await db.batch(binanceSchemaStatements(db));}
 async function paymentSnapshot(request,env,key,ts,sig){
  if(!env.DB)return json({error:'Base de datos no disponible'},503);
  const raw=await request.text();
@@ -173,18 +163,21 @@ async function paymentSnapshot(request,env,key,ts,sig){
  let x;try{x=JSON.parse(raw)}catch{return json({error:'Informe invalido'},400)}
  if(!Array.isArray(x.payments)||x.payments.length>100)return json({error:'Informe invalido'},400);
  await paymentSchema(env.DB);
- const now=Date.now(),seen=new Set(),statements=[];
+ const now=Date.now(),seen=new Set(),statements=[],observations=[];
  for(const p of x.payments){
   if(!p||!validRef(p.transactionId)||!validRef(p.orderId)||p.receiverId!==recipientId||p.currency!=='USDT'||!/^(?:Nat_[A-F0-9]{16}|NAT-[0-9]{4})$/.test(p.note||'')||!Number.isSafeInteger(p.transactionTime)||p.transactionTime>now||p.transactionTime<now-86400000)continue;
-  const minor=exactMinor(p.amount);
-  if(minor===null||seen.has(p.transactionId))continue;
+  if(typeof p.amount!=='string'||!/^\d{1,10}(?:\.\d{1,18})?$/.test(p.amount)||seen.has(p.transactionId))continue;
   seen.add(p.transactionId);
+  // Retain signed receipts even when an order was cancelled or the received amount differs.
+  observations.push(env.DB.prepare("INSERT OR IGNORE INTO binance_payment_observations(transaction_id,order_id,provider_order_id,amount,received,observed) SELECT ?,q.order_id,?,?,?,? FROM binance_preview_quotes q JOIN yape_orders o ON o.id=q.order_id AND o.user_id=q.user_id WHERE q.note=? AND ?>=q.created AND "+binanceSelected('o')).bind(p.transactionId,p.orderId,p.amount,p.transactionTime,now,p.note,p.transactionTime));
+  const minor=exactMinor(p.amount);
+  if(minor===null)continue;
   statements.push(env.DB.prepare("INSERT OR IGNORE INTO binance_payment_evidence(transaction_id,provider_order_id,order_id,note,amount_minor,received,observed) SELECT ?,?,q.order_id,q.note,?,?,? FROM binance_preview_quotes q JOIN yape_orders o ON o.id=q.order_id AND o.user_id=q.user_id WHERE q.note=? AND q.amount_minor=? AND ? BETWEEN q.created AND q.expires AND o.product_id>0 AND o.status='awaiting' AND o.payment_id IS NULL").bind(p.transactionId,p.orderId,minor,p.transactionTime,now,p.note,minor,p.transactionTime));
  }
  const old=await env.DB.prepare("SELECT reported_at FROM binance_bridge_state WHERE id=1").first();
  if(old&&old.reported_at>=Number(ts))return json({error:'Informe repetido o anterior'},409);
- const saved=statements.length?await env.DB.batch(statements):[];
- const matched=saved.reduce((n,z)=>n+(z.meta?.changes||0),0);
+ const all=[...observations,...statements],saved=all.length?await env.DB.batch(all):[];
+ const matched=saved.slice(observations.length).reduce((n,z)=>n+(z.meta?.changes||0),0);
  await env.DB.prepare("INSERT INTO binance_bridge_state(id,reported_at,matched) VALUES(1,?,?) ON CONFLICT(id) DO UPDATE SET reported_at=excluded.reported_at,matched=excluded.matched WHERE excluded.reported_at>binance_bridge_state.reported_at").bind(Number(ts),matched).run();
  if(x.noteFormat==='NAT-v2')await env.DB.prepare('INSERT INTO binance_short_note_bridge(id,reported_at) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET reported_at=excluded.reported_at WHERE excluded.reported_at>binance_short_note_bridge.reported_at').bind(Number(ts)).run();
  return json({ok:true,bridge:'authenticated',matched,paymentsEnabled:false});
@@ -208,6 +201,7 @@ async function checkPreview(request,env){
  }
  if(!live)return json({error:'Pedido no autorizado para Binance. No realices pagos.'},403);
  if(!q||q.expires<Date.now()||q.status!=='awaiting'||q.payment_id)return json({error:'Pedido vencido o no disponible'},409);
+ if(!await markBinanceDeclared(env.DB,x.orderId,u.sub,Date.now()))return json({error:'Pedido no disponible. Si ya pagaste, consulta soporte.'},409);
  const state=await env.DB.prepare("SELECT reported_at FROM binance_bridge_state WHERE id=1").first();
  if(!state||Date.now()-state.reported_at>90000)return json({ok:true,matched:false,reason:'BRIDGE_OFFLINE',message:'Puente sin conexión reciente. No realices pagos.',paymentsEnabled:false});
  if(q.note.startsWith('NAT-')){const short=await env.DB.prepare('SELECT reported_at FROM binance_short_note_bridge WHERE id=1').first();if(!short||Date.now()-short.reported_at>90000)return json({ok:true,matched:false,reason:'BRIDGE_UPDATE_REQUIRED',message:'Actualiza el puente de notas cortas. No repitas el pago.',paymentsEnabled:false});}
@@ -224,6 +218,16 @@ async function checkPreview(request,env){
   catch{return json({ok:true,matched:true,status:'paid',message:'Pago confirmado; entrega pendiente de revisión. No vuelvas a pagar.'})}
  }
  return json({ok:true,matched:!!checked,reason:checked?'MATCHED_PREVIEW':'DUPLICATE',message:checked?'Coincidencia validada en prueba; no se ha aprobado ni enviado el pedido.':'Operación ya vinculada.',paymentsEnabled:false});
+}
+async function declarePayment(request,env){
+ const u=await customerSession(request,env);
+ if(!u)return json({error:'Inicia sesión'},401);
+ if(!env.DB)return json({error:'Base de datos no disponible'},503);
+ let data;try{data=await request.json()}catch{return json({error:'Solicitud inválida'},400)}
+ if(!/^[a-f0-9-]{36}$/i.test(data?.orderId||''))return json({error:'Pedido inválido'},400);
+ await paymentSchema(env.DB);
+ if(!await markBinanceDeclared(env.DB,data.orderId,u.sub,Date.now()))return json({error:'Pedido no disponible. Si ya pagaste, consulta a soporte.'},409);
+ return json({ok:true,paymentDeclared:true});
 }
 async function pilotStatus(env){
  if(!env.DB)return json({error:'Base de datos no disponible'},503);
@@ -247,6 +251,8 @@ export async function onRequest({request,env}){
   return json({mode:'bridge-diagnostic',configured:/^[a-f0-9]{64}$/i.test(env.BINANCE_BRIDGE_SECRET||''),paymentsEnabled:false});
  }
  if(request.method!=='POST')return json({error:'Metodo no permitido'},405);
+ if(['declare','check-preview'].includes(new URL(request.url).searchParams.get('view'))&&request.headers.get('Origin')!==ORIGIN)return json({error:'Origen no autorizado'},403);
+ if(new URL(request.url).searchParams.get('view')==='declare'){try{return await declarePayment(request,env)}catch{return json({error:'No se pudo guardar la declaración. No repitas el pago.'},503)}}
  if(new URL(request.url).searchParams.get('view')==='check-preview'){try{return await checkPreview(request,env)}catch{return json({error:'No se pudo comprobar la operación. Si ya pagaste, no repitas el pago y consulta soporte.'},503)}}
  const secret=env.BINANCE_BRIDGE_SECRET||'';
  if(!/^[a-f0-9]{64}$/i.test(secret))return json({error:'Puente no configurado'},503);

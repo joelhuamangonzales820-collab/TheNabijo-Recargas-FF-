@@ -162,7 +162,7 @@ function showTracking(o,status,providerState=null,balanceCent=null,detail=null){
  const symbol=node('div',state.icon,'yp-track-icon');symbol.setAttribute('aria-hidden','true');if(state.key==='review')symbol.innerHTML='<svg class="yp-clock" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><circle cx="24" cy="24" r="18"/><path d="M24 12v12l8 5"/></svg>';
  track.append(symbol,node('h3',state.title),node('p',status==='cancelled'&&detail?detail:state.message));
  const steps=node('div',undefined,'yp-track-steps');['1. En revisión','2. Pago confirmado','3. Enviado'].forEach((label,i)=>{const step=node('span',label);step.dataset.done=String(i<state.progress);steps.append(step)});track.append(steps);
- const summary=node('div',undefined,'yp-summary');summary.append(node('p',o.product||'Tu pedido'),node('strong','S/ '+(o.cents/100).toFixed(2)));section.append(track,summary);
+ const summary=node('div',undefined,'yp-summary');summary.append(node('p',o.product||'Tu pedido'),node('strong',o.binanceAmount?o.binanceAmount+' USDT':'S/ '+(o.cents/100).toFixed(2)));section.append(track,summary);
  if(Number.isSafeInteger(balanceCent))section.append(node('p','Saldo restante: S/ '+(balanceCent/100).toFixed(2)));
  const link=node('a','Consultar Mis pedidos');link.href='/mis-pedidos.html';section.append(node('p','Pedido: '+o.orderId,'yp-meta'),link);
  if(state.key==='review'||state.key==='sending')section.append(node('p','El estado se actualiza automáticamente. Puedes cerrar esta ventana y seguirlo en Mis pedidos.','yp-meta'));
@@ -248,9 +248,10 @@ async function renderBinancePreview(o){
   if(busy)return;
   if(Date.now()>=o.expires){expire(o);return}
   const my=epoch;show('Consultando cotización de Binance…');setBusy(true);
-  let data;try{data=await binancePreviewData(o)}catch(e){if(my===epoch){show(e.message+' No realices pagos.');const back=node('button','VOLVER A MÉTODOS DE PAGO','yp-wallet');back.type='button';back.onclick=()=>o.binancePilot?dismiss():render(o);if(o.binancePilot)back.textContent='CERRAR Y CONSULTAR SOPORTE';section.append(back);if(!o.binancePilot)cancelOrderOption(o)}return}finally{if(my===epoch)setBusy(false)}
+  let data;try{data=await binancePreviewData(o)}catch(e){if(my===epoch){show(e.message+' No realices pagos.');const back=node('button','VOLVER A MÉTODOS DE PAGO','yp-wallet');back.type='button';back.onclick=()=>o.binancePilot?dismiss():render(o);if(o.binancePilot)back.textContent='CERRAR Y CONSULTAR SOPORTE';section.append(back);if(!o.binanceDeclared)cancelOrderOption(o)}return}finally{if(my===epoch)setBusy(false)}
   if(my!==epoch)return;if(Date.now()>=o.expires){expire(o);return}
-  if(data.paymentsEnabled){o.binancePilot=true;remember(o);}
+  if(data.paymentsEnabled){o.binancePilot=true;o.binanceAmount=data.amount;o.binanceDeclared=data.paymentDeclared===true;remember(o);}
+  if(o.binanceDeclared){renderBinancePreviewCode(o,data);return;}
   show('Binance Pay · Paso 1 de 2');
   modal.classList.add('yp-binance-compact');
   const body=node('div',undefined,'yp-binance-body'),footer=node('div',undefined,'yp-binance-footer');
@@ -265,8 +266,9 @@ async function renderBinancePreview(o){
   binanceCopyField(card,'Binance Pay ID',data.receiver.id,'COPIAR ID');
   binanceCopyField(card,data.paymentsEnabled?'Nota obligatoria del pedido':'Nota única del pedido (prueba)',data.note,'COPIAR NOTA');
   body.append(card);
-  const paid=node('button','YA PAGUÉ','yp-primary');paid.type='button';paid.onclick=()=>{if(!busy)renderBinancePreviewCode(o,data)};footer.append(paid);
-  if(!o.binancePilot){cancelOrderOption(o,footer);const back=node('button','CAMBIAR MÉTODO DE PAGO','yp-wallet');back.type='button';back.onclick=()=>render(o);footer.append(back);}else{footer.style.gridTemplateColumns='1fr';footer.append(node('p','Si ya transferiste, no repitas el pago. Contacta a soporte si vence el pedido.','yp-feedback'));}
+  const paid=node('button','YA PAGUÉ','yp-primary'),feedback=node('p','','yp-feedback');paid.type='button';feedback.setAttribute('role','status');
+  paid.onclick=async()=>{if(busy)return;if(Date.now()>=o.expires){expire(o);return}setBusy(true);paid.disabled=true;try{const response=await fetch('/api/binance?view=declare',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({orderId:o.orderId})});const result=await response.json();if(!response.ok||!result.paymentDeclared)throw Error(result.error||'No se pudo registrar la declaración');if(my!==epoch)return;o.binanceDeclared=true;remember(o);renderBinancePreviewCode(o,data)}catch(e){if(my===epoch)feedback.textContent=e.message+' Si ya pagaste, no repitas el pago; consulta Mis pedidos.'}finally{if(my===epoch){setBusy(false);paid.disabled=false}}};
+  footer.append(paid);cancelOrderOption(o,footer);footer.append(feedback,node('p','Cancela solo si todavía no transferiste. Si ya pagaste, verifica el ID de orden.','yp-feedback'));
 }
 function renderBinancePreviewCode(o,data){
   if(Date.now()>=o.expires){expire(o);return}
@@ -278,7 +280,7 @@ function renderBinancePreviewCode(o,data){
   form.append(node('h3','Verifica tu operación'),label,id,node('p','Busca el ID de orden en los detalles de la operación de Binance Pay. No ingreses tu contraseña.'),verify,status);
   form.onsubmit=async e=>{e.preventDefault();if(busy)return;if(Date.now()>=o.expires){expire(o);return}const ref=id.value.trim();if(!/^[A-Za-z0-9_-]{1,128}$/.test(ref)){status.textContent='Ingresa un ID de orden válido.';return}const my=epoch;setBusy(true);verify.disabled=true;status.textContent='Comprobando pago, ID de orden y monto exacto…';try{const response=await fetch('/api/binance?view=check-preview',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({orderId:o.orderId,providerOrderId:ref})});const j=await response.json();if(my===epoch){if(j.ok&&['paid','delivered'].includes(j.status)){forget();showTracking(o,j.status,null,null,j.message);if(j.status==='paid')void followAutomatic(o,my,'paid')}else status.textContent=j.message||j.error||'No se pudo comprobar. No repitas el pago.'}}catch{if(my===epoch)status.textContent='Conexión no disponible. No realices pagos.'}finally{if(my===epoch){setBusy(false);verify.disabled=false}}};
   section.append(form);
-  const back=node('button','VOLVER A LOS DATOS DE PAGO','yp-wallet');back.type='button';back.onclick=()=>renderBinancePreview(o);section.append(back);
+  const back=node('a','Consultar Mis pedidos','yp-wallet');back.href='/mis-pedidos.html';section.append(back);
   binancePreviewTimer(o,'Tiempo del pedido');try{id.focus({preventScroll:true})}catch{}
 }
 function renderYape(o){
@@ -334,7 +336,7 @@ pay.onclick=async()=>{
   complete=false;pay.disabled=true;
   const prior=stored();
   if(prior&&prior.expires>Date.now()){
-    if((prior.game||'free-fire')!==game||prior.productId!==productId||prior.playerId!==playerId||(prior.quantity||1)!==quantity){show('Tienes un pedido reciente. Si lo abriste por error y todavía no pagaste, puedes cancelarlo aquí. Si ya pagaste, contacta a soporte.');const summary=node('div',undefined,'yp-summary');summary.append(node('p',prior.product||'Pedido anterior'),node('strong','S/ '+(prior.cents/100).toFixed(2)));section.append(summary);if(prior.paidDeclared!==true&&!prior.binancePilot)cancelOrderOption(prior);return}
+    if((prior.game||'free-fire')!==game||prior.productId!==productId||prior.playerId!==playerId||(prior.quantity||1)!==quantity){show('Tienes un pedido reciente. Si lo abriste por error y todavía no pagaste, puedes cancelarlo aquí. Si ya pagaste, contacta a soporte.');const summary=node('div',undefined,'yp-summary');summary.append(node('p',prior.product||'Pedido anterior'),node('strong','S/ '+(prior.cents/100).toFixed(2)));section.append(summary);if(prior.paidDeclared!==true&&!prior.binanceDeclared)cancelOrderOption(prior);return}
     if(prior.paidDeclared!==true&&!prior.binancePilot&&!matchesBase(prior,expectedBaseCents)){priceConflict(prior,expectedBaseCents);return;}
     price.textContent='S/ '+(prior.cents/100).toFixed(2);if(prior.paidDeclared===true)renderYapeCode(prior);else render(prior);return;
   }
