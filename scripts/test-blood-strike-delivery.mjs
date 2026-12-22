@@ -1,6 +1,8 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {bloodRetail,bloodProduct,bloodOrderProduct,bloodCheckoutInput,bloodQuote,bloodMode} from '../functions/_lib/blood-strike-delivery.js';
+import {onRequestGet} from '../functions/api/blood-strike-catalog.js';
+import {bloodPublicCatalog} from '../functions/_lib/blood-strike-catalog.js';
 const rows=[
  {
   "name": "Blood Strike 100 + 5 Gold",
@@ -212,11 +214,15 @@ const rows=[
  }
 ];
 const env={YAPE_CHECKOUT_ENABLED:'true',YAPE_AUTO_ENABLED:'true',YAPE_WEBHOOK_SECRET:'x'.repeat(32)};
-test('eight exact retail prices and authenticated private pilot',()=>{
+test('eight exact retail prices and public checkout with configuration gates',()=>{
  assert.deepEqual(bloodRetail().map(p=>p.cents),[280,835,1390,2780,5550,13850,1200,2730]);
  for(const p of bloodRetail()){
   assert.equal(bloodMode(env,true,p.id),true);
-  assert.equal(bloodMode(env,false,p.id),false);
+  assert.equal(bloodMode(env,false,p.id),true);
+  assert.equal(bloodMode({...env,BLOOD_STRIKE_CHECKOUT_ENABLED:'false'},false,p.id),false);
+  assert.equal(bloodMode({...env,YAPE_CHECKOUT_ENABLED:'false'},false,p.id),false);
+  assert.equal(bloodMode({...env,YAPE_AUTO_ENABLED:'false'},false,p.id),false);
+  assert.equal(bloodMode({...env,YAPE_WEBHOOK_SECRET:'short'},false,p.id),false);
   assert.equal(bloodMode({...env,BLOOD_STRIKE_CHECKOUT_ENABLED:'false'},true,p.id),false);
   const input={game:'blood-strike',productId:p.id,quantity:1,expectedBaseCents:p.cents,playerId:'12345678'};
   assert.equal(bloodCheckoutInput(input),p);
@@ -225,6 +231,7 @@ test('eight exact retail prices and authenticated private pilot',()=>{
   assert.equal(bloodCheckoutInput({...input,playerId:'wrong'}),null);
  }
  assert.equal(bloodProduct(1),null);
+ assert.equal(bloodMode(env,false,1),false);
 });
 test('preflight quotes reject insufficient stock, balance and margin',()=>{
  for(const p of bloodRetail()){
@@ -256,4 +263,21 @@ test('prior server-accepted prices remain valid for existing orders only',()=>{
   assert.equal(bloodQuote(rows,1000000,legacy,'12345678',34800)?.pid,'test_'+p.key);
   if(old[i]!==p.cents)assert.equal(bloodCheckoutInput({game:'blood-strike',productId:p.id,quantity:1,expectedBaseCents:old[i],playerId:'12345678'}),null);
  }
+});
+
+test('public catalog exposes current sale permission without caching the payment switch or revealing supplier costs',async()=>{
+ const original=globalThis.caches;
+ const cached=bloodPublicCatalog({ok:true,data:{items:rows,pagination:{next_cursor:null}}});
+ const request=new Request('https://thenabijo.pages.dev/api/blood-strike-catalog');
+ const live={...env,HEXZ_API_KEY:'hxd_live_mock_for_test'};
+ try{
+  globalThis.caches={default:{match:async()=>Response.json(cached)}};
+  const yes=await (await onRequestGet({request,env:live})).json();
+  assert.equal(yes.salesEnabled,true);assert.equal(yes.products.length,8);
+  assert.ok(yes.products.every(p=>!('price' in p)&&!('product_id' in p)&&!('sku' in p)));
+  const no=await (await onRequestGet({request,env:{...live,BLOOD_STRIKE_CHECKOUT_ENABLED:'false'}})).json();
+  assert.equal(no.salesEnabled,false);
+  globalThis.caches={default:{match:async()=>Response.json({...cached,complete:false})}};
+  assert.equal((await (await onRequestGet({request,env:live})).json()).salesEnabled,false);
+ }finally{if(original===undefined)delete globalThis.caches;else globalThis.caches=original;}
 });

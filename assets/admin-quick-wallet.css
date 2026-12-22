@@ -42,3 +42,17 @@ body .tn-admin-topbar>a,body.tn-owner-admin .tn-admin-topbar>#tn-quick-wallet-op
 body .tn-admin-topbar>a:hover,body.tn-owner-admin .tn-admin-topbar>#tn-quick-wallet-open:hover{
  background:linear-gradient(180deg,#fff5cb,#efc363)!important;border-color:#fff0c8!important;filter:none;
 }
+
+/* Both wallet operations are visible immediately on every search result. */
+#tn-quick-wallet #tn-qw-results{max-height:300px}
+#tn-quick-wallet .tn-qw-customer{display:grid;gap:11px;padding:12px;border-radius:12px;justify-content:stretch;min-width:0}
+#tn-quick-wallet .tn-qw-customer-head{display:flex;justify-content:space-between;gap:10px;align-items:center;min-width:0}
+#tn-quick-wallet .tn-qw-customer-head span{min-width:0}
+#tn-quick-wallet .tn-qw-customer-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+#tn-quick-wallet .tn-qw-customer-actions button,#tn-quick-wallet #tn-qw-submit{border-radius:10px;font-size:13px;font-weight:850;min-height:42px;padding:9px 8px}
+#tn-quick-wallet button[data-kind=credit]{background:linear-gradient(180deg,#d1f2cf,#68be79)!important;border:1px solid #b8eabe!important;color:#14351d!important;box-shadow:0 2px 0 #286540!important}
+#tn-quick-wallet button[data-kind=debit]{background:linear-gradient(180deg,#b94b50,#8a2c39)!important;border:1px solid #dc858c!important;color:#fff1ed!important;box-shadow:0 2px 0 #591823!important}
+#tn-quick-wallet button[aria-pressed=true]{outline:2px solid #ffe3a0;outline-offset:2px}
+#tn-quick-wallet #tn-qw-after[data-error]{color:#ffb4ad}
+#tn-quick-wallet button[data-kind]:disabled{opacity:.48;box-shadow:none!important;cursor:not-allowed}
+@media(max-width:360px){#tn-quick-wallet .tn-qw-customer-actions button{font-size:12px;padding:8px 5px}}

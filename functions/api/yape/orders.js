@@ -605,13 +605,13 @@ export async function onRequest({request,env,waitUntil}){
       }
       if(isBloodId(o.product_id)){
        const p=bloodOrderProduct(o.product_id,o.cents);
-       if(!bloodMode(env,owner,o.product_id))return json({error:'Los pagos de Blood Strike todavía no están disponibles para esta cuenta.'},409);
+       if(!bloodMode(env,owner,o.product_id))return json({error:'Los pagos de Blood Strike no están disponibles temporalmente.'},409);
        if(await manualSalesPaused(env.DB)||await emergencyPaused(env.DB)||await maintenanceEnabled(env.DB))return json({error:'Compras en mantenimiento. No se descontó saldo.'},409);
        await bloodSchema(env.DB);
        const snap=await env.DB.prepare('SELECT * FROM blood_strike_orders WHERE order_id=? AND product_id=?').bind(id,o.product_id).first();
        const q=snap&&p&&p.cents===o.cents?await bloodPreflight(env,p,o.player_id,snap.rate):null;
        if(!q||q.pid!==snap.hexz_product_id||q.cost>snap.quoted_cent)return json({error:'Recarga no confirmada. No se descontó saldo.'},409);
-       const debit=await env.DB.prepare("UPDATE OR IGNORE yape_orders SET status='paid',payment_id=? WHERE id=? AND user_id=? AND product_id=? AND cents=? AND status='awaiting' AND expires>=? AND payment_id IS NULL AND ("+accountBalanceSQL+")>=? AND "+unlockedSQL+" AND NOT EXISTS(SELECT 1 FROM ciru_emergency_pause WHERE id=1 AND paused=1) AND NOT EXISTS(SELECT 1 FROM store_maintenance WHERE id=1 AND enabled=1)").bind(tag,id,u.sub,o.product_id,o.cents,Date.now(),u.sub,u.sub,o.cents,u.sub,Date.now()).run();
+       const debit=await env.DB.prepare("UPDATE OR IGNORE yape_orders SET status='paid',payment_id=? WHERE id=? AND user_id=? AND product_id=? AND cents=? AND status='awaiting' AND expires>=? AND payment_id IS NULL AND ("+accountBalanceSQL+")>=? AND "+unlockedSQL+" AND NOT EXISTS(SELECT 1 FROM store_sales_pause WHERE id=1 AND paused=1) AND NOT EXISTS(SELECT 1 FROM ciru_emergency_pause WHERE id=1 AND paused=1) AND NOT EXISTS(SELECT 1 FROM store_maintenance WHERE id=1 AND enabled=1)").bind(tag,id,u.sub,o.product_id,o.cents,Date.now(),u.sub,u.sub,o.cents,u.sub,Date.now()).run();
        if(debit.meta.changes!==1){const current=await env.DB.prepare("SELECT status FROM yape_orders WHERE id=? AND user_id=? AND payment_id=?").bind(id,u.sub,tag).first();if(current)return json({ok:true,orderId:id,status:current.status,balanceCent:await balance(env.DB,u.sub)});return json({error:'Saldo insuficiente o pedido no disponible.',code:'INSUFFICIENT_BALANCE',balanceCent:await balance(env.DB,u.sub)},409);}
        const result=await (await approvedResult(env,id)).json();return json({...result,orderId:id,balanceCent:await balance(env.DB,u.sub)});
       }
@@ -662,7 +662,7 @@ export async function onRequest({request,env,waitUntil}){
       if(body.game==='blood-strike'){
        const p=bloodCheckoutInput(body);
        if(!p)return json({error:'Producto, ID o precio inválido. Actualiza la tienda.'},409);
-       if(!LIVE_PAYMENTS||!bloodMode(env,owner,p.id))return json({error:'Los pagos de Blood Strike todavía están en prueba privada. No realices transferencias.',code:'BLOOD_DELIVERY_PENDING'},409);
+       if(!LIVE_PAYMENTS||!bloodMode(env,owner,p.id))return json({error:'Los pagos de Blood Strike están temporalmente suspendidos. No realices transferencias.',code:'BLOOD_DELIVERY_PENDING'},409);
        if(await manualSalesPaused(env.DB)||await emergencyPaused(env.DB)||await maintenanceEnabled(env.DB))return json({error:'Compras en mantenimiento. No realices pagos.'},503);
        if((await catalog(env.DB)).some(x=>x.id===p.id))return json({error:'Conflicto de catálogo. Contacta a soporte.'},409);
        await bloodSchema(env.DB);
@@ -672,7 +672,7 @@ export async function onRequest({request,env,waitUntil}){
        if(walletOnly&&await balance(env.DB,u.sub)<total)return json({error:'Saldo insuficiente',code:'INSUFFICIENT_BALANCE'},409);
        const id=crypto.randomUUID(),createdAt=Date.now(),expires=createdAt+TTL,productName='Blood Strike · '+p.name;
        const statements=[
-        env.DB.prepare("INSERT INTO yape_orders(id,user_id,product_id,product_name,player_id,nickname,cents,created,expires) SELECT ?,?,?,?,?,?,?,?,? WHERE (SELECT COUNT(*) FROM yape_orders WHERE user_id=? AND created>?)<5 AND ("+amountFree+" OR ?=1) AND "+unlockedSQL+" AND NOT EXISTS(SELECT 1 FROM ciru_emergency_pause WHERE id=1 AND paused=1) AND NOT EXISTS(SELECT 1 FROM store_maintenance WHERE id=1 AND enabled=1) AND NOT EXISTS(SELECT 1 FROM yape_orders WHERE user_id=? AND product_id BETWEEN 930001 AND 930008 AND (status IN ('paid','review') OR (status='awaiting' AND expires>=?)))").bind(id,u.sub,p.id,productName,body.playerId,q.name,total,createdAt,expires,u.sub,createdAt-TTL,total,createdAt,createdAt,walletOnly?1:0,u.sub,createdAt,u.sub,createdAt),
+        env.DB.prepare("INSERT INTO yape_orders(id,user_id,product_id,product_name,player_id,nickname,cents,created,expires) SELECT ?,?,?,?,?,?,?,?,? WHERE (SELECT COUNT(*) FROM yape_orders WHERE user_id=? AND created>?)<5 AND ("+amountFree+" OR ?=1) AND "+unlockedSQL+" AND NOT EXISTS(SELECT 1 FROM store_sales_pause WHERE id=1 AND paused=1) AND NOT EXISTS(SELECT 1 FROM ciru_emergency_pause WHERE id=1 AND paused=1) AND NOT EXISTS(SELECT 1 FROM store_maintenance WHERE id=1 AND enabled=1) AND NOT EXISTS(SELECT 1 FROM yape_orders WHERE user_id=? AND product_id BETWEEN 930001 AND 930008 AND (status IN ('paid','review') OR (status='awaiting' AND expires>=?)))").bind(id,u.sub,p.id,productName,body.playerId,q.name,total,createdAt,expires,u.sub,createdAt-TTL,total,createdAt,createdAt,walletOnly?1:0,u.sub,createdAt,u.sub,createdAt),
         env.DB.prepare("INSERT INTO blood_strike_orders(order_id,product_id,hexz_product_id,rate,quoted_cent) SELECT id,?,?,?,? FROM yape_orders WHERE id=? AND changes()=1").bind(p.id,q.pid,q.rate,q.cost,id)
        ];
        if(walletOnly)statements.push(env.DB.prepare("INSERT INTO yape_closed_windows(order_id,closed_at) SELECT id,created-1 FROM yape_orders WHERE id=?").bind(id));

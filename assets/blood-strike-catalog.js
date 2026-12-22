@@ -67,7 +67,7 @@
   return total?{name:total+' Gold',total,kind:'recharge'}:null;
  }
  const node=(tag,text,cls)=>{const n=document.createElement(tag);n.textContent=text;if(cls)n.className=cls;return n};
- function render(products,complete){
+ function render(products,complete,salesEnabled){
   grid.replaceChildren();passes.replaceChildren();
   const items=[],seen=new Set();
   for(const p of products){const item=retail(p);if(!item||seen.has(item.name))continue;seen.add(item.name);items.push(item)}
@@ -87,7 +87,7 @@
    }
    const price=prices[p.total??p.type];
    if(!Number.isSafeInteger(price)||price<=0)continue;
-   const buy=node('button','Comprar','buy');buy.type='button';buy.addEventListener('click',()=>openVerification(p,buy));
+   const buy=node('button',salesEnabled?'Comprar':'Temporalmente no disponible','buy');buy.type='button';buy.disabled=!salesEnabled;buy.addEventListener('click',()=>{if(salesEnabled)openVerification(p,buy)});
    card.append(node('small',p.kind==='recharge'?'Recarga directa':'Pase'),node('h3',p.name),node('span','S/ '+(price/100).toFixed(2),'price'),buy);
    (p.kind==='recharge'?grid:passes).append(card);
   }
@@ -97,7 +97,7 @@
   try{
    const r=await fetch('/api/blood-strike-catalog',{cache:'no-store'}),j=await r.json();
    if(!r.ok||j.game!=='blood-strike'||j.region!=='GLOBAL'||!Array.isArray(j.products)||j.checkoutEnabled!==false)throw Error('catalog');
-   const complete=j.complete===true;render(j.products,complete);
+   const complete=j.complete===true;render(j.products,complete,complete&&j.salesEnabled===true);
    if(!complete)retry.hidden=false;
   }catch{status.textContent='Todavía no se pudo confirmar el catálogo Global. Inténtalo más tarde.';passesStatus.textContent='Pases no confirmados.';retry.hidden=false}
  }

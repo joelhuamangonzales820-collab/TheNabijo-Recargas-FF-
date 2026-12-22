@@ -1,7 +1,8 @@
 import {credential,read} from './hexz.js';
 import {BLOOD_CATALOG_PATH,bloodPublicCatalog} from '../_lib/blood-strike-catalog.js';
+import {bloodMode} from '../_lib/blood-strike-delivery.js';
 export async function onRequestGet({request,env}){
- const reply=(body,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
+ const reply=(body,status=200)=>Response.json({...body,salesEnabled:body.complete===true&&status===200&&bloodMode(env,false,930001)},{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
  const key=credential(env.HEXZ_API_KEY);
  if(key?.mode!=='live')return reply(bloodPublicCatalog(null),503);
  const cache=typeof caches!=='undefined'?caches.default:null;

@@ -22,8 +22,9 @@ export function bloodOrderProduct(id,cents){
  return p?.cents===cents?p:previousEntries.find(x=>x.id===id&&x.cents===cents)||null;
 }
 export const isBloodId=id=>bloodProduct(id)!==null;
-// Payments begin in a private owner pilot until a completed real delivery is confirmed.
-const publicSales=false;
+// The owner confirmed a real completed 105 Gold delivery and authorized public sales.
+// The environment kill switch and payment/provider guards still apply.
+const publicSales=true;
 export function bloodMode(env,owner,productId){
  return !!bloodProduct(productId)&&(publicSales||owner===true)&&
   env.BLOOD_STRIKE_CHECKOUT_ENABLED!=='false'&&env.YAPE_CHECKOUT_ENABLED==='true'&&env.YAPE_AUTO_ENABLED!=='false'&&typeof env.YAPE_WEBHOOK_SECRET==='string'&&env.YAPE_WEBHOOK_SECRET.length>=32;
