@@ -1,6 +1,8 @@
 (() => {
  'use strict';
  const status=document.querySelector('#catalog-status'),grid=document.querySelector('#products'),passes=document.querySelector('#passes'),passesStatus=document.querySelector('#passes-status'),retry=document.querySelector('#retry');
+ // Public retail prices (PEN cents). Checkout stays disabled until a server-side purchase flow is configured.
+ const prices=Object.freeze({105:280,320:860,540:1430,1100:2850,2260:5720,5800:14300,elite:1200,premium:2730});
  const goldPacks=new Map([['100+5',105],['300+20',320],['500+40',540],['1000+100',1100],['2000+260',2260],['5000+800',5800]]);
  function retail(p){
   if(!p||p.checkoutEnabled!==false||typeof p.name!=='string'||p.name.length>160)return null;
@@ -35,7 +37,9 @@
     art.alt='';art.width=p.type==='elite'?447:1254;art.height=art.width;art.loading='lazy';art.decoding='async';
     card.append(art);
    }
-   card.append(node('small',p.kind==='recharge'?'Recarga directa':'Pase'),node('h3',p.name),node('span','Próximamente','state'));
+   const price=prices[p.total??p.type];
+   if(!Number.isSafeInteger(price)||price<=0)continue;
+   card.append(node('small',p.kind==='recharge'?'Recarga directa':'Pase'),node('h3',p.name),node('span','S/ '+(price/100).toFixed(2),'price'),node('span','Próximamente','state'));
    (p.kind==='recharge'?grid:passes).append(card);
   }
  }
