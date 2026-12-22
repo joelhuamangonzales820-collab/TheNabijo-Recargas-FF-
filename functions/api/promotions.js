@@ -18,6 +18,11 @@ export async function promotionRows(db){
  db.prepare("UPDATE storefront_promotions SET active=0 WHERE (product_id IN (SELECT id FROM catalog WHERE lower(trim(name))='pase booyah') OR lower(title) LIKE '%booyah%' OR lower(trim(title))='pase') AND NOT EXISTS(SELECT 1 FROM storefront_promo_meta WHERE key='retire-booyah-promo-dec07')"),
  db.prepare("INSERT OR IGNORE INTO storefront_promo_meta(key) VALUES('retire-booyah-promo-dec07')")
  ]);
+ // Retire the standalone 1000-fragment promotion as well as its linked package.
+ await db.batch([
+ db.prepare("UPDATE storefront_promotions SET active=0 WHERE (product_id IN (SELECT product_id FROM catalog_units WHERE sku='evo-token-1000') OR (lower(title) LIKE '%fragment%' AND (' '||replace(replace(title,'.',''),',','')||' ') GLOB '*[^0-9]1000[^0-9]*')) AND NOT EXISTS(SELECT 1 FROM storefront_promo_meta WHERE key='retire-1000-fragments-dec22-v1')"),
+ db.prepare("INSERT OR IGNORE INTO storefront_promo_meta(key) VALUES('retire-1000-fragments-dec22-v1')")
+ ]);
  // Publish the 6160-diamond offer first in the carousel, once only.
  const diamond=products.find(p=>p.id===6&&p.name.toLowerCase().trim()==='6160 diamantes');
  if(diamond&&Date.now()<FLASH_END){
@@ -46,6 +51,6 @@ export async function onRequestGet({env}){
  try{
  const {products,rows}=await promotionRows(env.DB);
  const active=new Set(products.filter(p=>p.active===1&&isPublicFreeFireProduct(p)).map(p=>p.id));
- return Response.json({promotions:rows.filter(p=>p.active===1&&!isMaxeoName(p.title)&&(!p.product_id||active.has(p.product_id))).map(({id,title,product_id,layout,image})=>({id,title,productId:product_id,layout,image,...(Date.now()<FLASH_END&&((product_id===6&&title==='⚡ Oferta relámpago · 6160 diamantes')||(product_id===7&&title==='⚡ Oferta relámpago · Pase Booyah'))?{ends:FLASH_END}:{})}))},{headers:{'Cache-Control':'no-store'}});
+ return Response.json({promotions:rows.filter(p=>p.active===1&&!isMaxeoName(p.title)&&!(/fragment/i.test(p.title)&&/(?:^|[^0-9])1000(?:[^0-9]|$)/.test(p.title.replace(/[.,]/g,'')))&&(!p.product_id||active.has(p.product_id))).map(({id,title,product_id,layout,image})=>({id,title,productId:product_id,layout,image,...(Date.now()<FLASH_END&&((product_id===6&&title==='⚡ Oferta relámpago · 6160 diamantes')||(product_id===7&&title==='⚡ Oferta relámpago · Pase Booyah'))?{ends:FLASH_END}:{})}))},{headers:{'Cache-Control':'no-store'}});
  }catch{return Response.json({error:'Promociones no disponibles'},{status:503,headers:{'Cache-Control':'no-store'}})}
 }

@@ -1,3 +1,5 @@
+import {ffCard} from '../../_lib/ff-card-products.js';
+import {cardCheckout,cardSnapshotSchema,cardSnapshotMatches} from '../../_lib/hexz-ff-cards.js';
 import {binanceSchemaStatements,binanceSelected,binancePaymentFields} from '../../_lib/binance-state.js';
 import {externalDaily,mergeExternalDaily} from '../../_lib/external-sales.js';
 import {robloxProduct,robloxId,isRobloxId,robloxPilot,robloxSchema,robloxPreflight} from '../../_lib/roblox-delivery.js';
@@ -114,7 +116,7 @@ async function approvedResult(env,orderId,message){
   catch{return json({ok:true,status:'paid',dispatch:'needs_attention',message:'Pago confirmado. Entrega pendiente de revisión.'})}
  }
  if(order?.product_id===0)return json({ok:true,status:'paid',message:'Recarga de billetera acreditada.'});
- try{const p=(await catalog(env.DB)).find(x=>x.id===order?.product_id);if(p&&['passes','evo','diamonds'].includes(p.category)){
+ try{const p=(await catalog(env.DB)).find(x=>x.id===order?.product_id);if(p&&(['passes','evo','diamonds'].includes(p.category)||!!ffCard(p))){
  const response=await dispatchPaidOrder(env,orderId),result=await response.json();
  if(response.ok&&result.ok)return json({ok:true,status:'paid',dispatch:result.state,message:'Pago aprobado. Pedido enviado automáticamente; entrega aún por confirmar.'});
  return json({ok:true,status:'paid',dispatch:'needs_attention',message:'Pago aprobado. Entrega automática pendiente de revisión por el propietario.'});
@@ -127,6 +129,7 @@ async function schema(db){
   await db.batch([
     db.prepare("CREATE TABLE IF NOT EXISTS yape_inbox (id TEXT PRIMARY KEY, cents INTEGER NOT NULL, code TEXT NOT NULL, received INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'review')"),
     db.prepare("CREATE TABLE IF NOT EXISTS yape_orders (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, product_id INTEGER NOT NULL, product_name TEXT NOT NULL, player_id TEXT NOT NULL, nickname TEXT NOT NULL, cents INTEGER NOT NULL, created INTEGER NOT NULL, expires INTEGER NOT NULL, code TEXT, submitted INTEGER, status TEXT NOT NULL DEFAULT 'awaiting', payment_id TEXT UNIQUE, bank_ref TEXT UNIQUE)"),
+    db.prepare(cardSnapshotSchema),
     db.prepare("CREATE TABLE IF NOT EXISTS ciru_diamond_orders (order_id TEXT PRIMARY KEY REFERENCES yape_orders(id), provider_id TEXT NOT NULL, diamond_amount INTEGER NOT NULL CHECK(diamond_amount>0), max_cost INTEGER NOT NULL CHECK(max_cost>0))"),
     db.prepare("CREATE TABLE IF NOT EXISTS yape_fraud_cancel_audit (order_id TEXT PRIMARY KEY, admin_id TEXT NOT NULL, marked_at INTEGER NOT NULL)"),
     db.prepare("CREATE TABLE IF NOT EXISTS royal_test_orders (order_id TEXT PRIMARY KEY REFERENCES yape_orders(id), user_id TEXT NOT NULL, archived_by TEXT NOT NULL, archived_at INTEGER NOT NULL, reason TEXT NOT NULL)"),
@@ -640,7 +643,11 @@ export async function onRequest({request,env,waitUntil}){
       const campaignTable=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='campaign_orders'").first();
  const campaign=campaignTable?await env.DB.prepare("SELECT base_cent,discount_cent FROM campaign_orders WHERE order_id=? AND user_id=?").bind(id,u.sub).first():null;
  if(!p||(p.unit&&(!units||!Number.isSafeInteger(qty)||qty<1))||(!p.unit&&units)||(campaign?(p.cents*qty!==campaign.base_cent||campaign.base_cent-campaign.discount_cent!==o.cents):p.cents*qty!==o.cents))return json({error:'El producto o precio cambió. Actualiza la tienda.'},409);
-      if(p.category==='cards')return json({error:'Próximamente disponible.'},409);
+      if(p.category==='cards'){
+        const snap=await env.DB.prepare('SELECT * FROM hexz_ff_card_orders WHERE order_id=?').bind(id).first();
+        const selected=snap&&ffCard(p)?await cardCheckout(env,p,o.player_id,o.cents):null;
+        if(!cardSnapshotMatches(snap,p,selected))return json({error:'Tarjeta temporalmente no disponible. No se descontó saldo.'},409);
+      }
       if((await stockState(env.DB)).has(productGroup(p)))return json({error:'Producto sin stock. No se descontó saldo.'},409);
       if(p.category==='diamonds'){
         const snap=await env.DB.prepare('SELECT provider_id,diamond_amount,max_cost FROM ciru_diamond_orders WHERE order_id=?').bind(id).first();
@@ -739,7 +746,7 @@ export async function onRequest({request,env,waitUntil}){
       if(!Number.isSafeInteger(body.productId)||typeof body.playerId!=='string'||!/^\d{5,20}$/.test(body.playerId))return json({error:'Producto o ID inválido'},400);
       const p=(await catalog(env.DB)).find(x=>x.id===body.productId&&x.active===1&&isPublicFreeFireProduct(x));
       if(!p)return json({error:'Producto no disponible'},404);
-      if(p.category==='cards')return json({error:'Próximamente disponible. No realices pagos por este producto.'},409);
+      if(p.category==='cards'&&!ffCard(p))return json({error:'Tarjeta no disponible. No realices pagos.'},409);
       if((await stockState(env.DB)).has(productGroup(p)))return json({error:'Producto sin stock. No realices pagos todavía.'},409);
       if(['passes','evo'].includes(p.category)&&body.mailboxEmpty!==true)return json({error:'Confirma que el correo del juego está vacío para recibir el regalo.'},400);
       const verified=await env.DB.prepare('SELECT data FROM player_cache WHERE id=? AND expires>?').bind(body.playerId,now).first();
@@ -760,6 +767,8 @@ export async function onRequest({request,env,waitUntil}){
       // Explicit wallet-only orders never open a Yape payment window.
       const walletOnly=body.walletOnly===true;
       if(walletOnly){const available=await balance(env.DB,u.sub);if(available<total)return json({error:'Saldo insuficiente para comprar sin esperar el pago por Yape.',code:'INSUFFICIENT_BALANCE',balanceCent:available,missingCent:total-available},409);}
+      const card=ffCard(p)?await cardCheckout(env,p,body.playerId,total):null;
+      if(p.category==='cards'&&!card)return json({error:'No se pudo verificar la tarjeta con HEXZ. No realices pagos todavía.'},409);
       const diamond=p.category==='diamonds'?await diamondCheckout(env,p,total):null;
       if(p.category==='diamonds'&&!diamond)return json({error:'Paquete temporalmente no disponible. No realices pagos todavía.'},409);
       const supplierError=await checkEvoCheckout(env,p,qty,total,isFlashBooyah(p));if(supplierError)return json({error:supplierError},409);
@@ -767,6 +776,7 @@ export async function onRequest({request,env,waitUntil}){
       // One atomic statement bounds new orders even for simultaneous requests.
       const statements=[env.DB.prepare("INSERT INTO yape_orders(id,user_id,product_id,product_name,player_id,nickname,cents,created,expires) SELECT ?,?,?,?,?,?,?,?,? WHERE (SELECT COUNT(*) FROM yape_orders WHERE user_id=? AND created>?)<5 AND NOT EXISTS(SELECT 1 FROM store_stock WHERE stock_group=? AND paused=1) AND ("+amountFree+" OR ?=1) AND "+unlockedSQL+guard.sql).bind(id,u.sub,p.id,productName,body.playerId,String(player.nickname||'').slice(0,120),total,now,expires,u.sub,now-TTL,productGroup(p),total,now,now,walletOnly?1:0,u.sub,Date.now(),...guard.args)];
       if(p.unit)statements.push(env.DB.prepare("INSERT INTO yape_order_quantities(order_id,quantity) SELECT id,? FROM yape_orders WHERE id=? AND changes()=1").bind(qty,id));
+      if(card)statements.push(env.DB.prepare("INSERT INTO hexz_ff_card_orders(order_id,product_id,card_key,hexz_product_id,sale_cent,quoted_cent,rate) SELECT id,?,?,?,?,?,? FROM yape_orders WHERE id=? AND changes()=1").bind(p.id,card.key,card.pid,total,card.cost,card.rate,id));
       if(diamond)statements.push(env.DB.prepare("INSERT INTO ciru_diamond_orders(order_id,provider_id,diamond_amount,max_cost) SELECT id,?,?,? FROM yape_orders WHERE id=? AND changes()=1").bind(diamond.providerId,diamond.amount,diamond.maxCost,id));
       if(discount.campaign)statements.push(env.DB.prepare("INSERT INTO campaign_orders(order_id,campaign_id,user_id,base_cent,discount_cent) SELECT id,?,?,?,? FROM yape_orders WHERE id=?").bind(discount.campaign.id,u.sub,base,discount.discount,id));
  if(walletOnly)statements.push(env.DB.prepare("INSERT INTO yape_closed_windows(order_id,closed_at) SELECT id,created-1 FROM yape_orders WHERE id=?").bind(id));

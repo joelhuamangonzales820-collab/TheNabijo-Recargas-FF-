@@ -103,7 +103,13 @@ def interpolate(line, variables):
                    for t in re.findall(r'"(?:\\.|[^"\\])*"|\b(?:balanceSQL|accountBalanceSQL|unlockedSQL)\b', line))
 account_sql = interpolate(account_line.split('=', 1)[1], {'balanceSQL': balance_expr})
 debit_line = next(x for x in orders.splitlines() if 'const debit=await env.DB.prepare("UPDATE OR IGNORE yape_orders' in x and 'product_id>0' in x)
-debit_sql = interpolate(debit_line.split('.prepare(', 1)[1].split('.bind(', 1)[0], {
+# Resolve the same Binance selection expression used by production wallet debit.
+binance_source = (ROOT / 'functions/_lib/binance-state.js').read_text()
+binance_line = next(x for x in binance_source.splitlines() if x.startswith('export const binanceSelected='))
+binance_sql = ''.join(json.loads(t) if t.startswith('"') else 'yape_orders'
+                      for t in re.findall(r'"(?:\\.|[^"\\])*"|\balias\b', binance_line.split('=>',1)[1]))
+debit_expr = debit_line.split('.prepare(', 1)[1].split('.bind(', 1)[0].replace("binanceSelected('yape_orders')", json.dumps(binance_sql))
+debit_sql = interpolate(debit_expr, {
     'accountBalanceSQL': account_sql, 'unlockedSQL': literal(orders, 'unlockedSQL')
 })
 with tempfile.TemporaryDirectory(prefix='tn-wallet-test-') as tmp:
@@ -113,6 +119,8 @@ with tempfile.TemporaryDirectory(prefix='tn-wallet-test-') as tmp:
 CREATE TABLE yape_orders(id TEXT PRIMARY KEY,user_id TEXT,product_id INTEGER,cents INTEGER,created INTEGER,expires INTEGER,status TEXT,code TEXT,submitted INTEGER,payment_id TEXT UNIQUE,bank_ref TEXT UNIQUE);
 CREATE TABLE wallet_adjustments(user_id TEXT,delta_cent INTEGER);
 CREATE TABLE store_stock(stock_group TEXT PRIMARY KEY,paused INTEGER);
+CREATE TABLE binance_public_orders(order_id TEXT PRIMARY KEY);
+CREATE TABLE binance_owner_pilot(order_id TEXT PRIMARY KEY);
 CREATE TABLE yape_security_lock(user_id TEXT PRIMARY KEY,blocked_until INTEGER);
 CREATE TABLE ciru_recovery(order_id TEXT PRIMARY KEY,attempted INTEGER,error TEXT);
 CREATE INDEX yape_orders_amount_expiry ON yape_orders(cents,expires);

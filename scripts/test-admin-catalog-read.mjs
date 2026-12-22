@@ -2,16 +2,16 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {readAdminCatalog} from '../functions/_lib/admin-catalog-read.js';
-const names=['diamond-110-promo-380-320-v1','diamond-1166-label-v1','diamond-promotions-dec02-v1','evo-token-reference-20','evo-max-2-7-price-205','evo-max-sale-prices-v1','maxeo-1-7-price-115-dec05','evo-token-1000-dec07','diamond-sale-dec10-hexz-v1','booyah-flash-retired-dec07','booyah-restock-dec07','fragments-pause-dec07','only-passes-diamonds-stock-dec07','only-passes-diamonds-other-dec07','direct-sales-dec10-v1','ff-gifts-paused-dec21-v1'];
+const names=['diamond-110-promo-380-320-v1','diamond-1166-label-v1','diamond-promotions-dec02-v1','evo-token-reference-20','evo-max-2-7-price-205','evo-max-sale-prices-v1','maxeo-1-7-price-115-dec05','evo-token-1000-dec07','diamond-sale-dec10-hexz-v1','booyah-flash-retired-dec07','booyah-restock-dec07','fragments-pause-dec07','only-passes-diamonds-stock-dec07','only-passes-diamonds-other-dec07','direct-sales-dec10-v1','ff-gifts-paused-dec21-v1','ff-hexz-cards-dec22-v1','ff-retire-1000-fragments-dec22-v1'];
 const skus=['evo-token','evo-crate','evo-token-1000',...Array.from({length:6},(_,i)=>'evo-max-'+(i+1)+'-7')];
 const now=Date.parse('2026-12-22T12:00:00Z');
 function fake(){
  const tables=[
   names.map(name=>({name})),
   [...Array.from({length:9},(_,i)=>({id:i+1,name:i===0?'110 diamantes':'Producto '+(i+1),cents:321,active:1,saved_category:'other'})),...skus.map((sku,i)=>({id:10+i,sku,name:sku,cents:55,active:0,min_qty:1,max_qty:100}))],
-  ['diamonds','fragments','crates','maxeo','passes'].map(stock_group=>({stock_group,paused:stock_group==='diamonds'?0:1})),
+  ['diamonds','fragments','crates','maxeo','passes','cards'].map(stock_group=>({stock_group,paused:stock_group==='diamonds'?0:1})),
   [{product_id:6,restored:1}],
-  [{sql:"CREATE TABLE store_stock(stock_group TEXT CHECK(stock_group IN ('diamonds','passes')))"}]
+  [{sql:"CREATE TABLE store_stock(stock_group TEXT CHECK(stock_group IN ('diamonds','passes','cards')))"}]
  ];
  const calls=[];
  return {tables,calls,db:{prepare:sql=>sql,batch:async statements=>{calls.push(statements);return tables.map(results=>({success:true,results}))}}};

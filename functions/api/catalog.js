@@ -1,3 +1,4 @@
+import {FF_CARDS,ffCard} from '../_lib/ff-card-products.js';
 import {publicFeatures} from '../_lib/store-features.js';
 import {ensureBooyahFlash} from '../_lib/campaigns.js';
 export function categoryFor(name){
@@ -16,7 +17,7 @@ export function effectiveCategory(p){
  if(categoryFor(n)==='cards')return 'cards';
  return p.saved_category||categoryFor(p.name);
 }
-export const STOCK_GROUPS={diamonds:'Diamantes',fragments:'Fragmentos evolutivos',crates:'Cajas evolutivas',maxeo:'Maxeos de armas',passes:'Pases Booyah'};
+export const STOCK_GROUPS={diamonds:'Diamantes',cards:'Tarjetas Free Fire',passes:'Pases Booyah',fragments:'Fragmentos evolutivos',crates:'Cajas evolutivas',maxeo:'Maxeos de armas'};
 export function isMaxeoName(name){return /maxeo|maxear|maxim|nivel\s*[1-6]\s*(?:a|al|→|->|–|-)\s*(?:nivel\s*)?7|\bmx[1-6]\b/.test(String(name||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase())}
 export function productGroup(p){
  if(['evo-token','evo-token-1000'].includes(p.sku))return 'fragments';
@@ -28,14 +29,14 @@ export function productGroup(p){
  return 'fragments';
 }
 // Hide these products from new customer purchases, retaining internal records and paid fulfillment.
-export function isPublicFreeFireProduct(p){return ['diamonds','passes','fragments','crates'].includes(productGroup(p))}
+export function isPublicFreeFireProduct(p){return p.sku!=='evo-token-1000'&&!/^1000 fragmentos evolutivos$/i.test(String(p.name||'').trim())&&(['diamonds','passes','fragments','crates'].includes(productGroup(p))||!!ffCard(p))}
 export async function stockState(db){
- await db.prepare("CREATE TABLE IF NOT EXISTS store_stock (stock_group TEXT PRIMARY KEY CHECK(stock_group IN ('diamonds','fragments','crates','maxeo','passes')), paused INTEGER NOT NULL CHECK(paused IN (0,1)))").run();
+ await db.prepare("CREATE TABLE IF NOT EXISTS store_stock (stock_group TEXT PRIMARY KEY CHECK(stock_group IN ('diamonds','fragments','crates','maxeo','passes','cards')), paused INTEGER NOT NULL CHECK(paused IN (0,1)))").run();
  const schema=await db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='store_stock'").first();
- if(!schema?.sql?.includes("'passes'")){
+ if(!schema?.sql?.includes("'cards'")){
   // D1 batch is transactional; preserve all existing paused states.
   await db.batch([
-   db.prepare("CREATE TABLE IF NOT EXISTS store_stock_v2 (stock_group TEXT PRIMARY KEY CHECK(stock_group IN ('diamonds','fragments','crates','maxeo','passes')), paused INTEGER NOT NULL CHECK(paused IN (0,1)))"),
+   db.prepare("CREATE TABLE IF NOT EXISTS store_stock_v2 (stock_group TEXT PRIMARY KEY CHECK(stock_group IN ('diamonds','fragments','crates','maxeo','passes','cards')), paused INTEGER NOT NULL CHECK(paused IN (0,1)))"),
    db.prepare("INSERT OR REPLACE INTO store_stock_v2(stock_group,paused) SELECT stock_group,paused FROM store_stock"),
    db.prepare("DROP TABLE store_stock"),
    db.prepare("ALTER TABLE store_stock_v2 RENAME TO store_stock")
@@ -154,16 +155,26 @@ await db.batch([
  ...['passes','fragments','crates','maxeo'].map(group=>db.prepare("INSERT INTO store_stock(stock_group,paused) SELECT ?,1 WHERE NOT EXISTS(SELECT 1 FROM catalog_migrations WHERE name='ff-gifts-paused-dec21-v1') ON CONFLICT(stock_group) DO UPDATE SET paused=1").bind(group)),
  db.prepare("INSERT OR IGNORE INTO catalog_migrations(name) VALUES('ff-gifts-paused-dec21-v1')")
 ]);
+// Dec 22: exact three memberships, owner-approved prices and artwork.
+await db.batch([
+ db.prepare("INSERT INTO catalog(name,cents,cost,old,image,active) SELECT 'Tarjeta semanal básica',180,142,0,'',1 WHERE NOT EXISTS(SELECT 1 FROM catalog WHERE lower(trim(name)) IN ('tarjeta semanal básica','tarjeta semanal basica'))"),
+ db.prepare("UPDATE catalog SET name='Tarjeta semanal básica',cents=180,cost=142,old=0,image='',active=1 WHERE lower(trim(name)) IN ('tarjeta semanal básica','tarjeta semanal basica') AND NOT EXISTS(SELECT 1 FROM catalog_migrations WHERE name='ff-hexz-cards-dec22-v1')"),
+ ...FF_CARDS.filter(p=>p.key!=='weekly-basic').map(p=>db.prepare("UPDATE catalog SET cents=?,cost=?,old=0,image='',active=1 WHERE lower(trim(name))=lower(?) AND NOT EXISTS(SELECT 1 FROM catalog_migrations WHERE name='ff-hexz-cards-dec22-v1')").bind(p.cents,p.cost,p.name)),
+ ...[['cards',0],['passes',1],['fragments',1],['crates',1],['maxeo',1]].map(([group,paused])=>db.prepare("INSERT INTO store_stock(stock_group,paused) SELECT ?,? WHERE NOT EXISTS(SELECT 1 FROM catalog_migrations WHERE name='ff-hexz-cards-dec22-v1') ON CONFLICT(stock_group) DO UPDATE SET paused=excluded.paused").bind(group,paused)),
+ db.prepare("INSERT OR IGNORE INTO catalog_migrations(name) VALUES('ff-hexz-cards-dec22-v1')"),
+ db.prepare("UPDATE catalog SET active=0 WHERE (id=(SELECT product_id FROM catalog_units WHERE sku='evo-token-1000') OR lower(trim(name))='1000 fragmentos evolutivos') AND NOT EXISTS(SELECT 1 FROM catalog_migrations WHERE name='ff-retire-1000-fragments-dec22-v1')"),
+ db.prepare("INSERT OR IGNORE INTO catalog_migrations(name) VALUES('ff-retire-1000-fragments-dec22-v1')")
+]);
 return (await db.prepare('SELECT c.*,g.category AS saved_category,u.sku,u.min_qty,u.max_qty FROM catalog c LEFT JOIN catalog_categories g ON g.product_id=c.id LEFT JOIN catalog_units u ON u.product_id=c.id ORDER BY c.id').all()).results.map(p=>({...p,category:effectiveCategory(p),unit:['evo-token','evo-crate'].includes(p.sku)}))}
 export async function onRequestGet({env}){
  try{
   const all=await catalog(env.DB),paused=await stockState(env.DB),items=all.filter(p=>p.active===1&&isPublicFreeFireProduct(p));
-  let limits,diamondReady=new Map(),sixoReady=new Set(),salesOpen=false,diamondStatus='check_unavailable';try{const {publicCatalogAvailability}=await import('./ciru.js');({limits,diamondReady,sixoReady,salesOpen,diamondStatus}=await publicCatalogAvailability(env,items.filter(p=>!paused.has(productGroup(p)))))}catch{}
+  let limits,diamondReady=new Map(),cardReady=new Map(),sixoReady=new Set(),salesOpen=false,diamondStatus='check_unavailable';try{const {publicCatalogAvailability}=await import('./ciru.js');({limits,diamondReady,cardReady,sixoReady,salesOpen,diamondStatus}=await publicCatalogAvailability(env,items.filter(p=>!paused.has(productGroup(p)))))}catch{}
   await ensureBooyahFlash(env.DB);
   const products=items.map(({id,name,cents,old,image,category,unit,min_qty,max_qty,sku})=>{
    const remote=unit?limits?.get(sku==='evo-crate'?'crate':'token'):null;
    if(remote?.porUnidad===true){min_qty=remote.min;max_qty=remote.max;}
-   return {id,name,cents,old,image,category,unit,min_qty,max_qty,sku,stockPaused:!salesOpen||paused.has(productGroup({name,category,sku}))||(category==='diamonds'?!diamondReady.has(id):['passes','evo'].includes(category)?!sixoReady.has(id):false),available:category==='diamonds'?diamondReady.has(id):undefined,bundleQty:sku==='evo-token-1000'?1000:/^evo-max-[1-6]-7$/.test(sku||'')?min_qty:null};
+   return {id,name,cents,old,image,category,unit,min_qty,max_qty,sku,stockPaused:!salesOpen||paused.has(productGroup({name,category,sku}))||(category==='diamonds'?!diamondReady.has(id):category==='cards'?!cardReady.has(id):['passes','evo'].includes(category)?!sixoReady.has(id):true),available:category==='diamonds'?diamondReady.has(id):category==='cards'?cardReady.has(id):undefined,cardArt:ffCard({category,name,unit,sku})?.art,bundleQty:sku==='evo-token-1000'?1000:/^evo-max-[1-6]-7$/.test(sku||'')?min_qty:null};
   });
   return Response.json({products,availability:{diamonds:diamondStatus},features:await publicFeatures(env.DB)},{headers:{'Cache-Control':'no-store'}});
  }catch{return Response.json({error:'Catálogo no disponible'},{status:503})}

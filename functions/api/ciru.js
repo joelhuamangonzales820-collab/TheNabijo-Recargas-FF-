@@ -1,4 +1,6 @@
 import {isRobloxId,dispatchRoblox,syncRoblox} from '../_lib/roblox-delivery.js';
+import {ffCard} from '../_lib/ff-card-products.js';
+import {cardAvailability,dispatchHexzCard} from '../_lib/hexz-ff-cards.js';
 import {hexzSettings,routesHexz,hexzMarket,hexzMarketCheck,hexzQuote,hexzDiamondPriceExceeded,isHexzDiamond,dispatchHexzDiamond,syncHexzDiamond} from '../_lib/hexz-diamonds.js';
 import {settleReferralRewards} from '../_lib/referrals.js';
 import {isSusId,dispatchSus} from '../_lib/super-sus-delivery.js';
@@ -99,10 +101,11 @@ export function diamondProduct(local,products){
  return matches.length===1?matches[0]:null;
 }
 export async function publicCatalogAvailability(env,items){
- const diagnostic={status:'check_unavailable'},result={salesOpen:false,limits:null,diamondReady:new Map(),sixoReady:new Set(),diamondStatus:'check_unavailable'};
+ const diagnostic={status:'check_unavailable'},result={salesOpen:false,limits:null,diamondReady:new Map(),cardReady:new Map(),sixoReady:new Set(),diamondStatus:'check_unavailable'};
  try{
  if(await manualSalesPaused(env.DB)||await emergencyPaused(env.DB)){result.diamondStatus='sales_paused';return result;}
- const [diamonds,products,account]=await Promise.allSettled([diamondAvailability(env,items,diagnostic),sixo(env,'/products'),sixo(env,'/me')]);
+ const [diamonds,products,account,cards]=await Promise.allSettled([diamondAvailability(env,items,diagnostic),sixo(env,'/products'),sixo(env,'/me'),cardAvailability(env,items)]);
+ if(cards.status==='fulfilled')result.cardReady=cards.value;
  if(diamonds.status==='fulfilled'){result.diamondReady=diamonds.value;result.diamondStatus=diagnostic.status;}
  if(products.status==='fulfilled'&&account.status==='fulfilled'&&Array.isArray(products.value)&&account.value?.license?.permissions?.includes('orders:create')){
  for(const local of items){const m=sixoSelection(local,local.unit?local.min_qty:1);if(!m)continue;const p=products.value.find(x=>x.id===m.id);
@@ -113,7 +116,7 @@ export async function publicCatalogAvailability(env,items){
  for(const local of items){if(isBooyah(local)||result.sixoReady.has(local.id)||!sixoSelection(local,1))continue;const qty=local.unit?local.min_qty:1;if(await backupQuote(env,local,qty,local.cents*qty,p,a))result.sixoReady.add(local.id);}
  }catch{}
  }
- result.salesOpen=result.diamondReady.size>0||result.sixoReady.size>0;
+ result.salesOpen=result.diamondReady.size>0||result.sixoReady.size>0||result.cardReady.size>0;
  }catch{}return result;
 }
 export async function diamondAvailability(env,items,diagnostic){
@@ -481,9 +484,15 @@ async function dispatchPaidOrderCore(env,orderId,backup=false){
     if(await maintenanceEnabled(env.DB))return json({error:'Envíos suspendidos por mantenimiento.'},409);
     return await dispatchSus(env,o);
    }
-   const eligible=(await catalog(env.DB)).filter(p=>p.active===1&&['passes','evo','diamonds'].includes(p.category));
+   const eligible=(await catalog(env.DB)).filter(p=>(p.active===1||p.sku==='evo-token-1000')&&(['passes','evo','diamonds'].includes(p.category)||!!ffCard(p)));
    if(!o||!/^\d{5,20}$/.test(o.player_id)||!eligible.some(x=>x.id===o.product_id))return json({error:'Pedido pagado no disponible para CiruStore.'},409);
    const local=eligible.find(x=>x.id===o.product_id);
+   if(ffCard(local)){
+    if(backup)return json({error:'Las tarjetas solo se entregan por HEXZ.'},409);
+    if(await maintenanceEnabled(env.DB))return json({error:'Envíos suspendidos por mantenimiento.'},409);
+    if(await env.DB.prepare('SELECT state FROM ciru_dispatch WHERE order_id=?').bind(o.id).first())return json({error:'Pedido ya reclamado; consulta su estado.'},409);
+    return await dispatchHexzCard(env,o,local);
+   }
    if(sixoSelection(local,1)&&!backup){
     const prior=await env.DB.prepare('SELECT state,reference,remote_id,remote_state,provider_id,quantity FROM ciru_dispatch WHERE order_id=?').bind(o.id).first();
     if(prior?.state==='sixo_rejected'&&prior.reference==='sixo-'+o.id){
