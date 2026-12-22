@@ -1,5 +1,6 @@
 import {robloxAgeGroup,robuxAmount} from '../_lib/roblox-age.js';
 import {ownerSession} from './ciru.js';
+import {BLOOD_CATALOG_PATH,bloodOwnerCatalog} from '../_lib/blood-strike-catalog.js';
 
 // Hexz API v1: owner diagnostic and strictly sandbox-only order test. No live routing.
 const HOST='https://distribution.hexzrecargas.com';
@@ -113,14 +114,15 @@ export async function onRequest({request,env}){
   }
   const ping=await read(key,'/api/v1/ping');
   if(!ping.ok||ping.data?.ok!==true)return json({connected:false,mode:key.mode,authentication:key.auth,error:ping.error==='invalid_api_key'?'Hexz rechazó la llave (401). Revisa si está activa, completa y si exige solo solicitudes firmadas.':ping.error||'invalid_ping_response',http:ping.http,requestId:ping.requestId,dispatchEnabled:false},502);
-  const [balance,ff,sus,roblox]=await Promise.all([
+  const [balance,ff,sus,roblox,blood]=await Promise.all([
    read(key,'/api/v1/balance'),
    read(key,'/api/v1/catalog?family=free-fire&region=LATAM&limit=200'),
    read(key,'/api/v1/catalog?q=Super%20Sus&limit=200'),
-   read(key,'/api/v1/catalog?q=Roblox&region=GLOBAL&limit=200')
+   read(key,'/api/v1/catalog?q=Roblox&region=GLOBAL&limit=200'),
+   read(key,BLOOD_CATALOG_PATH)
   ]);
   const available=balance.ok&&safePrice(balance.data?.available_balance);
   const settings=await hexzSettings(env.DB);
-  return json({connected:true,mode:key.mode,authentication:key.auth,dispatchEnabled:key.mode==='live'&&settings.mode!=='off',settings,balance:balance.ok?(available!==false&&available!==null?{ok:true,available_balance:available,held_balance:safePrice(balance.data?.held_balance),currency:balance.data?.currency}:{ok:false,error:'invalid_balance_response'}):balance,freeFire:summarizeCatalog(ff),superSus:summarizeCatalog(sus),roblox:summarizeCatalog(roblox.ok&&Array.isArray(roblox.data?.items)?{...roblox,data:{...roblox.data,items:roblox.data.items.filter(p=>p.region==='GLOBAL'&&robloxAgeGroup(p.name,p.section)==='18plus'&&robuxAmount(p.name)!==null&&(String(p.family_id||'').toLowerCase()==='roblox'||String(p.family_name||'').trim().toLowerCase()==='roblox'))}}:roblox),diamondPlan:diamondPlan(ff)});
+  return json({connected:true,mode:key.mode,authentication:key.auth,dispatchEnabled:key.mode==='live'&&settings.mode!=='off',settings,balance:balance.ok?(available!==false&&available!==null?{ok:true,available_balance:available,held_balance:safePrice(balance.data?.held_balance),currency:balance.data?.currency}:{ok:false,error:'invalid_balance_response'}):balance,freeFire:summarizeCatalog(ff),superSus:summarizeCatalog(sus),roblox:summarizeCatalog(roblox.ok&&Array.isArray(roblox.data?.items)?{...roblox,data:{...roblox.data,items:roblox.data.items.filter(p=>p.region==='GLOBAL'&&robloxAgeGroup(p.name,p.section)==='18plus'&&robuxAmount(p.name)!==null&&(String(p.family_id||'').toLowerCase()==='roblox'||String(p.family_name||'').trim().toLowerCase()==='roblox'))}}:roblox),bloodStrike:summarizeCatalog(bloodOwnerCatalog(blood)),diamondPlan:diamondPlan(ff)});
  }catch{return json({connected:false,dispatchEnabled:false,error:'diagnostic_failed'},502)}
 }

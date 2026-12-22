@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#171f35">
+<title>Blood Strike Global | TheNabijo Store</title>
+<link rel="icon" href="/assets/pwa-icon-192.jpg">
+<style>
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 90% 0%,#743a30 0%,transparent 48%),#10182b;color:#fff;font:16px system-ui,sans-serif;min-height:100vh}
+a{color:#ffdc92;text-decoration:none}a:hover{text-decoration:underline}a:focus-visible,button:focus-visible{outline:3px solid #ffe59a;outline-offset:3px}
+header,main,footer{max-width:980px;margin:auto;padding:20px clamp(14px,4vw,30px)}header{display:flex;justify-content:space-between;align-items:center;gap:14px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:850;color:#ffdc92}.brand img{height:40px;width:40px;border-radius:11px}.back{font-size:14px;font-weight:750}
+.hero{display:flex;align-items:center;gap:clamp(14px,4vw,28px);padding:clamp(17px,4vw,30px);border:1px solid #ed945b;border-radius:24px;background:radial-gradient(ellipse at 0% 20%,#b24f4560,transparent 65%),linear-gradient(145deg,#473039,#28263b 62%,#17253d);box-shadow:0 6px 0 #0a172a,0 15px 35px #0005}
+.hero img{width:clamp(82px,19vw,145px);height:auto;aspect-ratio:1;border-radius:18px;box-shadow:0 8px 22px #0006}.hero p{color:#e8d8cf;margin:8px 0 0;font-size:clamp(13px,2.5vw,16px)}h1{font-size:clamp(27px,6vw,49px);letter-spacing:-.04em;margin:0;line-height:1.1}
+.region{display:inline-block;margin-bottom:7px;color:#ffdc92;font-size:13px;font-weight:850}
+.notice{margin:26px 0 19px;padding:14px 16px;border-radius:14px;border:1px solid #d9975266;background:#493427;color:#ffdfb7;font-size:14px;line-height:1.5}
+h2{font-size:22px;margin:22px 0 13px}.tabs{display:flex;flex-wrap:wrap;gap:9px;margin:0 0 18px}button{font:750 14px system-ui,sans-serif;cursor:pointer;min-height:42px;border:1px solid #776368;background:#322c41;color:#f0e5db;border-radius:12px;padding:10px 14px}button[aria-pressed=true]{border-color:#fff0b0;background:linear-gradient(#fff1b8,#eead47);color:#32200a;box-shadow:0 3px 0 #916123}
+#catalog-status{color:#c6d0e6;min-height:1.5em}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:12px}
+.product{display:flex;flex-direction:column;gap:10px;padding:17px;border:1px solid #a965495e;background:linear-gradient(145deg,#34314c,#202b45);border-radius:17px;box-shadow:0 4px 0 #0a172a}
+.product small{color:#ffc98e;font-weight:700}.product h3{margin:0;font-size:17px;overflow-wrap:anywhere;line-height:1.35}.product .state{margin-top:auto;background:#1b263c;border:1px solid #78634f;border-radius:9px;padding:10px;text-align:center;font-size:13px;color:#ffddaf;font-weight:700}
+footer{color:#a9b6cc;font-size:13px;display:flex;flex-wrap:wrap;gap:18px;padding-bottom:36px}#retry[hidden]{display:none}
+@media(max-width:510px){header{padding-top:13px}.brand{font-size:14px}.brand img{width:34px;height:34px}.back{font-size:12px}.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.product{padding:12px}.product h3{font-size:14px}.tabs button{font-size:12px;padding:9px 11px}}
+@media(max-width:330px){.grid{grid-template-columns:1fr}}
+</style>
+<link rel="stylesheet" href="/assets/game-holiday.css?v=1">
+</head>
+<body>
+<header><a class="brand" href="/"><img src="/assets/pwa-icon-192.jpg" alt="">TheNabijo Store</a><a class="back" href="/">← Cambiar juego</a></header>
+<main>
+ <section class="hero" aria-labelledby="title"><img src="/assets/blood-strike-icon.webp" alt="Blood Strike"><div><span class="region">Región Global</span><h1 id="title">Blood Strike</h1><p>Explora las recargas, tarjetas y pases para cuentas de la región Global.</p></div></section>
+ <div class="notice"><strong>Próximamente:</strong> estamos verificando productos, precios e ID de jugador. Las compras todavía no están habilitadas. No realices pagos por este catálogo.</div>
+ <section aria-labelledby="catalog-title"><h2 id="catalog-title">Catálogo de recargas</h2><div class="tabs" role="group" aria-label="Tipo de producto"><button type="button" data-kind="recharge" aria-pressed="true">⚡ Recarga directa</button><button type="button" data-kind="passes" aria-pressed="false">Tarjetas y pases</button><button type="button" data-kind="all" aria-pressed="false">Todo</button></div>
+ <p id="catalog-status" role="status" aria-live="polite">Consultando catálogo Global…</p><button id="retry" type="button" hidden>Volver a intentar</button><div id="products" class="grid"></div></section>
+</main>
+<footer><a href="/">Inicio</a><a href="/mis-pedidos.html">Mis pedidos</a><a href="/soporte.html">Soporte</a></footer>
+<script src="/assets/blood-strike-catalog.js"></script>
+</body></html>
