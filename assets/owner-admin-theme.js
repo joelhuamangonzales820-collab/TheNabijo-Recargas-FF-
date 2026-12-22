@@ -4,18 +4,16 @@ const icons={home:'M3 12 12 3l9 9M5 10v11h14V10M9 21v-7h6v7',users:'M16 21v-2a4 
 Object.assign(icons,{headset:'M3 14v-2a9 9 0 0 1 18 0v2M3 14v4a2 2 0 0 0 2 2h2v-8H5a2 2 0 0 0-2 2ZM21 14v4a2 2 0 0 1-2 2h-2v-8h2a2 2 0 0 1 2 2ZM17 20c0 2-3 2-5 2',database:'M3 5c0-2 4-3 9-3s9 1 9 3-4 3-9 3-9-1-9-3Zm0 0v7c0 2 4 3 9 3s9-1 9-3V5M3 12v7c0 2 4 3 9 3s9-1 9-3v-7',activity:'M2 12h5l3-8 4 16 3-8h5',coins:'M4 6c0-2 3-3 7-3s7 1 7 3-3 3-7 3-7-1-7-3Zm0 0v5c0 2 3 3 7 3s7-1 7-3V6M4 11v5c0 2 3 3 7 3m7-4a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z',bolt:'M13 2 4 14h7l-1 8 10-12h-7l1-8Z',lock:'M5 10h14v12H5zM8 10V6a4 4 0 0 1 8 0v4M12 15v3'});
 const map={'/':'home','/administradores.html':'shield','/promociones':'ticket','/campanas.html':'gift','/clientes.html':'users','/cumpleanos.html':'gift','/cirustore':'link','/sixolabs':'bolt','/hexz':'link','/yape-review.html?pending=1':'orders','/yape-review.html':'orders','/soporte.html?admin=1':'headset','/respaldos':'database','/operaciones':'activity','/gastos':'coins','/seguridad':'shield','/seguridad-yape.html':'lock','/historial-clientes.html':'wallet','/ganancias.html':'chart','/estadisticas':'chart','/marketing':'ticket','/auditoria':'shield','ciru-balance-btn':'wallet','ciru-price-btn':'settings'};
 const ns='http://www.w3.org/2000/svg',create=(tag,attrs)=>{const n=document.createElementNS(ns,tag);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,v);return n};
-let sequence=0;
+
 for(const el of document.querySelectorAll('.admin-nav>a,.admin-nav>button')){
  if(el.querySelector('.tn-admin-nav-icon'))continue;
  const key=el.getAttribute('href')||el.id,d=icons[map[key]]||icons.settings;
  const title=el.textContent.trim().replace(/^[🎧🗄️📡💰🛡️🔒\s]+/u,'').trim();
  const icon=document.createElement('span');icon.className='tn-admin-nav-icon';icon.setAttribute('aria-hidden','true');
  const label=document.createElement('span');label.className='tn-admin-nav-label';label.textContent=title;
- const id='tn-gold-icon-'+(++sequence),home=key==='/';
+ const home=key==='/';
  const svg=create('svg',{viewBox:'0 0 24 24',fill:'none','stroke-width':'1.9','stroke-linecap':'round','stroke-linejoin':'round','aria-hidden':'true',focusable:'false'});
- const defs=create('defs',{}),gradient=create('linearGradient',{id,x1:'0%',y1:'0%',x2:'80%',y2:'100%'});
- for(const [offset,color] of (home?[['0%','#694511'],['50%','#24160a'],['100%','#805b24']]:[['0%','#fff3c7'],['40%','#fbdc8b'],['75%','#b8842f'],['100%','#e9c36d']]))gradient.append(create('stop',{offset,'stop-color':color}));
- defs.append(gradient);svg.append(defs,create('path',{d,stroke:'url(#'+id+')'}));icon.append(svg);
+ svg.append(create('path',{d,stroke:home?'#67481c':'#edc773'}));icon.append(svg);
  el.replaceChildren(icon,label);
 }
 
