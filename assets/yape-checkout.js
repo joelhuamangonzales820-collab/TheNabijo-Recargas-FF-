@@ -1,8 +1,8 @@
 (()=>{
-const rb=!!document.querySelector('#rb-payment'),sus=!!document.querySelector('#sus-payment');
-const game=rb?'roblox':sus?'super-sus':'free-fire';
-const pay=document.querySelector(rb?'#rb-payment':sus?'#sus-payment':'#pagar'),section=document.querySelector('#yape'),dialog=document.querySelector(rb?'#rb-verify':sus?'#verificar-id':'#pedido');
-const player=document.querySelector(rb?'#rb-username':sus?'#sus-player':'#jugador'),price=document.querySelector(rb?'#rb-review-total':sus?'#sus-order-price':'#precio');
+const rb=!!document.querySelector('#rb-payment'),sus=!!document.querySelector('#sus-payment'),blood=!!document.querySelector('#blood-payment');
+const game=rb?'roblox':sus?'super-sus':blood?'blood-strike':'free-fire';
+const pay=document.querySelector(rb?'#rb-payment':sus?'#sus-payment':blood?'#blood-payment':'#pagar'),section=document.querySelector('#yape'),dialog=document.querySelector(rb?'#rb-verify':sus?'#verificar-id':blood?'#blood-verify':'#pedido');
+const player=document.querySelector(rb?'#rb-username':sus?'#sus-player':blood?'#blood-id':'#jugador'),price=document.querySelector(rb?'#rb-review-total':sus?'#sus-order-price':blood?'#blood-order-price':'#precio');
 if(!pay||!section||!dialog||!player||!price)return;
 const storage='thenabijo-yape-pending';
 let epoch=0,busy=false,complete=false,countdown=null;
@@ -112,7 +112,7 @@ document.head.append(style);
 const modal=node('dialog');modal.id='yape-payment-dialog';modal.setAttribute('aria-labelledby','yp-title');
 const top=node('div',undefined,'yp-top'),brand=node('div',undefined,'yp-brand'),title=node('h2','Realice el pago con el siguiente monto','yp-title'),close=node('button','✕','yp-close');
 title.id='yp-title';close.type='button';close.setAttribute('aria-label','Cerrar ventana de pago');brand.append(title);top.append(brand,close);modal.append(top,section);document.body.append(modal);
-pay.textContent='REALIZAR PAGO';
+pay.textContent=blood?'CONTINUAR CON EL PAGO':'REALIZAR PAGO';
 function setBusy(value){busy=value;close.disabled=value}
 function stopCountdown(){if(countdown!==null){clearInterval(countdown);countdown=null}}
 function show(text){modal.classList.remove('yp-binance-compact');stopCountdown();section.hidden=false;section.replaceChildren(node('p',text));if(!modal.open)modal.showModal()}
@@ -127,7 +127,7 @@ function reset(){stopCountdown();epoch++;complete=false;setBusy(false);pay.disab
 window.resetYapeCheckout=reset;
 async function call(data){
   const r=await fetch('/api/yape/orders',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
-  const j=await r.json();if(!r.ok)throw Object.assign(Error(j.error||'No se pudo completar la solicitud'),{code:j.code,balanceCent:j.balanceCent,missingCent:j.missingCent,blockedUntil:j.blockedUntil});return j;
+  const j=await r.json();if(!r.ok)throw Object.assign(Error(j.error||'No se pudo completar la solicitud'),{httpStatus:r.status,code:j.code,balanceCent:j.balanceCent,missingCent:j.missingCent,blockedUntil:j.blockedUntil});return j;
 }
 function cancelOrderOption(o,parent=section){
  const button=node('button','CANCELAR PEDIDO','yp-cancel-order'),msg=node('p','','yp-feedback');button.type='button';msg.setAttribute('role','status');
@@ -341,12 +341,12 @@ pay.onclick=async()=>{
   async function startCheckout(walletOnly=false){
   setBusy(true);show('Preparando pedido…');
   try{
-    const o=await call({action:'start',...(rb?{game:'roblox',amount:Number(dialog.dataset.amount),eligible:document.querySelector('#rb-eligible')?.checked===true}:sus?{game:'super-sus',product:document.querySelector('#sus-product').value}:{}),productId,quantity,playerId,expectedBaseCents,coupon:document.querySelector('#tn-coupon-code')?.value.trim()||'',mailboxEmpty:document.querySelector('#mailbox-empty')?.checked===true,walletOnly});
+    const o=await call({action:'start',...(rb?{game:'roblox',amount:Number(dialog.dataset.amount),eligible:document.querySelector('#rb-eligible')?.checked===true}:sus?{game:'super-sus',product:document.querySelector('#sus-product').value}:blood?{game:'blood-strike'}:{}),productId,quantity,playerId,expectedBaseCents,coupon:document.querySelector('#tn-coupon-code')?.value.trim()||'',mailboxEmpty:document.querySelector('#mailbox-empty')?.checked===true,walletOnly});
     o.game=game;o.productId=productId;o.playerId=playerId;o.quantity=quantity;remember(o);
     if(my!==epoch||!dialog.open)return;
     if(!matchesBase(o,expectedBaseCents)){priceConflict(o,expectedBaseCents);return;}
     price.textContent='S/ '+(o.cents/100).toFixed(2);render(o);
-  }catch(e){if(my===epoch){show(e.message);if(e.code==='SECURITY_LOCK'){const help=node('div');securityMessage(help,e);section.replaceChildren(help)}else if(e.code==='AMOUNT_BUSY'&&!walletOnly){const useWallet=node('button','COMPRAR CON MI SALDO SIN ESPERAR','yp-primary');useWallet.type='button';useWallet.onclick=()=>{if(!busy&&my===epoch){useWallet.disabled=true;void startCheckout(true)}};section.append(useWallet)}else if(e.code==='INSUFFICIENT_BALANCE'&&walletOnly){const link=node('a','Recargar mi billetera');link.href='/billetera.html?recargar=1';section.append(link)}pay.disabled=false}}
+  }catch(e){if(my===epoch){show(e.message);if(blood&&e.httpStatus===401){const login=node('a','INICIAR SESIÓN CON GOOGLE','yp-primary');login.href='/api/auth/login';section.append(login)}else if(e.code==='SECURITY_LOCK'){const help=node('div');securityMessage(help,e);section.replaceChildren(help)}else if(e.code==='AMOUNT_BUSY'&&!walletOnly){const useWallet=node('button','COMPRAR CON MI SALDO SIN ESPERAR','yp-primary');useWallet.type='button';useWallet.onclick=()=>{if(!busy&&my===epoch){useWallet.disabled=true;void startCheckout(true)}};section.append(useWallet)}else if(e.code==='INSUFFICIENT_BALANCE'&&walletOnly){const link=node('a','Recargar mi billetera');link.href='/billetera.html?recargar=1';section.append(link)}pay.disabled=false}}
   finally{if(my===epoch)setBusy(false)}
   }
   await startCheckout();

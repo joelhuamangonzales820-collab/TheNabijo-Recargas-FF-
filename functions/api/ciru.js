@@ -2,6 +2,7 @@ import {isRobloxId,dispatchRoblox,syncRoblox} from '../_lib/roblox-delivery.js';
 import {hexzSettings,routesHexz,hexzMarket,hexzMarketCheck,hexzQuote,hexzDiamondPriceExceeded,isHexzDiamond,dispatchHexzDiamond,syncHexzDiamond} from '../_lib/hexz-diamonds.js';
 import {settleReferralRewards} from '../_lib/referrals.js';
 import {isSusId,dispatchSus} from '../_lib/super-sus-delivery.js';
+import {isBloodId,dispatchBlood} from '../_lib/blood-strike-delivery.js';
 import {maintenanceEnabled} from '../_lib/maintenance.js';
 import {isOwner} from '../_lib/admin-access.js';
 import {catalog} from './catalog.js';
@@ -475,6 +476,7 @@ async function dispatchPaidOrderCore(env,orderId,backup=false){
   ]);
    const o=await env.DB.prepare("SELECT id,product_id,player_id,cents FROM yape_orders WHERE id=? AND status='paid' AND product_id>0 AND payment_id IS NOT NULL").bind(orderId).first();
    if(o&&isRobloxId(o.product_id)){if(await maintenanceEnabled(env.DB))return json({error:'Envíos suspendidos por mantenimiento.'},409);return await dispatchRoblox(env,o);}
+   if(o&&isBloodId(o.product_id)){if(await maintenanceEnabled(env.DB))return json({error:'Envíos suspendidos por mantenimiento.'},409);return await dispatchBlood(env,o);}
    if(o&&isSusId(o.product_id)){
     if(await maintenanceEnabled(env.DB))return json({error:'Envíos suspendidos por mantenimiento.'},409);
     return await dispatchSus(env,o);

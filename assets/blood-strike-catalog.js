@@ -1,16 +1,18 @@
 (() => {
  'use strict';
  const status=document.querySelector('#catalog-status'),grid=document.querySelector('#products'),passes=document.querySelector('#passes'),passesStatus=document.querySelector('#passes-status'),retry=document.querySelector('#retry');
- // Public retail prices (PEN cents). Checkout stays disabled until a server-side purchase flow is configured.
+ // Public retail prices (PEN cents); the server independently validates the price before creating an order.
  const prices=Object.freeze({105:280,320:860,540:1430,1100:2850,2260:5720,5800:14300,elite:1200,premium:2730});
  const dlg=document.querySelector('#blood-verify'),form=document.querySelector('#blood-verify-form'),idInput=document.querySelector('#blood-id'),verify=document.querySelector('#blood-verify-button'),result=document.querySelector('#blood-result'),playerCard=document.querySelector('#blood-player'),playerName=document.querySelector('#blood-player-name'),playerId=document.querySelector('#blood-player-id');
+ const payment=document.querySelector('#blood-payment');
+ const productIds=Object.freeze({105:930001,320:930002,540:930003,1100:930004,2260:930005,5800:930006,elite:930007,premium:930008});
  let selected=null,trigger=null,run=0,busy=false,controller=null;
  function message(text,state='unverified'){
   result.textContent=text;result.dataset.state=state;
   if(state!=='valid'){playerCard.hidden=true;playerName.textContent='';playerId.textContent=''}
  }
  function reset(){
-  run++;controller?.abort();controller=null;busy=false;verify.disabled=false;verify.textContent='Verificar ID';
+  run++;controller?.abort();controller=null;busy=false;payment.disabled=true;window.resetYapeCheckout?.();verify.disabled=false;verify.textContent='Verificar ID';
   message('Ingresa tu ID de jugador para comprobar la cuenta.'); 
  }
  idInput.addEventListener('input',reset);
@@ -19,6 +21,7 @@
  function openVerification(p,button){
   if(dlg.open)return;
   selected=p;trigger=button;idInput.value='';reset();
+  dlg.dataset.productId=String(productIds[p.total??p.type]);dlg.dataset.unitCents=String(prices[p.total??p.type]);dlg.dataset.quantity='1';
   document.querySelector('#blood-order-title').textContent=p.name;
   document.querySelector('#blood-order-price').textContent='S/ '+(prices[p.total??p.type]/100).toFixed(2);
   dlg.showModal();idInput.focus();
@@ -28,6 +31,7 @@
   e.preventDefault();if(busy||!selected)return;
   const id=idInput.value.trim(),product=String(selected.total??selected.type);
   if(!/^\d{4,20}$/.test(id)){message('Introduce un ID numérico de 4 a 20 cifras.','invalid');return}
+  payment.disabled=true;window.resetYapeCheckout?.();
   const current=++run;controller=new AbortController();const signal=controller.signal;
   busy=true;verify.disabled=true;verify.textContent='Verificando…';message('Consultando la cuenta…');
   try{
@@ -37,7 +41,7 @@
     if(!r.ok){message(j.error||'No se pudo consultar el ID.');break}
     if(j.status==='valid'&&typeof j.name==='string'&&j.name.trim()){
      playerName.textContent=j.name;playerId.textContent='ID: '+id;playerCard.hidden=false;
-     message('Cuenta verificada correctamente. Los pagos se habilitarán cuando termine la preparación de las recargas.','valid');break;
+     message('Cuenta verificada correctamente. Comprueba el nombre antes de continuar al pago.','valid');payment.disabled=false;break;
     }
     if(j.status==='unverified'&&j.reason==='checking'&&i<2&&Number(j.retryAfter)>0&&Number(j.retryAfter)<=10){
      message('Comprobando la cuenta…');await new Promise(resolve=>setTimeout(resolve,Number(j.retryAfter)*1000));if(current!==run||!dlg.open)return;continue;

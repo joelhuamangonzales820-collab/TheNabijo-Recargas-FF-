@@ -4,6 +4,7 @@ import {susStockState} from '../../_lib/super-sus-stock.js';
 import {purchaseReceipt} from '../../_lib/purchase-receipt.js';
 import {superSusYapeGate} from '../../_lib/super-sus-yape.js';
 import {susId,susProduct,isSusId,susSchema,susMode,susPreflight,susPreflightDetail} from '../../_lib/super-sus-delivery.js';
+import {isBloodId,bloodProduct,bloodMode,bloodCheckoutInput,bloodSchema,bloodPreflight} from '../../_lib/blood-strike-delivery.js';
 import {manualSalesPaused,emergencyPaused} from '../ciru.js';
 import {maintenanceEnabled} from '../../_lib/maintenance.js';
 import {settleReferralRewards} from '../../_lib/referrals.js';
@@ -107,7 +108,7 @@ async function amountBusy(db,cents,now){return !(await db.prepare("SELECT CASE W
 const busyAmount=()=>json({error:'Hay un pago por Yape del mismo importe aún pendiente de confirmación. Podrás intentar nuevamente cuando se confirme, se cancele o venza su plazo (máximo 15 minutos). No realices pagos todavía.',code:'AMOUNT_BUSY'},409);
 async function approvedResult(env,orderId,message){
  const order=await env.DB.prepare('SELECT product_id FROM yape_orders WHERE id=?').bind(orderId).first();
- if(isSusId(order?.product_id)||isRobloxId(order?.product_id)){
+ if(isSusId(order?.product_id)||isRobloxId(order?.product_id)||isBloodId(order?.product_id)){
   try{const response=await dispatchPaidOrder(env,orderId),result=await response.json();return json({ok:true,status:'paid',dispatch:response.ok?result.state:'needs_attention',message:'Pago confirmado. Consulta el estado de entrega en Mis pedidos.'});}
   catch{return json({ok:true,status:'paid',dispatch:'needs_attention',message:'Pago confirmado. Entrega pendiente de revisión.'})}
  }
@@ -289,8 +290,8 @@ export async function onRequest({request,env,waitUntil}){
       if(query.get('view')==='track_player'){
         const player=(query.get('playerId')||'').trim(),cursor=query.get('before'),cursorId=query.get('beforeId');
         const game=query.get('game')||'free-fire';
-        if(!['free-fire','roblox','super-sus'].includes(game)||!(game==='roblox'?/^[A-Za-z0-9_]{3,20}$/.test(player):game==='super-sus'?/^\d{1,24}$/.test(player):/^\d{5,20}$/.test(player)))return json({error:'Usuario o ID de jugador inválido'},400);
-        const gameFilter=game==='roblox'?'o.product_id BETWEEN 910001 AND 910006':game==='super-sus'?'o.product_id BETWEEN 900001 AND 900012':'o.product_id NOT BETWEEN 900001 AND 900012 AND o.product_id NOT BETWEEN 910001 AND 910006';
+        if(!['free-fire','roblox','super-sus','blood-strike'].includes(game)||!(game==='roblox'?/^[A-Za-z0-9_]{3,20}$/.test(player):game==='super-sus'?/^\d{1,24}$/.test(player):game==='blood-strike'?/^\d{4,20}$/.test(player):/^\d{5,20}$/.test(player)))return json({error:'Usuario o ID de jugador inválido'},400);
+        const gameFilter=game==='roblox'?'o.product_id BETWEEN 910001 AND 910006':game==='super-sus'?'o.product_id BETWEEN 900001 AND 900012':game==='blood-strike'?'o.product_id BETWEEN 930001 AND 930008':'o.product_id NOT BETWEEN 900001 AND 900012 AND o.product_id NOT BETWEEN 910001 AND 910006 AND o.product_id NOT BETWEEN 930001 AND 930008';
         const playerFilter=game==='roblox'?'lower(o.player_id)=lower(?)':'o.player_id=?';
         const before=cursor===null?null:Number(cursor);
         if((cursor===null)!==(cursorId===null)||before!==null&&(!Number.isSafeInteger(before)||before<0||!(/^[a-f0-9-]{36}$/i.test(cursorId))))return json({error:'Paginación inválida'},400);
@@ -602,6 +603,18 @@ export async function onRequest({request,env,waitUntil}){
        if(debit.meta.changes!==1){const existing=await env.DB.prepare("SELECT status FROM yape_orders WHERE id=? AND user_id=? AND payment_id=?").bind(id,u.sub,tag).first();if(existing)return json({ok:true,orderId:id,status:existing.status,balanceCent:await balance(env.DB,u.sub)});const available=await balance(env.DB,u.sub);return json({error:'Saldo insuficiente o pedido no disponible.',code:'INSUFFICIENT_BALANCE',balanceCent:available,missingCent:Math.max(0,o.cents-available)},409);}
        const result=await (await approvedResult(env,id)).json();return json({...result,orderId:id,balanceCent:await balance(env.DB,u.sub)});
       }
+      if(isBloodId(o.product_id)){
+       const p=bloodProduct(o.product_id);
+       if(!bloodMode(env,owner,o.product_id))return json({error:'Los pagos de Blood Strike todavía no están disponibles para esta cuenta.'},409);
+       if(await manualSalesPaused(env.DB)||await emergencyPaused(env.DB)||await maintenanceEnabled(env.DB))return json({error:'Compras en mantenimiento. No se descontó saldo.'},409);
+       await bloodSchema(env.DB);
+       const snap=await env.DB.prepare('SELECT * FROM blood_strike_orders WHERE order_id=? AND product_id=?').bind(id,o.product_id).first();
+       const q=snap&&p&&p.cents===o.cents?await bloodPreflight(env,p,o.player_id,snap.rate):null;
+       if(!q||q.pid!==snap.hexz_product_id||q.cost>snap.quoted_cent)return json({error:'Recarga no confirmada. No se descontó saldo.'},409);
+       const debit=await env.DB.prepare("UPDATE OR IGNORE yape_orders SET status='paid',payment_id=? WHERE id=? AND user_id=? AND product_id=? AND cents=? AND status='awaiting' AND expires>=? AND payment_id IS NULL AND ("+accountBalanceSQL+")>=? AND "+unlockedSQL+" AND NOT EXISTS(SELECT 1 FROM ciru_emergency_pause WHERE id=1 AND paused=1) AND NOT EXISTS(SELECT 1 FROM store_maintenance WHERE id=1 AND enabled=1)").bind(tag,id,u.sub,o.product_id,o.cents,Date.now(),u.sub,u.sub,o.cents,u.sub,Date.now()).run();
+       if(debit.meta.changes!==1){const current=await env.DB.prepare("SELECT status FROM yape_orders WHERE id=? AND user_id=? AND payment_id=?").bind(id,u.sub,tag).first();if(current)return json({ok:true,orderId:id,status:current.status,balanceCent:await balance(env.DB,u.sub)});return json({error:'Saldo insuficiente o pedido no disponible.',code:'INSUFFICIENT_BALANCE',balanceCent:await balance(env.DB,u.sub)},409);}
+       const result=await (await approvedResult(env,id)).json();return json({...result,orderId:id,balanceCent:await balance(env.DB,u.sub)});
+      }
       if(isSusId(o.product_id)){
        const p=susProduct(o.product_id);
        if(!await susMode(env,owner,o.product_id))return json({error:'Piloto de Super Sus no disponible para esta cuenta o producto.'},409);
@@ -646,6 +659,27 @@ export async function onRequest({request,env,waitUntil}){
       return json({...result,ok:true,orderId:id,status:'paid',balanceCent:await balance(env.DB,u.sub)});
     }
     if(body.action==='start'){
+      if(body.game==='blood-strike'){
+       const p=bloodCheckoutInput(body);
+       if(!p)return json({error:'Producto, ID o precio inválido. Actualiza la tienda.'},409);
+       if(!LIVE_PAYMENTS||!bloodMode(env,owner,p.id))return json({error:'Los pagos de Blood Strike todavía están en prueba privada. No realices transferencias.',code:'BLOOD_DELIVERY_PENDING'},409);
+       if(await manualSalesPaused(env.DB)||await emergencyPaused(env.DB)||await maintenanceEnabled(env.DB))return json({error:'Compras en mantenimiento. No realices pagos.'},503);
+       if((await catalog(env.DB)).some(x=>x.id===p.id))return json({error:'Conflicto de catálogo. Contacta a soporte.'},409);
+       await bloodSchema(env.DB);
+       const q=await bloodPreflight(env,p,body.playerId);
+       if(!q)return json({error:'No se pudo confirmar el jugador, stock, saldo o costo de la recarga. No realices pagos.',code:'BLOOD_PREFLIGHT'},409);
+       const total=p.cents,walletOnly=body.walletOnly===true;
+       if(walletOnly&&await balance(env.DB,u.sub)<total)return json({error:'Saldo insuficiente',code:'INSUFFICIENT_BALANCE'},409);
+       const id=crypto.randomUUID(),createdAt=Date.now(),expires=createdAt+TTL,productName='Blood Strike · '+p.name;
+       const statements=[
+        env.DB.prepare("INSERT INTO yape_orders(id,user_id,product_id,product_name,player_id,nickname,cents,created,expires) SELECT ?,?,?,?,?,?,?,?,? WHERE (SELECT COUNT(*) FROM yape_orders WHERE user_id=? AND created>?)<5 AND ("+amountFree+" OR ?=1) AND "+unlockedSQL+" AND NOT EXISTS(SELECT 1 FROM ciru_emergency_pause WHERE id=1 AND paused=1) AND NOT EXISTS(SELECT 1 FROM store_maintenance WHERE id=1 AND enabled=1) AND NOT EXISTS(SELECT 1 FROM yape_orders WHERE user_id=? AND product_id BETWEEN 930001 AND 930008 AND (status IN ('paid','review') OR (status='awaiting' AND expires>=?)))").bind(id,u.sub,p.id,productName,body.playerId,q.name,total,createdAt,expires,u.sub,createdAt-TTL,total,createdAt,createdAt,walletOnly?1:0,u.sub,createdAt,u.sub,createdAt),
+        env.DB.prepare("INSERT INTO blood_strike_orders(order_id,product_id,hexz_product_id,rate,quoted_cent) SELECT id,?,?,?,? FROM yape_orders WHERE id=? AND changes()=1").bind(p.id,q.pid,q.rate,q.cost,id)
+       ];
+       if(walletOnly)statements.push(env.DB.prepare("INSERT INTO yape_closed_windows(order_id,closed_at) SELECT id,created-1 FROM yape_orders WHERE id=?").bind(id));
+       const [created]=await env.DB.batch(statements);
+       if(created.meta.changes!==1){if(!walletOnly&&await amountBusy(env.DB,total,createdAt))return busyAmount();return json({error:'Tienes un pedido pendiente o las compras no están disponibles. No realices pagos.'},409);}
+       return json({orderId:id,game:'blood-strike',product:productName,cents:total,baseCent:total,discountCent:0,quantity:1,expires,walletOnly,receiver:walletOnly?null:receiver,status:'awaiting'});
+      }
       if(body.game==='roblox'){
        const pid=robloxId(body.amount),p=robloxProduct(pid);
        if(!p||body.expectedBaseCents!==p.cents||body.quantity!==1||typeof body.playerId!=='string'||!/^[A-Za-z0-9_]{3,20}$/.test(body.playerId)||body.eligible!==true)return json({error:'Producto, precio o cuenta inválidos.'},409);
