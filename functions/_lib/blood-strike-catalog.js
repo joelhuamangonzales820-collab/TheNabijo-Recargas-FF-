@@ -10,12 +10,17 @@ export function bloodCategory(section){
  const s=normal(section);
  return s==='recharge'?'recharge':/^(card|cards|giftcard|giftcards|voucher|vouchers|pass|passes|membership|memberships|subscription|subscriptions|cardpass|cardsandpasses)$/.test(s)?'passes':'other';
 }
+// Keep Gold top-ups only; cards and passes remain separate from recharge amounts.
+export function isBloodStoreProduct(p){
+ if(!isBloodGlobal(p)||/\bBC\b/i.test(p.name))return false;
+ return bloodCategory(p.section)!=='recharge'||/\b\d[\d,.]*(?:\s*\+\s*\d[\d,.]*)?\s+Gold\b/i.test(p.name);
+}
 export function bloodPublicCatalog(result){
  const empty={game:'blood-strike',region:'GLOBAL',products:[],complete:false,checkoutEnabled:false};
  if(!result?.ok||!Array.isArray(result.data?.items))return empty;
  const seen=new Set(),products=[];
  for(const p of result.data.items){
-  if(!isBloodGlobal(p))continue;
+  if(!isBloodStoreProduct(p))continue;
   const name=p.name.trim(),kind=bloodCategory(p.section),key=kind+'|'+name.toLowerCase();
   if(seen.has(key))continue;
   seen.add(key);
@@ -25,5 +30,5 @@ export function bloodPublicCatalog(result){
 }
 export function bloodOwnerCatalog(result){
  if(!result?.ok||!Array.isArray(result.data?.items))return result;
- return {...result,data:{...result.data,items:result.data.items.filter(isBloodGlobal)}};
+ return {...result,data:{...result.data,items:result.data.items.filter(isBloodStoreProduct)}};
 }

@@ -5,7 +5,7 @@ export async function onRequestGet({request,env}){
  const key=credential(env.HEXZ_API_KEY);
  if(key?.mode!=='live')return reply(bloodPublicCatalog(null),503);
  const cache=typeof caches!=='undefined'?caches.default:null;
- const cacheKey=new Request(new URL('/api/blood-strike-catalog?v=1',request.url).href);
+ const cacheKey=new Request(new URL('/api/blood-strike-catalog?v=2',request.url).href);
  try{
   const cached=await cache?.match(cacheKey);
   if(cached)return reply(await cached.json());
