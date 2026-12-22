@@ -1,0 +1,64 @@
+(() => {
+ 'use strict';
+ const $=id=>document.getElementById(id),dialog=$('tn-quick-wallet'),open=$('tn-quick-wallet-open');
+ if(!dialog||!open)return;
+ const close=$('tn-qw-close'),search=$('tn-qw-search'),query=$('tn-qw-query'),results=$('tn-qw-results'),more=$('tn-qw-more'),status=$('tn-qw-status'),credit=$('tn-qw-credit'),amount=$('tn-qw-amount'),reason=$('tn-qw-reason'),submit=$('tn-qw-submit'),reset=$('tn-qw-reset'),result=$('tn-qw-result');
+ const money=c=>'S/ '+(c/100).toFixed(2);
+ let selected=null,attempt=null,saving=false,loading=false,term='',offset=null,seen=new Set();
+ function msg(el,value,type=''){el.textContent=value;el.toggleAttribute('data-error',type==='error');el.toggleAttribute('data-success',type==='success')}
+ function cents(){const v=amount.value.trim();return /^\d{1,5}(?:\.\d{1,2})?$/.test(v)?Math.round(Number(v)*100):0}
+ function preview(){const delta=cents();$('tn-qw-after').textContent=selected&&delta>0&&delta<=1000000?money(selected.balanceCent+delta):'—'}
+ function lock(){
+  const blocked=saving||!!attempt;
+  for(const el of [query,search.querySelector('button'),more,amount,reason,reset])el.disabled=blocked||loading;
+  for(const el of results.querySelectorAll('button'))el.disabled=blocked||loading;
+  close.disabled=saving;submit.disabled=saving||!selected||loading;
+  submit.textContent=saving?'Guardando…':attempt?'Reintentar mismo ajuste':'Confirmar y agregar saldo';
+ }
+ function clearSelection(){if(attempt||saving)return;selected=null;credit.hidden=true;credit.reset();preview();msg(result,'');for(const button of results.querySelectorAll('button'))button.setAttribute('aria-pressed','false');lock()}
+ function select(u,button){if(attempt||saving||loading)return;selected=u;for(const b of results.querySelectorAll('button'))b.setAttribute('aria-pressed',String(b===button));$('tn-qw-name').textContent=u.alias||u.name||'Cliente';$('tn-qw-id').textContent=(u.name&&u.alias&&u.name!==u.alias?u.name+' · ':'')+'ID: '+u.user_id;$('tn-qw-current').textContent=money(u.balanceCent);credit.reset();credit.hidden=false;msg(result,'');preview();lock();amount.focus()}
+ function render(u){
+  if(!u||typeof u.user_id!=='string'||!u.user_id||!Number.isSafeInteger(u.balanceCent)||u.balanceCent<0||seen.has(u.user_id))return;
+  seen.add(u.user_id);const b=document.createElement('button');b.type='button';b.className='tn-qw-customer';b.setAttribute('aria-pressed','false');
+  const details=document.createElement('span'),name=document.createElement('strong'),label=document.createElement('small'),bal=document.createElement('b');
+  name.textContent=u.alias||u.name||'Sin alias';label.textContent=(u.name&&u.name!==name.textContent?u.name+' · ':'')+'ID: '+u.user_id;bal.textContent=money(u.balanceCent);details.append(name,label);b.append(details,bal);b.onclick=()=>select(u,b);results.append(b);
+ }
+ async function lookup(append=false){
+  if(loading||saving||attempt||append&&offset===null)return;
+  if(!append){term=query.value.trim();if(!term){msg(status,'Escribe un alias, nombre o ID de cuenta.','error');return}clearSelection();results.replaceChildren();seen=new Set();offset=null}
+  loading=true;more.hidden=true;lock();msg(status,'Buscando clientes…');
+  try{
+   const r=await fetch('/api/yape/orders?'+new URLSearchParams({view:'admin_wallet',q:term,offset:String(append?offset:0)}),{cache:'no-store'});
+   const j=await r.json();if(!r.ok||!Array.isArray(j.customers))throw Error(j.error||'No se pudieron consultar los clientes.');
+   for(const u of j.customers)render(u);offset=Number.isSafeInteger(j.next)&&j.next>=0?j.next:null;more.hidden=offset===null;
+   msg(status,results.children.length?results.children.length+' clientes encontrados. Selecciona la cuenta correcta.':'No se encontraron clientes.');
+  }catch(e){msg(status,e.message||'No se pudieron consultar los clientes.','error');more.hidden=true}
+  finally{loading=false;lock()}
+ }
+ open.addEventListener('click',()=>{if(!dialog.open)dialog.showModal();if(attempt){msg(result,'Hay un ajuste pendiente de confirmar. Reintenta el mismo ajuste; no agregues otro.','error');submit.focus()}else query.focus()});
+ close.addEventListener('click',()=>{if(!saving)dialog.close()});
+ dialog.addEventListener('cancel',e=>{if(saving)e.preventDefault()});
+ dialog.addEventListener('close',()=>open.focus());
+ search.addEventListener('submit',e=>{e.preventDefault();lookup()});more.addEventListener('click',()=>lookup(true));reset.addEventListener('click',()=>{clearSelection();query.focus()});amount.addEventListener('input',preview);
+ credit.addEventListener('submit',async e=>{
+  e.preventDefault();if(saving||!selected||loading)return;
+  if(!attempt){
+   const deltaCents=cents(),why=reason.value.trim();
+   if(!Number.isSafeInteger(deltaCents)||deltaCents<=0||deltaCents>1000000||why.length<5||why.length>300){msg(result,'Ingresa un importe válido y un motivo de 5 a 300 caracteres.','error');return}
+   if(!confirm('¿Agregar '+money(deltaCents)+' a '+(selected.alias||selected.name||selected.user_id)+'? Saldo actual: '+money(selected.balanceCent)+'. Nuevo saldo: '+money(selected.balanceCent+deltaCents)+'.'))return;
+   attempt={action:'wallet_adjust',userId:selected.user_id,requestId:crypto.randomUUID(),expectedCents:selected.balanceCent,deltaCents,reason:why,confirmed:true};
+  }
+  const payload=attempt;saving=true;lock();msg(result,'Registrando ajuste…');
+  try{
+   const r=await fetch('/api/yape/orders',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});const j=await r.json();
+   if(r.ok&&j.ok===true&&Number.isSafeInteger(j.balanceCent)){
+    const name=selected.alias||selected.name||selected.user_id;attempt=null;selected=null;credit.reset();credit.hidden=true;results.replaceChildren();seen=new Set();more.hidden=true;offset=null;
+    msg(status,'Saldo agregado a '+name+': +'+money(payload.deltaCents)+'. Saldo actualizado: '+money(j.balanceCent)+'.','success');query.focus();
+   }else if(r.status>=400&&r.status<500&&typeof j.error==='string'){
+    attempt=null;selected=null;credit.reset();credit.hidden=true;msg(result,'');results.replaceChildren();seen=new Set();more.hidden=true;offset=null;msg(status,j.error+' Busca al cliente nuevamente y revisa su saldo.','error');
+   }else throw Error('No se pudo confirmar el resultado.');
+  }catch{msg(result,'Resultado sin confirmar. Reintenta el mismo ajuste; conserva la referencia para evitar duplicados. Si cierras el panel, comprueba el historial antes de cargar otro saldo.','error')}
+  finally{saving=false;lock()}
+ });
+ lock();
+})();

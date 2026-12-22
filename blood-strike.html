@@ -8,7 +8,7 @@
 *{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 90% 0%,#743a30 0%,transparent 48%),#10182b;color:#fff;font:16px system-ui,sans-serif;min-height:100vh}
 a{color:#ffdc92;text-decoration:none}a:hover{text-decoration:underline}a:focus-visible,button:focus-visible{outline:3px solid #ffe59a;outline-offset:3px}
 header,main,footer{max-width:980px;margin:auto;padding:20px clamp(14px,4vw,30px)}header{display:flex;justify-content:space-between;align-items:center;gap:14px}
-.brand{display:flex;align-items:center;gap:10px;font-weight:850;color:#ffdc92}.brand img{height:40px;width:40px;border-radius:11px}.back{font-size:14px;font-weight:750}
+.brand{display:flex;align-items:center;gap:10px;font-weight:850;color:#ffdc92}.brand img{height:40px;width:40px;border-radius:11px}.back{font-size:14px;font-weight:750;white-space:nowrap;padding:9px 12px;border:1px solid #b18a49;border-radius:11px}.brand{justify-content:flex-end}@media(max-width:380px){.brand{font-size:12px}.brand img{width:30px;height:30px}.back{font-size:12px;padding:9px 8px}}
 .hero{position:relative;isolation:isolate;overflow:hidden;display:flex;flex-direction:column;justify-content:center;min-height:300px;padding:38px clamp(22px,4vw,42px);border:1px solid #ed945b;border-radius:24px;background:#182332;box-shadow:0 6px 0 #0a172a,0 15px 35px #0005}
 .hero::before{content:"";position:absolute;inset:0;z-index:-2;background-image:url('https://shared.cloudflare.steamstatic.com/store_item_assets/steam/apps/3199170/page_bg_raw.jpg?t=1742615978'),url('/assets/blood-strike-cover.jpg');background-size:cover,cover;background-position:center 10%,center 13%;background-repeat:no-repeat}
 .hero::after{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(90deg,#101929fa 0%,#101929e8 26%,#101929a8 49%,#10192933 76%,#10192915 100%);pointer-events:none}
@@ -28,7 +28,7 @@ footer{color:#a9b6cc;font-size:13px;display:flex;flex-wrap:wrap;gap:18px;padding
 <link rel="stylesheet" href="/assets/game-holiday.css?v=1">
 </head>
 <body>
-<header><a class="brand" href="/"><img src="/assets/pwa-icon-192.jpg" alt="">TheNabijo Store</a><a class="back" href="/">← Cambiar juego</a></header>
+<header><a class="back" href="/">← Cambiar juego</a><a class="brand" href="/"><img src="/assets/pwa-icon-192.jpg" alt="">TheNabijo Store</a></header>
 <main>
  <section class="hero" aria-labelledby="title"><div class="hero-copy"><span class="region">Región Global</span><h1 id="title">Blood Strike</h1><p>Un Battle Royale de acción en primera persona. Elige a tu Striker, domina sus habilidades y compite en intensos combates en equipo.</p></div></section>
  <div class="notice">Comprueba tu ID de jugador. Los pagos están en prueba privada del propietario; todavía no se aceptan pagos de clientes.</div>
