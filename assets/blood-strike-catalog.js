@@ -2,7 +2,7 @@
  'use strict';
  const status=document.querySelector('#catalog-status'),grid=document.querySelector('#products'),passes=document.querySelector('#passes'),passesStatus=document.querySelector('#passes-status'),retry=document.querySelector('#retry');
  // Public retail prices (PEN cents); the server independently validates the price before creating an order.
- const prices=Object.freeze({105:280,320:860,540:1430,1100:2850,2260:5720,5800:14300,elite:1200,premium:2730});
+ const prices=Object.freeze({105:280,320:835,540:1390,1100:2780,2260:5550,5800:13850,elite:1200,premium:2730});
  const dlg=document.querySelector('#blood-verify'),form=document.querySelector('#blood-verify-form'),idInput=document.querySelector('#blood-id'),verify=document.querySelector('#blood-verify-button'),result=document.querySelector('#blood-result'),playerCard=document.querySelector('#blood-player'),playerName=document.querySelector('#blood-player-name'),playerId=document.querySelector('#blood-player-id');
  const payment=document.querySelector('#blood-payment');
  const productIds=Object.freeze({105:930001,320:930002,540:930003,1100:930004,2260:930005,5800:930006,elite:930007,premium:930008});

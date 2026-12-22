@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {bloodRetail,bloodProduct,bloodCheckoutInput,bloodQuote,bloodMode} from '../functions/_lib/blood-strike-delivery.js';
+import {bloodRetail,bloodProduct,bloodOrderProduct,bloodCheckoutInput,bloodQuote,bloodMode} from '../functions/_lib/blood-strike-delivery.js';
 const rows=[
  {
   "name": "Blood Strike 100 + 5 Gold",
@@ -213,7 +213,7 @@ const rows=[
 ];
 const env={YAPE_CHECKOUT_ENABLED:'true',YAPE_AUTO_ENABLED:'true',YAPE_WEBHOOK_SECRET:'x'.repeat(32)};
 test('eight exact retail prices and authenticated private pilot',()=>{
- assert.deepEqual(bloodRetail().map(p=>p.cents),[280,860,1430,2850,5720,14300,1200,2730]);
+ assert.deepEqual(bloodRetail().map(p=>p.cents),[280,835,1390,2780,5550,13850,1200,2730]);
  for(const p of bloodRetail()){
   assert.equal(bloodMode(env,true,p.id),true);
   assert.equal(bloodMode(env,false,p.id),false);
@@ -234,5 +234,26 @@ test('preflight quotes reject insufficient stock, balance and margin',()=>{
   assert.equal(bloodQuote(rows.map(r=>({...r,in_stock:false})),1000000,p,'12345678',34800),null);
   assert.equal(bloodQuote(rows.map(r=>({...r,price:'999.0000'})),100000000,p,'12345678',34800),null);
   assert.equal(bloodQuote(rows,1000000,p,'12345678',null),null);
+ }
+});
+
+test('larger Gold bundles cost less per Gold and individual repeats',()=>{
+ const packs=bloodRetail().slice(0,6);
+ for(let i=1;i<packs.length;i++){
+  assert.ok(packs[i].cents*Number(packs[i-1].key)<packs[i-1].cents*Number(packs[i].key));
+ }
+ for(const [i,m] of [[1,3],[2,5],[3,10],[4,20],[5,50]]){
+  assert.ok(packs[i].cents<packs[0].cents*m);
+ }
+});
+test('prior server-accepted prices remain valid for existing orders only',()=>{
+ const old=[280,860,1430,2850,5720,14300,1200,2730];
+ for(const [i,p] of bloodRetail().entries()){
+  const legacy=bloodOrderProduct(p.id,old[i]);
+  assert.equal(legacy?.cents,old[i]);
+  assert.equal(bloodOrderProduct(p.id,p.cents),p);
+  assert.equal(bloodOrderProduct(p.id,1),null);
+  assert.equal(bloodQuote(rows,1000000,legacy,'12345678',34800)?.pid,'test_'+p.key);
+  if(old[i]!==p.cents)assert.equal(bloodCheckoutInput({game:'blood-strike',productId:p.id,quantity:1,expectedBaseCents:old[i],playerId:'12345678'}),null);
  }
 });

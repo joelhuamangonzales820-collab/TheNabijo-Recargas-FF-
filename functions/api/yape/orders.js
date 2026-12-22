@@ -4,7 +4,7 @@ import {susStockState} from '../../_lib/super-sus-stock.js';
 import {purchaseReceipt} from '../../_lib/purchase-receipt.js';
 import {superSusYapeGate} from '../../_lib/super-sus-yape.js';
 import {susId,susProduct,isSusId,susSchema,susMode,susPreflight,susPreflightDetail} from '../../_lib/super-sus-delivery.js';
-import {isBloodId,bloodProduct,bloodMode,bloodCheckoutInput,bloodSchema,bloodPreflight} from '../../_lib/blood-strike-delivery.js';
+import {isBloodId,bloodProduct,bloodOrderProduct,bloodMode,bloodCheckoutInput,bloodSchema,bloodPreflight} from '../../_lib/blood-strike-delivery.js';
 import {manualSalesPaused,emergencyPaused} from '../ciru.js';
 import {maintenanceEnabled} from '../../_lib/maintenance.js';
 import {settleReferralRewards} from '../../_lib/referrals.js';
@@ -604,7 +604,7 @@ export async function onRequest({request,env,waitUntil}){
        const result=await (await approvedResult(env,id)).json();return json({...result,orderId:id,balanceCent:await balance(env.DB,u.sub)});
       }
       if(isBloodId(o.product_id)){
-       const p=bloodProduct(o.product_id);
+       const p=bloodOrderProduct(o.product_id,o.cents);
        if(!bloodMode(env,owner,o.product_id))return json({error:'Los pagos de Blood Strike todavía no están disponibles para esta cuenta.'},409);
        if(await manualSalesPaused(env.DB)||await emergencyPaused(env.DB)||await maintenanceEnabled(env.DB))return json({error:'Compras en mantenimiento. No se descontó saldo.'},409);
        await bloodSchema(env.DB);

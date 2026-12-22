@@ -5,16 +5,22 @@ import {validBloodId,selectBloodVerificationOffer,bloodValidationResult} from '.
 // Stable product IDs, integer PEN cents, exact eight owner-approved offers.
 const entries=Object.freeze([
  {id:930001,key:'105',name:'105 Gold',cents:280},
- {id:930002,key:'320',name:'320 Gold',cents:860},
- {id:930003,key:'540',name:'540 Gold',cents:1430},
- {id:930004,key:'1100',name:'1100 Gold',cents:2850},
- {id:930005,key:'2260',name:'2260 Gold',cents:5720},
- {id:930006,key:'5800',name:'5800 Gold',cents:14300},
+ {id:930002,key:'320',name:'320 Gold',cents:835},
+ {id:930003,key:'540',name:'540 Gold',cents:1390},
+ {id:930004,key:'1100',name:'1100 Gold',cents:2780},
+ {id:930005,key:'2260',name:'2260 Gold',cents:5550},
+ {id:930006,key:'5800',name:'5800 Gold',cents:13850},
  {id:930007,key:'elite',name:'Strike Pass Elite',cents:1200},
  {id:930008,key:'premium',name:'Strike Pass Premium',cents:2730}
 ].map(Object.freeze));
 export const bloodRetail=()=>entries;
 export const bloodProduct=id=>entries.find(p=>p.id===id)||null;
+// Existing orders keep the exact previously accepted price; new checkout uses only bloodProduct.
+const previousEntries=Object.freeze(entries.map((p,i)=>Object.freeze({...p,cents:[280,860,1430,2850,5720,14300,1200,2730][i]})));
+export function bloodOrderProduct(id,cents){
+ const p=bloodProduct(id);
+ return p?.cents===cents?p:previousEntries.find(x=>x.id===id&&x.cents===cents)||null;
+}
 export const isBloodId=id=>bloodProduct(id)!==null;
 // Payments begin in a private owner pilot until a completed real delivery is confirmed.
 const publicSales=false;
@@ -28,7 +34,7 @@ export function bloodCheckoutInput(body){
 }
 const usd=v=>typeof v==='string'&&/^\d{1,8}\.\d{4}$/.test(v)?Number(v.replace('.','')):null;
 export function bloodQuote(items,balance,product,id,rate){
- if(!product||bloodProduct(product.id)!==product||!validBloodId(id))return null;
+ if(!product||bloodOrderProduct(product.id,product.cents)!==product||!validBloodId(id))return null;
  const pid=selectBloodVerificationOffer(items,product.key,id),p=pid&&items.find(x=>x.product_id===pid);
  if(!p||p.currency!=='USD'||p.in_stock!==true||p.min_quantity!==1||p.max_quantity!==1)return null;
  const cost=hexzCost(p.price,rate),units=usd(p.price);
@@ -64,8 +70,8 @@ const reply=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Contro
 export async function dispatchBlood(env,o){
  await bloodSchema(env.DB);
  const snap=await env.DB.prepare('SELECT * FROM blood_strike_orders WHERE order_id=? AND product_id=?').bind(o.id,o.product_id).first();
- const product=bloodProduct(o.product_id);
- if(!snap||!product||o.cents!==product.cents||!validBloodId(o.player_id))return reply({error:'Pedido Blood Strike no coincide con su registro.'},409);
+ const product=bloodOrderProduct(o.product_id,o.cents);
+ if(!snap||!product||!validBloodId(o.player_id))return reply({error:'Pedido Blood Strike no coincide con su registro.'},409);
  const prior=await env.DB.prepare('SELECT state FROM ciru_dispatch WHERE order_id=?').bind(o.id).first();
  if(prior)return reply({ok:true,state:prior.state});
  const q=await bloodPreflight(env,product,o.player_id,snap.rate);
