@@ -32,3 +32,13 @@ body.tn-owner-admin .tn-admin-topbar>#tn-quick-wallet-open{background:linear-gra
 #tn-quick-wallet #tn-qw-status[data-error],#tn-quick-wallet #tn-qw-result[data-error]{color:#ffaaa1}
 #tn-quick-wallet #tn-qw-status[data-success]{color:#bbf5b7}
 @media(max-width:550px){body.tn-owner-admin .tn-admin-topbar>#tn-quick-wallet-open{margin-left:0}.tn-admin-topbar>a,.tn-admin-topbar>button{min-height:39px;padding:8px 10px;font-size:12px}#tn-quick-wallet{padding:15px}#tn-quick-wallet .tn-qw-actions>*{width:100%}}
+
+/* Compact solid gold navigation without expensive effects or movement. */
+body .tn-admin-topbar>a,body.tn-owner-admin .tn-admin-topbar>#tn-quick-wallet-open{
+ background:linear-gradient(180deg,#fff0b7 0%,#f3cf72 48%,#d89a36 100%)!important;
+ color:#241807!important;border-color:#ffe4a0!important;
+ font-weight:850;box-shadow:0 3px 0 #8b5c1c!important;text-shadow:none;
+}
+body .tn-admin-topbar>a:hover,body.tn-owner-admin .tn-admin-topbar>#tn-quick-wallet-open:hover{
+ background:linear-gradient(180deg,#fff5cb,#efc363)!important;border-color:#fff0c8!important;filter:none;
+}
