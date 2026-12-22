@@ -10,10 +10,12 @@ export function bloodCategory(section){
  const s=normal(section);
  return s==='recharge'?'recharge':/^(card|cards|giftcard|giftcards|voucher|vouchers|pass|passes|membership|memberships|subscription|subscriptions|cardpass|cardsandpasses)$/.test(s)?'passes':'other';
 }
-// Keep Gold top-ups only; cards and passes remain separate from recharge amounts.
+// Only the six retail Gold packages selected by the owner are shown.
+export const BLOOD_GOLD_PACKS=Object.freeze(['100+5','300+20','500+40','1000+100','2000+260','5000+800']);
 export function isBloodStoreProduct(p){
- if(!isBloodGlobal(p)||/\bBC\b/i.test(p.name))return false;
- return bloodCategory(p.section)!=='recharge'||/\b\d[\d,.]*(?:\s*\+\s*\d[\d,.]*)?\s+Gold\b/i.test(p.name);
+ if(!isBloodGlobal(p)||bloodCategory(p.section)!=='recharge')return false;
+ const match=p.name.trim().match(/^(?:Blood\s*Strike\s+)?(\d+)\s*\+\s*(\d+)\s+Gold$/i);
+ return !!match&&BLOOD_GOLD_PACKS.includes(match[1]+'+'+match[2]);
 }
 export function bloodPublicCatalog(result){
  const empty={game:'blood-strike',region:'GLOBAL',products:[],complete:false,checkoutEnabled:false};
