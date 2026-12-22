@@ -25,6 +25,12 @@
   passesStatus.textContent=pass.length?pass.length+' pases'+(complete?'.':' (consulta parcial).'):'No hay pases confirmados por ahora.';
   for(const p of [...gold,...pass]){
    const card=document.createElement('article');card.className='product'+(p.type?' pass-'+p.type:'');
+   if(p.type==='elite'||p.type==='premium'){
+    const art=document.createElement('img');
+    art.className='pass-art';art.src=p.type==='elite'?'/assets/blood-strike-pass-elite.webp':'/assets/blood-strike-pass-premium.webp';
+    art.alt='';art.width=p.type==='elite'?447:1254;art.height=art.width;art.loading='lazy';art.decoding='async';
+    card.append(art);
+   }
    card.append(node('small',p.kind==='recharge'?'Recarga directa':'Pase'),node('h3',p.name),node('span','Próximamente','state'));
    (p.kind==='recharge'?grid:passes).append(card);
   }
