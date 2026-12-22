@@ -35,13 +35,23 @@ export async function cardAvailability(env,items,reader=read){
  }catch{}
  return result;
 }
-export async function cardCheckout(env,local,playerId,sale,reader=read){
- if(!ffCard(local)||typeof playerId!=='string'||!/^\d{6,14}$/.test(playerId)||sale!==local.cents)return null;
- const settings=await hexzSettings(env.DB);if(settings.mode!=='all'||env.YAPE_CHECKOUT_ENABLED!=='true'||await maintenanceEnabled(env.DB))return null;
+// Use exactly the same live offer for customer verification, checkout and delivery.
+export async function cardPlayerCheck(env,local,playerId,sale=local?.cents,reader=read){
+ if(!ffCard(local)||typeof playerId!=='string'||!/^\d{6,14}$/.test(playerId)||sale!==local.cents)return {status:'invalid'};
+ const settings=await hexzSettings(env.DB);if(settings.mode!=='all'||env.YAPE_CHECKOUT_ENABLED!=='true'||await maintenanceEnabled(env.DB))return {status:'unavailable'};
  const market=await cardMarket(env,reader),quote=cardQuote(market,local,settings.rate,sale);
- if(!quote)return null;
+ if(!quote)return {status:'unavailable'};
  const check=await reader(market.key,'/api/v1/player/validate',{product_id:quote.pid,target_payload:{player_id:playerId}});
- return check.ok&&check.data?.status==='valid'?{...quote,providerKey:market.key}:null;
+ if(!check.ok)return {status:check.http===429?'busy':'unverified'};
+ const data=check.data;
+ if(!data||data.success===false||(data.product_id!=null&&data.product_id!==quote.pid))return {status:'unverified'};
+ if(data.status==='invalid')return {status:'invalid'};
+ if(data.status!=='valid')return {status:'unverified'};
+ return {status:'valid',quote:{...quote,providerKey:market.key},player:data.player||null};
+}
+export async function cardCheckout(env,local,playerId,sale,reader=read){
+ const check=await cardPlayerCheck(env,local,playerId,sale,reader);
+ return check.status==='valid'?check.quote:null;
 }
 export const cardSnapshotSchema="CREATE TABLE IF NOT EXISTS hexz_ff_card_orders (order_id TEXT PRIMARY KEY REFERENCES yape_orders(id), product_id INTEGER NOT NULL, card_key TEXT NOT NULL, hexz_product_id TEXT NOT NULL, sale_cent INTEGER NOT NULL CHECK(sale_cent>0), quoted_cent INTEGER NOT NULL CHECK(quoted_cent>0), rate INTEGER NOT NULL)";
 export function cardSnapshotMatches(snap,local,q){

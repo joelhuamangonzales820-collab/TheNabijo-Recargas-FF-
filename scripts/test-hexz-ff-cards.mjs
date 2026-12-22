@@ -4,6 +4,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {FF_CARDS,ffCard} from '../functions/_lib/ff-card-products.js';
 import {cardQuote,cardCheckout,cardAvailability,cardSnapshotMatches,dispatchHexzCard,cardSnapshotSchema} from '../functions/_lib/hexz-ff-cards.js';
 import {catalog,stockState,isPublicFreeFireProduct} from '../functions/api/catalog.js';
+import {verifyPlayer} from '../functions/api/player.js';
 
 const local=Object.fromEntries(FF_CARDS.map((p,i)=>[p.key,{...p,id:i+70,category:'cards'}]));
 const products=FF_CARDS.map((p,i)=>({name:'Free Fire '+p.name,product_id:'test-card-'+i,sku:'HX-CARD'+i,family_id:'free-fire',region:'LATAM',section:'pass',currency:'USD',min_quantity:1,max_quantity:1,in_stock:true,price:['0.4070','1.5700','6.6870'][i]}));
@@ -50,7 +51,7 @@ function fakeReader(calls,options={}){
   calls.push({path,body,idem});
   if(path.includes('/api/v1/catalog?'))return {ok:true,data:{items:options.products??products}};
   if(path==='/api/v1/balance')return {ok:true,data:{currency:'USD',available_balance:'90.0000'}};
-  if(path==='/api/v1/player/validate')return {ok:true,data:{status:options.invalid?'invalid':'valid'}};
+  if(path==='/api/v1/player/validate')return {ok:true,data:{status:options.invalid?'invalid':options.unverified?'unverified':'valid',player:options.player??{name:'TestAccount',region:'LATAM'}}};
   if(path==='/api/v1/orders')return options.uncertain?{ok:false,error:'timeout'}:{ok:true,data:{order:{id:'remote-card',status:'confirmed'}}};
   throw Error('unexpected request');
  }
@@ -77,5 +78,29 @@ test('paid card dispatch is exclusive; never substitutes, never repeats an uncer
   assert.equal((await dispatchHexzCard(env,o,p,read)).status,409);
   assert.equal(calls.filter(x=>x.path==='/api/v1/orders').length,1);
   assert.equal(calls.find(x=>x.path==='/api/v1/orders').body.items[0].catalog_item_id,'test-card-2');
+ }
+});
+
+test('card verification works with CiruStore absent, confirms each exact selected card, and persists the real nickname for checkout',async()=>{
+ const {env,sql}=fakeEnv(),calls=[],reader=fakeReader(calls);
+ const rows=await catalog(env.DB);
+ const cards=rows.filter(p=>p.category==='cards'&&p.active===1&&ffCard(p));
+ for(const p of cards){
+  const req=new Request('https://thenabijo.pages.dev/api/player',{method:'POST',headers:{Origin:'https://thenabijo.pages.dev','Content-Type':'application/json'},body:JSON.stringify({playerId:'123456789',productId:p.id})});
+  const res=await verifyPlayer(req,env,reader),data=await res.json();
+  assert.equal(res.status,200,JSON.stringify(data));assert.equal(data.valido,true);assert.equal(data.nickname,'TestAccount');
+  const remote=products.find(x=>x.name==='Free Fire '+p.name);
+  assert.equal(calls.at(-1).body.product_id,remote.product_id);
+  assert.equal(JSON.parse(sql.prepare("SELECT data FROM player_cache WHERE id='123456789'").get().data).nickname,'TestAccount');
+ }
+ assert.equal(calls.filter(x=>x.path==='/api/v1/orders').length,0);
+});
+test('invalid, unverified, and nameless membership results never create verification cache',async()=>{
+ for(const options of [{invalid:true},{unverified:true},{player:{}},{player:{name:'Sandbox Player'}}]){
+  const {env,sql}=fakeEnv(),cards=(await catalog(env.DB)).filter(p=>p.category==='cards'&&p.active===1);
+  const req=new Request('https://thenabijo.pages.dev/api/player',{method:'POST',headers:{Origin:'https://thenabijo.pages.dev','Content-Type':'application/json'},body:JSON.stringify({playerId:'123456789',productId:cards[0].id})});
+  const res=await verifyPlayer(req,env,fakeReader([],options)),data=await res.json();
+  assert.notEqual(data.valido,true);
+  assert.equal(sql.prepare('SELECT count(*) AS n FROM player_cache').get().n,0);
  }
 });
