@@ -3,6 +3,50 @@
  const status=document.querySelector('#catalog-status'),grid=document.querySelector('#products'),passes=document.querySelector('#passes'),passesStatus=document.querySelector('#passes-status'),retry=document.querySelector('#retry');
  // Public retail prices (PEN cents). Checkout stays disabled until a server-side purchase flow is configured.
  const prices=Object.freeze({105:280,320:860,540:1430,1100:2850,2260:5720,5800:14300,elite:1200,premium:2730});
+ const dlg=document.querySelector('#blood-verify'),form=document.querySelector('#blood-verify-form'),idInput=document.querySelector('#blood-id'),verify=document.querySelector('#blood-verify-button'),result=document.querySelector('#blood-result'),playerCard=document.querySelector('#blood-player'),playerName=document.querySelector('#blood-player-name'),playerId=document.querySelector('#blood-player-id');
+ let selected=null,trigger=null,run=0,busy=false,controller=null;
+ function message(text,state='unverified'){
+  result.textContent=text;result.dataset.state=state;
+  if(state!=='valid'){playerCard.hidden=true;playerName.textContent='';playerId.textContent=''}
+ }
+ function reset(){
+  run++;controller?.abort();controller=null;busy=false;verify.disabled=false;verify.textContent='Verificar ID';
+  message('Ingresa tu ID de jugador para comprobar la cuenta.'); 
+ }
+ idInput.addEventListener('input',reset);
+ document.querySelector('#blood-close').addEventListener('click',()=>dlg.close());
+ dlg.addEventListener('close',()=>{selected=null;reset();idInput.value='';trigger?.focus();trigger=null});
+ function openVerification(p,button){
+  if(dlg.open)return;
+  selected=p;trigger=button;idInput.value='';reset();
+  document.querySelector('#blood-order-title').textContent=p.name;
+  document.querySelector('#blood-order-price').textContent='S/ '+(prices[p.total??p.type]/100).toFixed(2);
+  dlg.showModal();idInput.focus();
+ }
+ const messages={invalid_format:'El formato del ID no es válido.',player_not_found:'No encontramos esa cuenta. Revisa tu ID.',wrong_region:'La cuenta no coincide con la región Global.',not_supported:'La verificación no está disponible para este paquete.',could_not_check:'No se pudo confirmar la cuenta. Vuelve a intentarlo.',busy_try_again:'El servicio está ocupado. Inténtalo más tarde.',checking:'El servicio sigue comprobando la cuenta. Vuelve a verificar en unos segundos.',name_unavailable:'No se recibió un nombre confirmado. Todavía no podemos verificar tu cuenta.',product_unavailable:'No se pudo confirmar una oferta compatible para este paquete.'};
+ form.addEventListener('submit',async e=>{
+  e.preventDefault();if(busy||!selected)return;
+  const id=idInput.value.trim(),product=String(selected.total??selected.type);
+  if(!/^\d{4,20}$/.test(id)){message('Introduce un ID numérico de 4 a 20 cifras.','invalid');return}
+  const current=++run;controller=new AbortController();const signal=controller.signal;
+  busy=true;verify.disabled=true;verify.textContent='Verificando…';message('Consultando la cuenta…');
+  try{
+   for(let i=0;i<3;i++){
+    const r=await fetch('/api/blood-strike-player',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({playerId:id,product}),signal}),j=await r.json();
+    if(current!==run||!dlg.open)return;
+    if(!r.ok){message(j.error||'No se pudo consultar el ID.');break}
+    if(j.status==='valid'&&typeof j.name==='string'&&j.name.trim()){
+     playerName.textContent=j.name;playerId.textContent='ID: '+id;playerCard.hidden=false;
+     message('Cuenta verificada correctamente. Los pagos se habilitarán cuando termine la preparación de las recargas.','valid');break;
+    }
+    if(j.status==='unverified'&&j.reason==='checking'&&i<2&&Number(j.retryAfter)>0&&Number(j.retryAfter)<=10){
+     message('Comprobando la cuenta…');await new Promise(resolve=>setTimeout(resolve,Number(j.retryAfter)*1000));if(current!==run||!dlg.open)return;continue;
+    }
+    message(messages[j.reason]||'No se pudo confirmar la cuenta.',j.status==='invalid'?'invalid':'unverified');break;
+   }
+  }catch{if(current===run)message('No se pudo conectar con el verificador. Intenta nuevamente.')}
+  finally{if(current===run){controller=null;busy=false;verify.disabled=false;verify.textContent='Verificar ID'}}
+ });
  const goldPacks=new Map([['100+5',105],['300+20',320],['500+40',540],['1000+100',1100],['2000+260',2260],['5000+800',5800]]);
  function retail(p){
   if(!p||p.checkoutEnabled!==false||typeof p.name!=='string'||p.name.length>160)return null;
@@ -39,7 +83,8 @@
    }
    const price=prices[p.total??p.type];
    if(!Number.isSafeInteger(price)||price<=0)continue;
-   card.append(node('small',p.kind==='recharge'?'Recarga directa':'Pase'),node('h3',p.name),node('span','S/ '+(price/100).toFixed(2),'price'),node('span','Próximamente','state'));
+   const buy=node('button','Comprar','buy');buy.type='button';buy.addEventListener('click',()=>openVerification(p,buy));
+   card.append(node('small',p.kind==='recharge'?'Recarga directa':'Pase'),node('h3',p.name),node('span','S/ '+(price/100).toFixed(2),'price'),buy);
    (p.kind==='recharge'?grid:passes).append(card);
   }
  }
