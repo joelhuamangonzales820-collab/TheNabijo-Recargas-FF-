@@ -26,10 +26,18 @@ test('catálogo privado conserva costo para ofertas Global solamente',()=>{
  assert.equal(bloodCategory('unknown'),'other');
 });
 
-test('sólo seis paquetes Gold elegidos; excluye 51, BC, tarjetas y pases',()=>{
+test('sólo seis paquetes Gold elegidos; excluye 51, BC, tarjetas y pases ajenos',()=>{
  const gold=['100 + 5 Gold','300 + 20 Gold','500 + 40 Gold','1000 + 100 Gold','2000 + 260 Gold','5000 + 800 Gold'];
  const rows=[...gold.map(name=>({...p,name:'Blood Strike '+name})),{...p,name:'Blood Strike 51 Gold'},{...p,name:'Blood Strike 210 BC'},{...p,name:'Blood Strike 645 bc'},{...p,name:'Blood Strike 800'},{...p,name:'Blood Strike 100 + 5 Gold + 50 BC'},{...p,name:'Blood Strike Season Pass',section:'membership'}];
  const result={ok:true,data:{items:rows}};
  assert.deepEqual(bloodPublicCatalog(result).products.map(p=>p.name),[...gold.map(name=>'Blood Strike '+name)]);
  assert.deepEqual(bloodOwnerCatalog(result).data.items.map(p=>p.name),[...gold.map(name=>'Blood Strike '+name)]);
+});
+
+test('admite exclusivamente Strike Pass Elite y Premium Global',()=>{
+ const elite={...p,section:'membership',name:'Blood Strike Strike Pass Elite'},premium={...p,section:'membership',name:'Blood Strike Strike Pass Premium'};
+ const rows=[p,elite,premium,{...elite,region:'MENA'},{...elite,section:'recharge'},{...elite,name:'Blood Strike Strike Pass Deluxe'},{...elite,name:'Blood Strike Level Up Pass'},{...elite,name:'Blood Strike Deal pack $0.49'},{...elite,name:'Blood Strike 51 Gold'}];
+ const result={ok:true,data:{items:rows}};
+ assert.deepEqual(bloodPublicCatalog(result).products,[{name:p.name,kind:'recharge',checkoutEnabled:false},{name:elite.name,kind:'passes',checkoutEnabled:false},{name:premium.name,kind:'passes',checkoutEnabled:false}]);
+ assert.deepEqual(bloodOwnerCatalog(result).data.items,[p,elite,premium]);
 });

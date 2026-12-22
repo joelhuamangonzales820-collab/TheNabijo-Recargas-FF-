@@ -1,31 +1,42 @@
 (() => {
  'use strict';
- const status=document.querySelector('#catalog-status'),grid=document.querySelector('#products'),retry=document.querySelector('#retry');
+ const status=document.querySelector('#catalog-status'),grid=document.querySelector('#products'),passes=document.querySelector('#passes'),passesStatus=document.querySelector('#passes-status'),retry=document.querySelector('#retry');
  const goldPacks=new Set(['100+5','300+20','500+40','1000+100','2000+260','5000+800']);
- function isRetail(p){
-  if(!p||p.kind!=='recharge'||p.checkoutEnabled!==false||typeof p.name!=='string'||p.name.length>160)return false;
-  const m=p.name.trim().match(/^(?:Blood\s*Strike\s+)?(\d+)\s*\+\s*(\d+)\s+Gold$/i);
-  return !!m&&goldPacks.has(m[1]+'+'+m[2]);
+ function retail(p){
+  if(!p||p.checkoutEnabled!==false||typeof p.name!=='string'||p.name.length>160)return null;
+  const name=p.name.trim().replace(/^Blood\s*Strike\s+/i,'');
+  if(p.kind==='passes'){
+   const match=name.match(/^Strike\s+Pass\s+(Elite|Premium)$/i);
+   if(!match)return null;
+   const type=match[1].toLowerCase();
+   return {name:'Strike Pass '+(type==='elite'?'Elite':'Premium'),type,kind:'passes'};
+  }
+  if(p.kind!=='recharge')return null;
+  const m=name.match(/^(\d+)\s*\+\s*(\d+)\s+Gold$/i);
+  return m&&goldPacks.has(m[1]+'+'+m[2])?{name:m[1]+' + '+m[2]+' Gold',kind:'recharge'}:null;
  }
  const node=(tag,text,cls)=>{const n=document.createElement(tag);n.textContent=text;if(cls)n.className=cls;return n};
  function render(products,complete){
-  grid.replaceChildren();
-  status.textContent=products.length?products.length+' paquetes de Gold'+(complete?'.':' (consulta parcial).'):'No hay paquetes de Gold confirmados por ahora.';
-  for(const p of products){
-   const card=document.createElement('article');card.className='product';
-   const amount=p.name.trim().replace(/^Blood\s*Strike\s+/i,'');
-   card.append(node('small','Recarga directa'),node('h3',amount),node('span','Próximamente','state'));
-   grid.append(card);
+  grid.replaceChildren();passes.replaceChildren();
+  const items=[],seen=new Set();
+  for(const p of products){const item=retail(p);if(!item||seen.has(item.name))continue;seen.add(item.name);items.push(item)}
+  const gold=items.filter(p=>p.kind==='recharge'),pass=items.filter(p=>p.kind==='passes').sort((a,b)=>a.name.localeCompare(b.name));
+  status.textContent=gold.length?gold.length+' paquetes de Gold'+(complete?'.':' (consulta parcial).'):'No hay paquetes de Gold confirmados por ahora.';
+  passesStatus.textContent=pass.length?pass.length+' pases'+(complete?'.':' (consulta parcial).'):'No hay pases confirmados por ahora.';
+  for(const p of [...gold,...pass]){
+   const card=document.createElement('article');card.className='product'+(p.type?' pass-'+p.type:'');
+   card.append(node('small',p.kind==='recharge'?'Recarga directa':'Pase'),node('h3',p.name),node('span','Próximamente','state'));
+   (p.kind==='recharge'?grid:passes).append(card);
   }
  }
  async function load(){
-  retry.hidden=true;grid.replaceChildren();status.textContent='Consultando catálogo Global…';
+  retry.hidden=true;grid.replaceChildren();passes.replaceChildren();status.textContent='Consultando catálogo Global…';passesStatus.textContent='Consultando pases…';
   try{
    const r=await fetch('/api/blood-strike-catalog',{cache:'no-store'}),j=await r.json();
    if(!r.ok||j.game!=='blood-strike'||j.region!=='GLOBAL'||!Array.isArray(j.products)||j.checkoutEnabled!==false)throw Error('catalog');
-   const complete=j.complete===true;render(j.products.filter(isRetail),complete);
+   const complete=j.complete===true;render(j.products,complete);
    if(!complete)retry.hidden=false;
-  }catch{status.textContent='Todavía no se pudo confirmar el catálogo Global. Inténtalo más tarde.';retry.hidden=false}
+  }catch{status.textContent='Todavía no se pudo confirmar el catálogo Global. Inténtalo más tarde.';passesStatus.textContent='Pases no confirmados.';retry.hidden=false}
  }
  retry.addEventListener('click',load);load();
 })();

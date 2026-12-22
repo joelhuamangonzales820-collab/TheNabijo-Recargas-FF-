@@ -10,10 +10,13 @@ export function bloodCategory(section){
  const s=normal(section);
  return s==='recharge'?'recharge':/^(card|cards|giftcard|giftcards|voucher|vouchers|pass|passes|membership|memberships|subscription|subscriptions|cardpass|cardsandpasses)$/.test(s)?'passes':'other';
 }
-// Only the six retail Gold packages selected by the owner are shown.
+// Only the six Gold packages and two Strike Passes selected by the owner.
 export const BLOOD_GOLD_PACKS=Object.freeze(['100+5','300+20','500+40','1000+100','2000+260','5000+800']);
 export function isBloodStoreProduct(p){
- if(!isBloodGlobal(p)||bloodCategory(p.section)!=='recharge')return false;
+ if(!isBloodGlobal(p))return false;
+ const kind=bloodCategory(p.section);
+ if(kind==='passes')return /^(?:Blood\s*Strike\s+)?Strike\s+Pass\s+(Elite|Premium)$/i.test(p.name.trim());
+ if(kind!=='recharge')return false;
  const match=p.name.trim().match(/^(?:Blood\s*Strike\s+)?(\d+)\s*\+\s*(\d+)\s+Gold$/i);
  return !!match&&BLOOD_GOLD_PACKS.includes(match[1]+'+'+match[2]);
 }
