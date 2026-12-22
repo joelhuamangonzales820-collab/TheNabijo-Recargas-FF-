@@ -338,7 +338,7 @@ pay.onclick=async()=>{
   if(prior&&prior.expires>Date.now()){
     if((prior.game||'free-fire')!==game||prior.productId!==productId||prior.playerId!==playerId||(prior.quantity||1)!==quantity){show('Tienes un pedido reciente. Si lo abriste por error y todavía no pagaste, puedes cancelarlo aquí. Si ya pagaste, contacta a soporte.');const summary=node('div',undefined,'yp-summary');summary.append(node('p',prior.product||'Pedido anterior'),node('strong','S/ '+(prior.cents/100).toFixed(2)));section.append(summary);if(prior.paidDeclared!==true&&!prior.binanceDeclared)cancelOrderOption(prior);return}
     if(prior.paidDeclared!==true&&!prior.binancePilot&&!matchesBase(prior,expectedBaseCents)){priceConflict(prior,expectedBaseCents);return;}
-    price.textContent='S/ '+(prior.cents/100).toFixed(2);if(prior.paidDeclared===true)renderYapeCode(prior);else render(prior);return;
+    if(window.TNPrice)TNPrice.set(price,prior.cents,'S/ '+(prior.cents/100).toFixed(2));else price.textContent='S/ '+(prior.cents/100).toFixed(2);if(prior.paidDeclared===true)renderYapeCode(prior);else render(prior);return;
   }
   async function startCheckout(walletOnly=false){
   setBusy(true);show('Preparando pedido…');
@@ -347,7 +347,7 @@ pay.onclick=async()=>{
     o.game=game;o.productId=productId;o.playerId=playerId;o.quantity=quantity;remember(o);
     if(my!==epoch||!dialog.open)return;
     if(!matchesBase(o,expectedBaseCents)){priceConflict(o,expectedBaseCents);return;}
-    price.textContent='S/ '+(o.cents/100).toFixed(2);render(o);
+    if(window.TNPrice)TNPrice.set(price,o.cents,'S/ '+(o.cents/100).toFixed(2));else price.textContent='S/ '+(o.cents/100).toFixed(2);render(o);
   }catch(e){if(my===epoch){show(e.message);if(blood&&e.httpStatus===401){const login=node('a','INICIAR SESIÓN CON GOOGLE','yp-primary');login.href='/api/auth/login';section.append(login)}else if(e.code==='SECURITY_LOCK'){const help=node('div');securityMessage(help,e);section.replaceChildren(help)}else if(e.code==='AMOUNT_BUSY'&&!walletOnly){const useWallet=node('button','COMPRAR CON MI SALDO SIN ESPERAR','yp-primary');useWallet.type='button';useWallet.onclick=()=>{if(!busy&&my===epoch){useWallet.disabled=true;void startCheckout(true)}};section.append(useWallet)}else if(e.code==='INSUFFICIENT_BALANCE'&&walletOnly){const link=node('a','Recargar mi billetera');link.href='/billetera.html?recargar=1';section.append(link)}pay.disabled=false}}
   finally{if(my===epoch)setBusy(false)}
   }

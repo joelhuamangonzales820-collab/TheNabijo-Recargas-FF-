@@ -1,3 +1,4 @@
+import {currentRate,binanceMinor} from '../_lib/binance-rate.js';
 import {binanceSchemaStatements,binanceSelected,markBinanceDeclared} from '../_lib/binance-state.js';
 import {ownerSession,dispatchPaidOrder,emergencyPaused,supplierSalesOpen} from './ciru.js';
 import {maintenanceEnabled} from '../_lib/maintenance.js';
@@ -18,13 +19,6 @@ async function customerSession(request,env){
  }catch{return null}
 }
 
-async function currentRate(){
- const response=await diagnosticFetch('https://api.frankfurter.dev/v2/rate/usd/pen',{Accept:'application/json'},10000);
- if(!response.ok)throw Error('FX unavailable');
- const x=await response.json(),observed=Date.parse(x.date+'T00:00:00Z');
- if(x.base!=='USD'||x.quote!=='PEN'||!Number.isFinite(x.rate)||x.rate<1||x.rate>10||!/^\d{4}-\d{2}-\d{2}$/.test(x.date)||!Number.isFinite(observed)||observed>Date.now()+86400000||Date.now()-observed>7*86400000)throw Error('Invalid or stale FX');
- return {rate:x.rate,date:x.date};
-}
 async function preview(request,env){
  if(!env.DB)return json({error:'Cotización no disponible.'},503);
  const u=await customerSession(request,env);
@@ -49,7 +43,7 @@ async function preview(request,env){
  if(!q){
   const fx=await currentRate();
   // The store catalogue is in PEN; use USD/PEN as a USDT reference, plus the existing 2% margin.
-  const amount=Math.ceil(order.cents*1.02/fx.rate);
+  const amount=binanceMinor(order.cents,fx.rate);
   // Four digits, reserved permanently by the unique database constraint. Retry collisions; fail closed.
   for(let attempt=0;attempt<40&&!q;attempt++){
    const note='NAT-'+String(crypto.getRandomValues(new Uint32Array(1))[0]%10000).padStart(4,'0');

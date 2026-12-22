@@ -10,13 +10,13 @@
   if(!selected||!confirmed||confirmed.revision!==revision||!eligible.checked||username.value.trim().toLowerCase()!==confirmed.username.toLowerCase())return;
   document.querySelector('#rb-review-package').textContent=selected.amount.toLocaleString('en-US')+' Robux';
   document.querySelector('#rb-review-user').textContent=confirmed.name+' (@'+confirmed.username+')';
-  document.querySelector('#rb-review-total').textContent='S/ '+(selected.cents/100).toFixed(2);
+  TNPrice.set(document.querySelector('#rb-review-total'),selected.cents,'S/ '+(selected.cents/100).toFixed(2));
   dialog.dataset.productId=String(910001+[100,400,800,1500,2500,4500].indexOf(selected.amount));dialog.dataset.amount=String(selected.amount);dialog.dataset.quantity='1';dialog.dataset.unitCents=String(selected.cents);payment.disabled=!confirmed.pilot;document.querySelector('.rb-review-notice').textContent=confirmed.pilot?(confirmed.supplierValidation==='not_supported'?'Cuenta verificada. Revisa el usuario y los requisitos antes de pagar. La entrega está sujeta a disponibilidad.':'Cuenta verificada. Solo paga cuando el sistema genere el pedido.'):'Recarga no disponible por el momento.';verifyStep.hidden=true;review.hidden=false;title.textContent='Resumen de compra';edit.focus();
  }
  next.addEventListener('click',reviewOrder);
  edit.addEventListener('click',()=>{resetReview();next.focus()});
  function clearProfile(){window.resetYapeCheckout?.();confirmed=null;next.disabled=true;next.setAttribute('aria-describedby','rb-continue-hint');document.querySelector('#rb-continue-hint').textContent='Verifica la cuenta para continuar.';resetReview();profile.hidden=true;avatar.removeAttribute('src');display.textContent='';handle.textContent='';profileLabel.textContent='';profileLink.hidden=true;profileLink.removeAttribute('href');profile.classList.remove('located')}
- function openVerify(p){revision++;selected=p;form.reset();clearProfile();submit.disabled=false;message.textContent='Introduce tu nombre de usuario exacto de Roblox, no el nombre visible.';document.querySelector('#rb-verify-product').textContent=p.amount.toLocaleString('en-US')+' Robux · S/ '+(p.cents/100).toFixed(2);dialog.showModal();username.focus()}
+ function openVerify(p){revision++;selected=p;form.reset();clearProfile();submit.disabled=false;message.textContent='Introduce tu nombre de usuario exacto de Roblox, no el nombre visible.';TNPrice.set(document.querySelector('#rb-verify-product'),p.cents,p.amount.toLocaleString('en-US')+' Robux · S/ '+(p.cents/100).toFixed(2));dialog.showModal();username.focus()}
  document.querySelector('#rb-verify-close').onclick=()=>dialog.close();
  dialog.addEventListener('close',()=>{revision++;selected=null;clearProfile()});
  form.addEventListener('submit',async e=>{
@@ -46,7 +46,7 @@
    for(const p of rows){
     const card=node('article'),img=node('img'),b=node('button',Number.isSafeInteger(p.cents)&&p.cents>0&&p.checkoutEnabled?'COMPRAR':'NO DISPONIBLE');
     const artAmounts=new Set([100,400,800,1500,2500,4500]);img.src=artAmounts.has(p.amount)?'/assets/robux-'+p.amount+'.webp':'/assets/roblox-icon.svg';img.alt=p.amount.toLocaleString('en-US')+' Robux';img.loading='lazy';img.decoding='async';img.width=128;img.height=128;img.addEventListener('error',()=>{img.src='/assets/roblox-icon.svg'},{once:true});b.disabled=!Number.isSafeInteger(p.cents)||p.cents<=0||p.checkoutEnabled!==true;if(!b.disabled)b.onclick=()=>openVerify(p);
-    card.append(img,node('h3',p.amount.toLocaleString('en-US')+' Robux'),node('p',p.confirmed===false?'Disponibilidad pendiente':p.available?'Disponible en catálogo':'Disponibilidad pendiente'),node('strong',Number.isSafeInteger(p.cents)&&p.cents>0?'S/ '+(p.cents/100).toFixed(2):'Precio por confirmar'),b);grid.append(card);cartRows.push({id:p.amount,name:p.name||p.amount+' Robux',cents:p.cents,button:b,card});
+    const price=node('strong',Number.isSafeInteger(p.cents)&&p.cents>0?'S/ '+(p.cents/100).toFixed(2):'Precio por confirmar');TNPrice.set(price,p.cents);card.append(img,node('h3',p.amount.toLocaleString('en-US')+' Robux'),node('p',p.confirmed===false?'Disponibilidad pendiente':p.available?'Disponible en catálogo':'Disponibilidad pendiente'),price,b);grid.append(card);cartRows.push({id:p.amount,name:p.name||p.amount+' Robux',cents:p.cents,button:b,card});
    }
    cart?.sync(cartRows);
   }catch{status.textContent='Catálogo temporalmente no disponible. No realices pagos.';retry.hidden=false}

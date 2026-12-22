@@ -23,7 +23,7 @@
   selected=p;trigger=button;idInput.value='';reset();
   dlg.dataset.productId=String(productIds[p.total??p.type]);dlg.dataset.unitCents=String(prices[p.total??p.type]);dlg.dataset.quantity='1';
   document.querySelector('#blood-order-title').textContent=p.name;
-  document.querySelector('#blood-order-price').textContent='S/ '+(prices[p.total??p.type]/100).toFixed(2);
+  TNPrice.set(document.querySelector('#blood-order-price'),prices[p.total??p.type],'S/ '+(prices[p.total??p.type]/100).toFixed(2));
   dlg.showModal();idInput.focus();
  }
  const messages={invalid_format:'El formato del ID no es válido.',player_not_found:'No encontramos esa cuenta. Revisa tu ID.',wrong_region:'La cuenta no coincide con la región Global.',not_supported:'La verificación no está disponible para este paquete.',could_not_check:'No se pudo confirmar la cuenta. Vuelve a intentarlo.',busy_try_again:'El servicio está ocupado. Inténtalo más tarde.',checking:'El servicio sigue comprobando la cuenta. Vuelve a verificar en unos segundos.',name_unavailable:'No se recibió un nombre confirmado. Todavía no podemos verificar tu cuenta.',product_unavailable:'No se pudo confirmar una oferta compatible para este paquete.'};
@@ -88,7 +88,7 @@
    const price=prices[p.total??p.type];
    if(!Number.isSafeInteger(price)||price<=0)continue;
    const buy=node('button',salesEnabled?'Comprar':'Temporalmente no disponible','buy');buy.type='button';buy.disabled=!salesEnabled;buy.addEventListener('click',()=>{if(salesEnabled)openVerification(p,buy)});
-   card.append(node('small',p.kind==='recharge'?'Recarga directa':'Pase'),node('h3',p.name),node('span','S/ '+(price/100).toFixed(2),'price'),buy);
+   const priceLabel=node('span','S/ '+(price/100).toFixed(2),'price');TNPrice.set(priceLabel,price);card.append(node('small',p.kind==='recharge'?'Recarga directa':'Pase'),node('h3',p.name),priceLabel,buy);
    (p.kind==='recharge'?grid:passes).append(card);
   }
  }

@@ -1,0 +1,38 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import vm from 'node:vm';
+import {binanceMinor,validRate,BINANCE_MULTIPLIER} from '../functions/_lib/binance-rate.js';
+test('USDT reference keeps existing 2% margin and rounds up, exactly like checkout',()=>{
+ assert.equal(BINANCE_MULTIPLIER,1.02);
+ for(const rate of [3.35,3.48,3.5123,3.8,4])for(const cents of [15,55,180,320,700,1515,3000,12700,14150])assert.equal(binanceMinor(cents,rate),Math.ceil(cents*1.02/rate));
+ assert.equal(binanceMinor(180,3.48),53);
+ assert.equal(binanceMinor(700,3.48),206);
+ assert.throws(()=>binanceMinor(0,3.48));assert.throws(()=>binanceMinor(180,0));
+});
+test('rejects stale rates and wrong currency',()=>{
+ const date='2026-12-22',now=Date.parse(date+'T10:00:00Z');
+ const x={base:'USD',quote:'PEN',date,rate:3.48};assert.ok(validRate(x,now));
+ assert.ok(!validRate({...x,date:'2026-12-01'},now));
+ assert.ok(!validRate({...x,quote:'EUR'},now));
+ assert.ok(!validRate({...x,rate:0},now));
+});
+test('every game uses the shared estimate; price display does not change integer cents or payment formula',()=>{
+ for(const f of ['index.html','roblox.html','super-sus.html','blood-strike.html']){
+  const html=readFileSync(new URL('../'+f,import.meta.url),'utf8');
+  assert.ok(html.includes('/assets/usdt-prices.js?v=1'));assert.ok(html.includes('data-usdt-note'));
+ }
+ const checkout=readFileSync(new URL('../functions/api/binance.js',import.meta.url),'utf8');
+ assert.ok(checkout.includes('binanceMinor(order.cents,fx.rate)'));
+ const code=readFileSync(new URL('../assets/usdt-prices.js',import.meta.url),'utf8');
+ const nodes=[];
+ function element(){let text='',child=null;return {dataset:{},querySelector(){return child},append(x){child=x;x.remove=()=>{child=null}},get child(){return child},get textContent(){return text},set textContent(v){text=v;child=null}}}
+ const window={},document={querySelectorAll(q){return q==='[data-usdt-cents]'?nodes:[]},createElement:element,addEventListener(){},hidden:false};
+ vm.runInNewContext(code,{window,document,fetch:async()=>({ok:true,json:async()=>({rate:3.48,multiplier:1.02})}),setInterval(){}});
+ const price=element();nodes.push(price);window.TNPrice.set(price,180,'S/ 1.80');
+ return new Promise(resolve=>setImmediate(resolve)).then(()=>{
+  assert.equal(price.textContent,'S/ 1.80');assert.equal(price.child.textContent,'≈ 0.53 USDT');
+  window.TNPrice.set(price,3000,'S/ 30.00');assert.equal(price.child.textContent,'≈ '+(binanceMinor(3000,3.48)/100).toFixed(2)+' USDT');
+  window.TNPrice.set(price,null,'No disponible');assert.equal(price.child,null);
+ });
+});
