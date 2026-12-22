@@ -1,7 +1,7 @@
 (() => {
  'use strict';
  const status=document.querySelector('#catalog-status'),grid=document.querySelector('#products'),passes=document.querySelector('#passes'),passesStatus=document.querySelector('#passes-status'),retry=document.querySelector('#retry');
- const goldPacks=new Set(['100+5','300+20','500+40','1000+100','2000+260','5000+800']);
+ const goldPacks=new Map([['100+5',105],['300+20',320],['500+40',540],['1000+100',1100],['2000+260',2260],['5000+800',5800]]);
  function retail(p){
   if(!p||p.checkoutEnabled!==false||typeof p.name!=='string'||p.name.length>160)return null;
   const name=p.name.trim().replace(/^Blood\s*Strike\s+/i,'');
@@ -13,19 +13,23 @@
   }
   if(p.kind!=='recharge')return null;
   const m=name.match(/^(\d+)\s*\+\s*(\d+)\s+Gold$/i);
-  return m&&goldPacks.has(m[1]+'+'+m[2])?{name:m[1]+' + '+m[2]+' Gold',kind:'recharge'}:null;
+  const total=m&&goldPacks.get(m[1]+'+'+m[2]);
+  return total?{name:total+' Gold',total,kind:'recharge'}:null;
  }
  const node=(tag,text,cls)=>{const n=document.createElement(tag);n.textContent=text;if(cls)n.className=cls;return n};
  function render(products,complete){
   grid.replaceChildren();passes.replaceChildren();
   const items=[],seen=new Set();
   for(const p of products){const item=retail(p);if(!item||seen.has(item.name))continue;seen.add(item.name);items.push(item)}
-  const gold=items.filter(p=>p.kind==='recharge'),pass=items.filter(p=>p.kind==='passes').sort((a,b)=>a.name.localeCompare(b.name));
+  const gold=items.filter(p=>p.kind==='recharge').sort((a,b)=>a.total-b.total),pass=items.filter(p=>p.kind==='passes').sort((a,b)=>a.name.localeCompare(b.name));
   status.textContent=gold.length?gold.length+' paquetes de Gold'+(complete?'.':' (consulta parcial).'):'No hay paquetes de Gold confirmados por ahora.';
   passesStatus.textContent=pass.length?pass.length+' pases'+(complete?'.':' (consulta parcial).'):'No hay pases confirmados por ahora.';
   for(const p of [...gold,...pass]){
    const card=document.createElement('article');card.className='product'+(p.type?' pass-'+p.type:'');
-   if(p.type==='elite'||p.type==='premium'){
+   if(p.kind==='recharge'){
+    const art=document.createElement('img');art.className='gold-art';art.src='/assets/blood-strike-gold-'+p.total+'.webp';
+    art.alt='';art.width=1254;art.height=1254;art.loading='lazy';art.decoding='async';card.append(art);
+   }else if(p.type==='elite'||p.type==='premium'){
     const art=document.createElement('img');
     art.className='pass-art';art.src=p.type==='elite'?'/assets/blood-strike-pass-elite.webp':'/assets/blood-strike-pass-premium.webp';
     art.alt='';art.width=p.type==='elite'?447:1254;art.height=art.width;art.loading='lazy';art.decoding='async';
