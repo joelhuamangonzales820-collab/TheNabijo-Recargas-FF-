@@ -25,3 +25,17 @@ dialog.tn-ai-dialog .tn-ai-composer button{background:#fff!important;color:#1114
 dialog.tn-ai-dialog :is(.tn-ai-examples,.tn-ai-controls,.tn-ai-head) button{background:#2b3037!important;color:#fff!important;-webkit-text-fill-color:#fff!important;text-shadow:none!important}
 
 dialog.tn-ai-dialog .tn-ai-composer button.tn-ai-send{display:inline-flex!important;align-items:center!important;justify-content:center!important;flex:0 0 46px!important;width:46px!important;min-width:46px!important;max-width:46px!important;height:46px!important;min-height:46px!important;max-height:46px!important;align-self:center!important;padding:0!important;margin:0!important;border-radius:12px!important;background:#fff!important;color:#111418!important;border:1px solid #fff!important;box-shadow:none!important;text-shadow:none!important}dialog.tn-ai-dialog .tn-ai-composer button.tn-ai-send svg{display:block!important;width:23px!important;height:23px!important;flex:none!important;color:#111418!important;fill:currentColor!important;pointer-events:none}dialog.tn-ai-dialog .tn-ai-composer button.tn-ai-send:focus-visible{outline:2px solid #a7c7ff!important;outline-offset:3px}dialog.tn-ai-dialog .tn-ai-composer button.tn-ai-send:disabled{opacity:.55!important;cursor:default!important}
+
+/* Compact draggable robot: no surrounding card; readable label on any storefront artwork. */
+body>button#tn-ai-float{
+ position:fixed!important;z-index:30;left:max(10px,env(safe-area-inset-left));bottom:calc(16px + env(safe-area-inset-bottom,0px));right:auto;top:auto;
+ display:flex!important;flex-direction:column;align-items:center;justify-content:center;gap:0;box-sizing:border-box;
+ width:80px!important;min-width:0!important;max-width:none!important;height:auto!important;min-height:0!important;margin:0!important;padding:1px 3px 3px!important;
+ border:0!important;border-radius:14px!important;background:transparent!important;box-shadow:none!important;text-shadow:none!important;
+ touch-action:none;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent;cursor:grab;transition:none!important;transform:none!important;filter:none!important
+}
+body>button#tn-ai-float img{display:block;width:68px!important;height:68px!important;object-fit:contain;pointer-events:none;filter:drop-shadow(0 4px 5px #0009) drop-shadow(0 0 7px #32dcef55)}
+body>button#tn-ai-float .tn-ai-float-name{display:block;padding:3px 6px;border:1px solid #bb995b88;border-radius:9px;background:#0b1428eb;color:#ffe6a0!important;-webkit-text-fill-color:#ffe6a0!important;font:850 11px/1.1 system-ui;white-space:nowrap;text-shadow:none!important;pointer-events:none;box-shadow:0 2px 6px #0006}
+body>button#tn-ai-float.tn-ai-dragging{cursor:grabbing}
+body>button#tn-ai-float:focus-visible{outline:2px solid #ffe6a0;outline-offset:3px}
+body>button#tn-ai-float:active{transform:none!important;filter:none!important}
