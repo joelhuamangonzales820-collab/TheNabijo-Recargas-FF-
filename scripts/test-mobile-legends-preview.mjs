@@ -1,0 +1,18 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+const page=readFileSync(new URL('../mobile-legends.html',import.meta.url),'utf8');
+const home=readFileSync(new URL('../index.html',import.meta.url),'utf8');
+test('Mobile Legends: los 11 montos y los 4 pases tienen los precios aprobados',()=>{
+ const diamonds=[...page.matchAll(/data-kind="diamonds" data-amount="(\d+)" data-price-cents="(\d+)"/g)].map(m=>[+m[1],+m[2]]);
+ assert.deepEqual(diamonds,[[5,50],[55,360],[172,990],[275,1590],[565,3300],[1222,6990],[1842,10500],[2453,13790],[2987,16800],[4910,27400],[6048,33900]]);
+ assert.deepEqual([...page.matchAll(/data-kind="pass" data-pass="\d+" data-price-cents="(\d+)"/g)].map(m=>+m[1]),[650,350,1690,3400]);
+ assert.equal((page.match(/class="availability">Próximamente/g)||[]).length,15);
+});
+test('Mobile Legends: vista de solo lectura sin checkout ni proveedor',()=>{
+ assert.match(home,/<a href="\/mobile-legends\.html" class="tn-game-card tn-game-coming tn-game-mobile-legends"/);
+ assert.match(home,/<div class="tn-game-card tn-game-coming tn-game-ea-fc">/);
+ assert.match(page,/pagos aún no están habilitados/);
+ assert.doesNotMatch(page,/<(?:form|button|script)\b|\/api\/|yape-checkout/i);
+ assert.equal((page.match(/<img\b/g)||[]).length,2);
+});

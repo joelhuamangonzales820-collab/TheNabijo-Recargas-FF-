@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#101e37">
+<title>Mobile Legends | TheNabijoStore</title>
+<link rel="icon" href="/assets/pwa-icon-192.jpg">
+<style>
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;color:#f1f6ff;background:radial-gradient(ellipse at top right,#294a71 0%,transparent 58%),#0d182d;font:16px system-ui,sans-serif}
+header,main,footer{max-width:980px;margin:auto;padding:20px clamp(14px,4vw,30px)}
+header{display:flex;align-items:center;justify-content:space-between;gap:10px}
+a{color:#ffdc92;text-decoration:none}a:focus-visible{outline:3px solid #ffe4a0;outline-offset:3px}
+.brand{display:flex;align-items:center;gap:8px;font-weight:850;white-space:nowrap;color:#ffdc92;font-size:clamp(13px,3.2vw,17px)}.brand img{height:36px;width:36px;border-radius:10px}
+.back{font-size:14px;font-weight:750;white-space:nowrap}
+.hero{display:flex;align-items:center;gap:clamp(16px,4vw,32px);padding:clamp(16px,4vw,30px);border:1px solid #e5bd6e;border-radius:23px;background:radial-gradient(ellipse at 10% 0%,#997b4455,transparent 60%),linear-gradient(145deg,#2d4b73,#182c4a 70%);box-shadow:0 5px 0 #0a172b,0 14px 32px #0005}
+.hero img{width:clamp(92px,26vw,180px);aspect-ratio:1;object-fit:cover;border-radius:18px;box-shadow:0 4px 14px #07122599}
+.hero h1{font-size:clamp(25px,6vw,48px);line-height:1.1;letter-spacing:-.03em;margin:0 0 10px}.hero .status{display:inline-flex;padding:6px 12px;border:1px solid #cbac6c;background:#423b30;color:#ffe29f;border-radius:999px;font-size:13px;font-weight:800}
+.notice{margin:22px 0 25px;padding:14px 16px;border:1px solid #d1ad6b66;background:#292c3c;color:#ffe0a9;border-radius:13px;line-height:1.5;font-size:14px}
+h2{margin:23px 0 13px;font-size:clamp(20px,4.5vw,26px)}
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.product{display:flex;flex-direction:column;min-width:0;gap:10px;padding:16px;border:1px solid #527baa70;background:radial-gradient(ellipse at 50% 0%,#416b9940,transparent 63%),linear-gradient(145deg,#243e60,#162942);border-radius:17px;box-shadow:0 4px 0 #0a172a;text-align:center}
+.product.pass{border-color:#ccb57570;background:radial-gradient(ellipse at top,#8a683c55,transparent 72%),linear-gradient(145deg,#303c58,#17263e)}
+.product h3{font-size:clamp(15px,3.8vw,20px);line-height:1.3;margin:0;overflow-wrap:anywhere}
+.product p{margin:0;color:#c1d3e9;font-size:13px;line-height:1.35}
+.product .price{display:block;color:#ffdf9a;font-size:clamp(20px,4.2vw,28px);font-weight:850;letter-spacing:-.03em;font-variant-numeric:tabular-nums;margin-top:auto}
+.availability{display:block;padding:8px 5px;border:1px solid #a38c5f66;background:#1a263a;border-radius:9px;font-size:12px;font-weight:700;color:#e9d4aa}
+footer{display:flex;gap:20px;flex-wrap:wrap;padding-bottom:32px;font-size:13px}
+@media(max-width:600px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.product{padding:13px 10px}.brand img{width:29px;height:29px}.hero{gap:14px}.hero h1{font-size:clamp(22px,5.7vw,35px)}}
+@media(max-width:330px){.grid{grid-template-columns:1fr}.brand img{display:none}}
+</style>
+<link rel="stylesheet" href="/assets/game-navigation.css?v=1">
+</head>
+<body>
+<header><a class="back" href="/">← Cambiar juego</a><a class="brand" href="/"><img src="/assets/pwa-icon-192.jpg" alt="">TheNabijoStore</a></header>
+<main>
+<section class="hero" aria-labelledby="title"><img src="/assets/mobile-legends-cover.webp" alt="" width="180" height="180"><div><h1 id="title">Mobile Legends</h1><span class="status">Próximamente</span></div></section>
+<p class="notice" role="status">Ya puedes consultar nuestro catálogo y los precios previstos. Las recargas y los pagos aún no están habilitados.</p>
+<section aria-labelledby="diamonds-title"><h2 id="diamonds-title">Recarga directa · Diamantes</h2><div class="grid">
+<article class="product" data-kind="diamonds" data-amount="5" data-price-cents="50"><h3>5 diamantes</h3><strong class="price">S/ 0.50</strong><span class="availability">Próximamente</span></article>
+<article class="product" data-kind="diamonds" data-amount="55" data-price-cents="360"><h3>55 diamantes</h3><strong class="price">S/ 3.60</strong><span class="availability">Próximamente</span></article>
+<article class="product" data-kind="diamonds" data-amount="172" data-price-cents="990"><h3>172 diamantes</h3><strong class="price">S/ 9.90</strong><span class="availability">Próximamente</span></article>
+<article class="product" data-kind="diamonds" data-amount="275" data-price-cents="1590"><h3>275 diamantes</h3><strong class="price">S/ 15.90</strong><span class="availability">Próximamente</span></article>
+<article class="product" data-kind="diamonds" data-amount="565" data-price-cents="3300"><h3>565 diamantes</h3><strong class="price">S/ 33.00</strong><span class="availability">Próximamente</span></article>
+<article class="product" data-kind="diamonds" data-amount="1222" data-price-cents="6990"><h3>1,222 diamantes</h3><strong class="price">S/ 69.90</strong><span class="availability">Próximamente</span></article>
+<article class="product" data-kind="diamonds" data-amount="1842" data-price-cents="10500"><h3>1,842 diamantes</h3><strong class="price">S/ 105.00</strong><span class="availability">Próximamente</span></article>
+<article class="product" data-kind="diamonds" data-amount="2453" data-price-cents="13790"><h3>2,453 diamantes</h3><strong class="price">S/ 137.90</strong><span class="availability">Próximamente</span></article>
+<article class="product" data-kind="diamonds" data-amount="2987" data-price-cents="16800"><h3>2,987 diamantes</h3><strong class="price">S/ 168.00</strong><span class="availability">Próximamente</span></article>
+<article class="product" data-kind="diamonds" data-amount="4910" data-price-cents="27400"><h3>4,910 diamantes</h3><strong class="price">S/ 274.00</strong><span class="availability">Próximamente</span></article>
+<article class="product" data-kind="diamonds" data-amount="6048" data-price-cents="33900"><h3>6,048 diamantes</h3><strong class="price">S/ 339.00</strong><span class="availability">Próximamente</span></article>
+</div></section>
+<section aria-labelledby="passes-title"><h2 id="passes-title">Pases y paquetes especiales</h2><div class="grid">
+<article class="product pass" data-kind="pass" data-pass="1" data-price-cents="650"><h3>Pase Semanal de Diamantes</h3><p>220 diamantes en 7 días</p><strong class="price">S/ 6.50</strong><span class="availability">Próximamente</span></article>
+<article class="product pass" data-kind="pass" data-pass="2" data-price-cents="350"><h3>Paquete Semanal Élite</h3><p>Paquete especial</p><strong class="price">S/ 3.50</strong><span class="availability">Próximamente</span></article>
+<article class="product pass" data-kind="pass" data-pass="3" data-price-cents="1690"><h3>Paquete Mensual Élite</h3><p>Paquete especial</p><strong class="price">S/ 16.90</strong><span class="availability">Próximamente</span></article>
+<article class="product pass" data-kind="pass" data-pass="4" data-price-cents="3400"><h3>Pase Crepuscular</h3><p>Pase especial</p><strong class="price">S/ 34.00</strong><span class="availability">Próximamente</span></article>
+</div></section>
+</main>
+<footer><a href="/">Inicio</a><a href="/soporte.html">Soporte</a></footer>
+</body>
+</html>
