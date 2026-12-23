@@ -18,8 +18,8 @@ function schemaAccepts(field,value){
 }
 // Read the actual Global recharge catalog, not hardcoded/guessed SKUs or payload keys.
 // Validation is account-level only: we do not claim a specific retail product is deliverable.
-export function selectMobileVerificationOffer(items,id,zone){
- if(!Array.isArray(items)||!validMobileId(id)||!validMobileZone(zone))return null;
+function mobileVerificationOffers(items,id,zone){
+ if(!Array.isArray(items)||!validMobileId(id)||!validMobileZone(zone))return [];
  const candidates=[];
  for(const p of items){
   if(!p||normal(p.region)!=='global'||
@@ -35,18 +35,25 @@ export function selectMobileVerificationOffer(items,id,zone){
    if(!Array.isArray(p.target_schema)||p.target_schema.length!==2)continue;
    if(!schemaAccepts(p.target_schema.find(f=>keyOf(f)===idKey),id)||!schemaAccepts(p.target_schema.find(f=>keyOf(f)===zoneKey),zone))continue;
   }
-  candidates.push({productId:p.product_id,target:{[idKey]:id,[zoneKey]:zone},inStock:p.in_stock===true});
+  const preferred=/(?:^|\D)(?:50\s*\+\s*5|55)(?:\D|$)/.test(String(p.name||''));
+  candidates.push({productId:p.product_id,target:{[idKey]:id,[zoneKey]:zone},inStock:p.in_stock===true,preferred});
  }
  // The provider can reuse any compatible direct recharge for account lookup; stock preference is not a sale.
- candidates.sort((a,b)=>Number(b.inStock)-Number(a.inStock)||a.productId.localeCompare(b.productId));
- const offer=candidates[0];
- return offer?{productId:offer.productId,target:offer.target}:null;
+ candidates.sort((a,b)=>Number(b.inStock)-Number(a.inStock)||Number(b.preferred)-Number(a.preferred)||a.productId.localeCompare(b.productId));
+ const seen=new Set();
+ return candidates.filter(p=>{if(seen.has(p.productId))return false;seen.add(p.productId);return true}).map(p=>({productId:p.productId,target:p.target}));
+}
+export function selectMobileVerificationOffer(items,id,zone){
+ return mobileVerificationOffers(items,id,zone)[0]??null;
 }
 export function mobileValidationResult(data,pid){
- const fallback={status:'unverified',reason:'could_not_check'};
- if(data?.success!==true||data.product_id!==pid)return fallback;
+ const fallback={status:'unverified',reason:'unexpected_response'};
+ // HEXZ validators may omit success/product_id; the authenticated request itself binds the product.
+ // Reject explicit failures or a conflicting echoed product, never accept a simulated name.
+ if(!data||data.success===false||(data.product_id!=null&&data.product_id!==pid))return fallback;
  if(data.status==='valid'){
-  const name=typeof data.player?.name==='string'?data.player.name.trim().slice(0,120):'';
+  const raw=data.player?.name??data.player?.nickname;
+  const name=typeof raw==='string'?raw.trim().slice(0,120):'';
   if(!name||/^sandbox player$/i.test(name))return {status:'unverified',reason:'name_unavailable'};
   return {status:'valid',name};
  }
@@ -60,9 +67,15 @@ export function mobileValidationResult(data,pid){
 export async function verifyMobilePlayer(lookup,id,zone){
  const catalog=await lookup(MOBILE_CATALOG_PATH);
  if(!catalog.ok||!Array.isArray(catalog.data?.items)||catalog.data.pagination?.next_cursor)return {http:503,body:{error:'No se pudo consultar el catálogo de verificación.'}};
- const offer=selectMobileVerificationOffer(catalog.data.items,id,zone);
- if(!offer)return {http:200,body:{status:'unverified',reason:'no_compatible_offer'}};
- const result=await lookup('/api/v1/player/validate',{product_id:offer.productId,target_payload:offer.target});
- if(!result.ok)return {http:result.http===429?429:503,body:{error:'El servicio no pudo responder a la consulta. Intenta nuevamente.'}};
- return {http:200,body:mobileValidationResult(result.data,offer.productId)};
+ const offers=mobileVerificationOffers(catalog.data.items,id,zone);
+ if(!offers.length)return {http:200,body:{status:'unverified',reason:'no_compatible_offer'}};
+ let outcome={status:'unverified',reason:'could_not_check'};
+ // At most two lookups; retry a different compatible offer only for unsupported or nameless responses.
+ for(const offer of offers.slice(0,2)){
+  const result=await lookup('/api/v1/player/validate',{product_id:offer.productId,target_payload:offer.target});
+  if(!result.ok)return {http:result.http===429?429:503,body:{error:'El servicio no pudo responder a la consulta. Intenta nuevamente.'}};
+  outcome=mobileValidationResult(result.data,offer.productId);
+  if(outcome.status!=='unverified'||!['not_supported','name_unavailable','unexpected_response'].includes(outcome.reason))break;
+ }
+ return {http:200,body:outcome};
 }

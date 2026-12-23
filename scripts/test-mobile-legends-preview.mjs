@@ -23,7 +23,7 @@ test('Mobile Legends: verificación de cuenta sin checkout',()=>{
  assert.match(page,/id="ml-submit" disabled>Verificar cuenta/);
  assert.doesNotMatch(page,/\/api\/.*(?:orders|checkout|yape)|yape-checkout|class="availability"/i);
  assert.match(page,/MOBA · 5 vs 5/);
- assert.deepEqual([...page.matchAll(/<script\b[^>]*src="([^"]+)"[^>]*>/g)].map(m=>m[1]),['/assets/usdt-prices.js?v=1','/assets/mobile-legends-player.js?v=1']);
+ assert.deepEqual([...page.matchAll(/<script\b[^>]*src="([^"]+)"[^>]*>/g)].map(m=>m[1]),['/assets/usdt-prices.js?v=1','/assets/mobile-legends-player.js?v=2']);
  assert.equal((page.match(/<script\b/g)||[]).length,2);
  assert.equal((page.match(/<img\b/g)||[]).length,17);
 });
@@ -58,6 +58,8 @@ test('Valida ambos números sin perder ceros y usa exclusivamente los campos del
 test('No confirma una cuenta sin nombre real, respuesta válida y el mismo producto',()=>{
  const good={success:true,product_id:'ml-verifier',status:'valid',player:{name:'Jugador de prueba'}};
  assert.deepEqual(mobileValidationResult(good,'ml-verifier'),{status:'valid',name:'Jugador de prueba'});
+ assert.deepEqual(mobileValidationResult({status:'valid',player:{name:'Jugador de prueba'}},'ml-verifier'),{status:'valid',name:'Jugador de prueba'});
+ assert.equal(mobileValidationResult({...good,success:false},'ml-verifier').status,'unverified');
  assert.equal(mobileValidationResult({...good,product_id:'other'},'ml-verifier').status,'unverified');
  assert.equal(mobileValidationResult({...good,player:{name:'Sandbox Player'}},'ml-verifier').status,'unverified');
  assert.equal(mobileValidationResult({...good,player:{}},'ml-verifier').status,'unverified');
@@ -75,4 +77,17 @@ test('Consulta catálogo y verificación, nunca crea ni cobra pedidos',async()=>
  assert.deepEqual(response,{http:200,body:{status:'valid',name:'Jugador de prueba'}});
  const failed=await verifyMobilePlayer(async()=>({ok:true,data:{items:[]}}),'12345678','0012');
  assert.deepEqual(failed,{http:200,body:{status:'unverified',reason:'no_compatible_offer'}});
+});
+
+test('Si una opción no admite verificación consulta una segunda oferta sin crear pedidos',async()=>{
+ const paths=[];
+ const second={...offer,product_id:'ml-verifier-second',name:'150 Diamonds'};
+ const response=await verifyMobilePlayer(async(path,body)=>{
+  paths.push([path,body]);
+  if(path===MOBILE_CATALOG_PATH)return {ok:true,data:{items:[offer,second]}};
+  if(body.product_id===offer.product_id)return {ok:true,data:{status:'unverified',reason:'not_supported'}};
+  return {ok:true,data:{status:'valid',player:{name:'Jugador de prueba'}}};
+ },'12345678','0012');
+ assert.equal(paths.length,3);
+ assert.deepEqual(response,{http:200,body:{status:'valid',name:'Jugador de prueba'}});
 });

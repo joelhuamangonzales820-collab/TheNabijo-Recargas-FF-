@@ -24,7 +24,7 @@
   if(!formatValid()||active)return;
   reset();const token=generation,playerId=id.value,zoneId=zone.value,controller=new AbortController();active=controller;
   submit.disabled=true;submit.textContent='Verificando…';msg.textContent='Consultando los datos de tu cuenta…';
-  const timeout=setTimeout(()=>controller.abort(),25000);
+  const timeout=setTimeout(()=>controller.abort(),35000);
   try{
    const response=await fetch('/api/mobile-legends-player',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({playerId,zoneId}),credentials:'same-origin',cache:'no-store',signal:controller.signal});
    const data=await response.json();
@@ -35,7 +35,19 @@
    }else if(response.ok&&data.status==='invalid'){
     msg.dataset.state='invalid';msg.textContent=data.reason==='wrong_region'?'Esta cuenta no corresponde a la región disponible.':data.reason==='player_not_found'?'No se encontró la cuenta. Comprueba ambos números.':'Comprueba el formato del ID y la zona.';
    }else{
-    msg.dataset.state='idle';msg.textContent=response.status===429?'Espera un minuto antes de volver a verificar.':data.reason==='no_compatible_offer'?'El verificador aún no tiene una opción compatible para Mobile Legends. Intenta más tarde.':'No se pudo confirmar la cuenta. Intenta nuevamente.';
+    msg.dataset.state='idle';
+    const retry=Number.isFinite(data.retryAfter)?Math.max(1,Math.min(120,Math.ceil(data.retryAfter))):5;
+    const messages={
+     no_compatible_offer:'No hay una opción compatible en el catálogo de verificación. Intenta más tarde.',
+     name_unavailable:'El servicio no devolvió el nombre de usuario. No se ha confirmado tu cuenta.',
+     unexpected_response:'El servicio devolvió datos incompletos. No se ha confirmado tu cuenta.',
+     not_supported:'La verificación de cuenta no está disponible para las opciones consultadas.',
+     could_not_check:'El servicio no pudo comprobar los datos de tu cuenta. Intenta nuevamente.',
+     checking:'El servicio está comprobando tu cuenta. Vuelve a verificar en '+retry+' segundos.',
+     busy_try_again:'El servicio está ocupado. Vuelve a verificar en '+retry+' segundos.'
+    };
+    msg.textContent=response.status===429?'Espera un minuto antes de volver a verificar.':messages[data.reason]||'No se pudo confirmar la cuenta. Intenta nuevamente.';
+
    }
   }catch{
    if(token===generation&&dialog.open){msg.dataset.state='idle';msg.textContent='No se pudo completar la consulta. Intenta nuevamente.'}
