@@ -1,0 +1,108 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import vm from 'node:vm';
+import {readFileSync} from 'node:fs';
+const script=readFileSync(new URL('../assets/yape-checkout.js',import.meta.url),'utf8');
+
+// Exercise the actual shared checkout in a lightweight DOM with a fake order.
+// No account, funds, payment API or real transfer are involved.
+class Element{
+ constructor(tag){this.tagName=tag.toUpperCase();this.children=[];this.attrs={};this.dataset={};this.style={};this.className='';this.hidden=false;this.disabled=false;this.open=false;this._text='';this.isConnected=true;
+  this.classList={add:(...tokens)=>{this.className=[...new Set([...this.className.split(/\s+/).filter(Boolean),...tokens])].join(' ')},remove:(...tokens)=>{this.className=this.className.split(/\s+/).filter(t=>!tokens.includes(t)).join(' ')},contains:t=>this.className.split(/\s+/).includes(t)};
+ }
+ set textContent(v){this._text=String(v);this.children=[]}
+ get textContent(){return this._text+this.children.map(n=>n.textContent).join('')}
+ append(...nodes){this.children.push(...nodes);for(const n of nodes)n.parentNode=this}
+ replaceChildren(...nodes){this.children=[];this._text='';this.append(...nodes)}
+ setAttribute(k,v){this.attrs[k]=String(v)}
+ getAttribute(k){return this.attrs[k]}
+ addEventListener(){}
+ showModal(){this.open=true}
+ close(){this.open=false}
+ focus(){}
+ select(){}
+ scrollIntoView(){}
+}
+const walk=el=>[el,...el.children.flatMap(walk)];
+const by=(root,p)=>walk(root).find(p);
+const byClass=(root,c)=>by(root,n=>n.classList.contains(c));
+const byText=(root,t)=>by(root,n=>n.tagName==='BUTTON'&&n.textContent===t);
+const configs=[
+ ['#pagar','#pedido','#jugador','#precio','free-fire'],
+ ['#rb-payment','#rb-verify','#rb-username','#rb-review-total','roblox'],
+ ['#sus-payment','#verificar-id','#sus-player','#sus-order-price','super-sus'],
+ ['#blood-payment','#blood-verify','#blood-id','#blood-order-price','blood-strike']
+];
+async function make(config,{cents=1000,baseCent=cents,discountCent=0,campaign=null,clipboardFails=false}={}){
+ const [payId,dialogId,playerId,priceId,game]=config;
+ const pay=new Element('button'), dialog=new Element('dialog'), player=new Element('input'), price=new Element('strong'), section=new Element('section'), body=new Element('body'),head=new Element('head'),susProduct=new Element('input');
+ dialog.open=true;dialog.dataset={productId:'2',quantity:'1',unitCents:String(baseCent),amount:'100'};player.value='123456';susProduct.value='128 Goldstar';section.id='yape';
+ const selected=new Map([[payId,pay],[dialogId,dialog],[playerId,player],[priceId,price],['#yape',section],['#sus-product',susProduct]]);
+ const document={querySelector:s=>selected.get(s)||null,createElement:t=>new Element(t),head,body};
+ let copied=null,called=[],session=null;
+ const order={orderId:'00000000-0000-4000-8000-000000000001',product:'341 diamantes',cents,baseCent,discountCent,campaign,quantity:1,expires:Date.now()+900000,receiver:{name:'Joel Hua*',number:'999999999'},status:'awaiting'};
+ const context={document,window:{},sessionStorage:{getItem:()=>session,setItem:(_,v)=>{session=v},removeItem:()=>{session=null}},navigator:{clipboard:{writeText:async x=>{if(clipboardFails)throw Error('copy');copied=x}}},confirm:()=>true,fetch:async(url,opts)=>{
+  if(url.includes('wallet_balance'))return {ok:true,json:async()=>({balanceCent:0})};
+  const req=JSON.parse(opts.body);called.push(req);
+  if(req.action==='start')return {ok:true,json:async()=>({...order})};
+  if(req.action==='cancel_own')return {ok:true,json:async()=>({status:'cancelled',message:'Pedido cancelado'})};
+  if(req.action==='submit')return {ok:true,json:async()=>({status:'delivered'})};
+  throw Error('Unexpected request: '+req.action);
+ },setInterval:()=>1,clearInterval:()=>{},setTimeout:()=>1,URLSearchParams,console};
+ vm.runInNewContext(script,context);
+ await pay.onclick();
+ const modal=body.children.find(x=>x.id==='yape-payment-dialog');
+ const pick=()=>{by(section,n=>n.getAttribute('aria-label')==='Pagar con Yape').onclick();byText(section,'CONTINUAR AL PAGO').onclick()};
+ pick();
+ return {modal,section,called,copyValue:()=>copied,session:()=>session,order,pick,game};
+}
+test('compact Yape payment card has QR left, exact amount, number, copy and recipient right, and both actions together for all games',async()=>{
+ for(const config of configs){
+  const {modal,section,called,copyValue,order}=await make(config);
+  assert.ok(modal.classList.contains('yp-yape-compact'));
+  const transfer=byClass(section,'yp-yape-transfer');
+  assert.equal(transfer.children.length,2);
+  const [qrCol,details]=transfer.children;
+  assert.ok(qrCol.classList.contains('yp-yape-qr-col'));
+  assert.equal(byClass(qrCol,'yp-qr').src,'/assets/yape-qr.png');
+  assert.equal(byClass(details,'yp-yape-amount').textContent,'S/ 10.00');
+  assert.equal(byClass(details,'yp-number').value,order.receiver.number);
+  assert.equal(byClass(details,'yp-yape-recipient').textContent,'Joel Hua*');
+  await byClass(details,'yp-copy').onclick();
+  assert.equal(copyValue(),order.receiver.number);
+  assert.equal(byClass(details,'yp-copy').textContent,'COPIADO ✓');
+  const actions=byClass(section,'yp-yape-actions');
+  assert.ok(byText(actions,'YA PAGUÉ'));assert.ok(byText(actions,'CANCELAR PEDIDO'));
+  assert.equal(called.length,1);assert.equal(called[0].action,'start');
+ }
+});
+test('exact discounted amount, copy fallback, method switching and code verification stay intact',async()=>{
+ const {modal,section,called,session,pick}=await make(configs[0],{cents:1515,baseCent:1650,discountCent:135,campaign:'Oferta',clipboardFails:true});
+ assert.equal(byClass(section,'yp-yape-amount').textContent,'S/ 15.15');
+ assert.match(byClass(section,'yp-yape-details').textContent,/Ahorro S\/ 1.35/);
+ await byClass(section,'yp-copy').onclick();
+ assert.match(byClass(section,'yp-feedback').textContent,/Selecciona y copia/);
+ byText(section,'CAMBIAR MÉTODO DE PAGO').onclick();
+ assert.ok(!modal.classList.contains('yp-yape-compact'));
+ pick();byText(section,'YA PAGUÉ').onclick();
+ assert.ok(!modal.classList.contains('yp-yape-compact'));
+ assert.ok(JSON.parse(session()).paidDeclared);
+ const form=byClass(section,'yp-verify-card');assert.ok(form);
+ const code=by(form,n=>n.id==='yapeCode');code.value='123';
+ await form.onsubmit({preventDefault(){}});
+ assert.equal(called[1].action,'submit');assert.equal(called[1].code,'123');
+});
+test('cancel action in the same card still calls the original confirmed cancellation flow',async()=>{
+ const {modal,section,called}=await make(configs[0]);
+ await byText(byClass(section,'yp-yape-actions'),'CANCELAR PEDIDO').onclick();
+ assert.equal(called[1].action,'cancel_own');assert.equal(called[1].confirmed,true);
+ assert.ok(!modal.classList.contains('yp-yape-compact'));assert.ok(byText(section,'VOLVER A LA TIENDA'));
+});
+test('adaptive two-column card and side-by-side payment actions are present and all pages request the new shared asset',()=>{
+ assert.match(script,/\.yp-yape-transfer\{display:grid;grid-template-columns:minmax\(0,0\.9fr\) minmax\(0,1\.15fr\)/);
+ assert.match(script,/\.yp-yape-qr-col \.yp-qr\{display:block;width:min\(100%,144px\)/);
+ assert.match(script,/\.yp-yape-actions\{display:grid;grid-template-columns:minmax\(0,1\.25fr\) minmax\(0,1fr\)/);
+ for(const page of ['index.html','roblox.html','super-sus.html','blood-strike.html']){
+  assert.ok(readFileSync(new URL('../'+page,import.meta.url),'utf8').includes('yape-checkout.js?v=20261222-yape-compact'));
+ }
+});
