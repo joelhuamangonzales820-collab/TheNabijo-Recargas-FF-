@@ -1,5 +1,6 @@
 // Verification only. Never reserve, charge, disclose the provider's credentials, or create orders.
-export const MOBILE_CATALOG_PATH='/api/v1/catalog?q=Mobile%20Legends&limit=200';
+export const MOBILE_CATALOG_PATH='/api/v1/catalog?family=mobile-legends&region=GLOBAL&limit=200';
+export const MOBILE_SEARCH_PATH='/api/v1/catalog?q=Mobile%20Legends&limit=200';
 const normal=v=>typeof v==='string'?v.toLowerCase().replace(/[^a-z0-9]/g,''):'';
 const families=new Set(['mobilelegends','mobilelegendsbangbang','mlbb']);
 const idFields=new Set(['player_id','user_id','playerId','userId','userid','playerid','id']);
@@ -35,11 +36,13 @@ function mobileVerificationOffers(items,id,zone){
    if(!Array.isArray(p.target_schema)||p.target_schema.length!==2)continue;
    if(!schemaAccepts(p.target_schema.find(f=>keyOf(f)===idKey),id)||!schemaAccepts(p.target_schema.find(f=>keyOf(f)===zoneKey),zone))continue;
   }
-  const preferred=/(?:^|\D)(?:50\s*\+\s*5|55)(?:\D|$)/.test(String(p.name||''));
-  candidates.push({productId:p.product_id,target:{[idKey]:id,[zoneKey]:zone},inStock:p.in_stock===true,preferred});
+  const title=String(p.name||'').trim().replace(/^Mobile\s*Legends(?:\s*[:–-]?\s*Bang\s*Bang)?\s*[:–-]?\s*/i,'');
+  // Exact five-diamond Global offer confirmed in the owner's portal.
+  const priority=/^5\s*(?:diamantes|diamonds)?$/i.test(title)?2:/^(?:50\s*\+\s*5|55)\s*(?:diamantes|diamonds)?$/i.test(title)?1:0;
+  candidates.push({productId:p.product_id,target:{[idKey]:id,[zoneKey]:zone},inStock:p.in_stock===true,priority});
  }
  // The provider can reuse any compatible direct recharge for account lookup; stock preference is not a sale.
- candidates.sort((a,b)=>Number(b.inStock)-Number(a.inStock)||Number(b.preferred)-Number(a.preferred)||a.productId.localeCompare(b.productId));
+ candidates.sort((a,b)=>b.priority-a.priority||Number(b.inStock)-Number(a.inStock)||a.productId.localeCompare(b.productId));
  const seen=new Set();
  return candidates.filter(p=>{if(seen.has(p.productId))return false;seen.add(p.productId);return true}).map(p=>({productId:p.productId,target:p.target}));
 }
@@ -65,12 +68,21 @@ export function mobileValidationResult(data,pid){
  return fallback;
 }
 export async function verifyMobilePlayer(lookup,id,zone){
- const catalog=await lookup(MOBILE_CATALOG_PATH);
- if(!catalog.ok)return {http:503,body:{error:'No se pudo consultar el catálogo de verificación.',reason:'catalog_connection'}};
- if(!Array.isArray(catalog.data?.items)||catalog.data.pagination?.next_cursor)return {http:503,body:{error:'El catálogo de verificación está incompleto.',reason:'catalog_incomplete'}};
-
- const offers=mobileVerificationOffers(catalog.data.items,id,zone);
- if(!offers.length)return {http:200,body:{status:'unverified',reason:'no_compatible_offer'}};
+ // Prefer the specific Global family, then name search when the catalog is incomplete or lacks a matching product.
+ const catalogs=[];
+ let offers=[];
+ for(const path of [MOBILE_CATALOG_PATH,MOBILE_SEARCH_PATH]){
+  const catalog=await lookup(path);
+  catalogs.push(catalog);
+  if(!catalog.ok||!Array.isArray(catalog.data?.items)||catalog.data.pagination?.next_cursor)continue;
+  offers=mobileVerificationOffers(catalog.data.items,id,zone);
+  if(offers.length)break;
+ }
+ if(!offers.length){
+  const complete=catalogs.some(c=>c.ok&&Array.isArray(c.data?.items)&&!c.data.pagination?.next_cursor);
+  if(complete)return {http:200,body:{status:'unverified',reason:'no_compatible_offer'}};
+  return {http:503,body:{error:'No se pudo consultar el catálogo de verificación.',reason:catalogs.some(c=>c.ok)?'catalog_incomplete':'catalog_connection'}};
+ }
  let outcome={status:'unverified',reason:'could_not_check'};
  // At most two lookups; retry a different compatible offer only for unsupported or nameless responses.
  for(const offer of offers.slice(0,2)){

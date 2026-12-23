@@ -2,9 +2,10 @@
  'use strict';
  const dialog=document.querySelector('#ml-verify'),form=document.querySelector('#ml-form'),id=document.querySelector('#ml-id'),zone=document.querySelector('#ml-zone'),submit=document.querySelector('#ml-submit'),msg=document.querySelector('#ml-result'),result=document.querySelector('#ml-account'),name=document.querySelector('#ml-account-name'),accountIds=document.querySelector('#ml-account-ids'),product=document.querySelector('#ml-product'),price=document.querySelector('#ml-price'),art=document.querySelector('#ml-selected-art');
  const formatValid=()=> /^\d{4,20}$/.test(id.value)&&/^\d{1,10}$/.test(zone.value);
+ msg.dataset.build='4';
  let generation=0,active=null;
  function reset(message='Ingresa ambos números tal como aparecen en tu perfil.'){
-  generation++;active?.abort();active=null;result.hidden=true;name.textContent='';accountIds.textContent='';msg.dataset.state='idle';msg.textContent=message;submit.disabled=!formatValid();submit.textContent='Verificar cuenta';
+  generation++;active?.abort();active=null;delete msg.dataset.http;delete msg.dataset.apiVersion;delete msg.dataset.responseState;delete msg.dataset.reason;result.hidden=true;name.textContent='';accountIds.textContent='';msg.dataset.state='idle';msg.textContent=message;submit.disabled=!formatValid();submit.textContent='Verificar cuenta';
  }
  document.querySelectorAll('.product .buy').forEach(btn=>btn.addEventListener('click',()=>{
   const card=btn.closest('.product');
@@ -24,11 +25,17 @@
   if(!formatValid()||active)return;
   reset();const token=generation,playerId=id.value,zoneId=zone.value,controller=new AbortController();active=controller;
   submit.disabled=true;submit.textContent='Verificando…';msg.textContent='Consultando los datos de tu cuenta…';
-  const timeout=setTimeout(()=>controller.abort(),35000);
+  const timeout=setTimeout(()=>controller.abort(),45000);
   try{
    const response=await fetch('/api/mobile-legends-player',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({playerId,zoneId}),credentials:'same-origin',cache:'no-store',signal:controller.signal});
    const data=await response.json();
    if(token!==generation||!dialog.open)return;
+   // Record only status codes, never IDs, account names or provider payloads.
+   msg.dataset.http=String(response.status);
+   msg.dataset.apiVersion=String(data?.apiVersion??response.headers.get('X-TN-ML-Version')??'unknown');
+   const code=v=>typeof v==='string'&&/^[a-zA-Z0-9_-]{1,60}$/.test(v)?v:'unknown';
+   msg.dataset.responseState=code(data?.status);
+   msg.dataset.reason=code(data?.reason);
    if(response.ok&&data.status==='valid'&&typeof data.name==='string'&&data.name.trim()){
     name.textContent=data.name;accountIds.textContent='ID: '+playerId+' · Zona: '+zoneId;result.hidden=false;
     msg.dataset.state='valid';msg.textContent='Cuenta confirmada. Revisa que el nombre y los números sean correctos.';
