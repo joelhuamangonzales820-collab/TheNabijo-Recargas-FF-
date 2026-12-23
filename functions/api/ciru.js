@@ -10,7 +10,7 @@ import {isOwner} from '../_lib/admin-access.js';
 import {catalog} from './catalog.js';
 const BASE='https://cirustore-api.cirustore-api.workers.dev/v1';
 const MESSAGE='Gracias por tu compra en TheNabijoStore. Disfruta tu regalo y vuelve pronto.';
-const ORIGIN='https://thenabijo.pages.dev';
+const ALLOWED_ORIGINS=new Set(['https://thenabijo.pages.dev','https://thenabijostore.com']);
 // Official CiruStore gift-message contract, confirmed by the provider documentation.
 const GIFT_PRODUCTS=new Set(['crate','token','pase-booyah','mx1','mx2','mx3','mx4','mx5','mx6']);
 const MAXEO_COST={mx1:9000,mx2:9840,mx3:9440,mx4:8720,mx5:7280,mx6:4880};
@@ -178,7 +178,7 @@ export async function checkEvoCheckout(env,local,quantity,total,ownStockOnly=fal
  }catch{return 'No se pudo verificar la disponibilidad. No realices pagos todavía.'}
 }
 export async function onRequest({request,env}){
- if(new URL(request.url).origin!==ORIGIN||!await ownerSession(request,env))return json({error:'Acceso restringido'},403);
+ if(!ALLOWED_ORIGINS.has(new URL(request.url).origin)||!await ownerSession(request,env))return json({error:'Acceso restringido'},403);
  if(!env.DB||!env.CIRU_API_KEY)return json({error:'Falta DB o CIRU_API_KEY'},503);
  try{
   await env.DB.batch([
@@ -240,7 +240,7 @@ export async function onRequest({request,env}){
    const queueHealth=await env.DB.prepare('SELECT finished,checked,delivered,errors FROM ciru_queue_health WHERE id=1').first();
    return json({syncConfigured:typeof env.CIRU_SYNC_SECRET==='string'&&env.CIRU_SYNC_SECRET.length>=32,syncHealth,heartbeat:heartbeat?.received??null,queueHealth,message:MESSAGE,emergencyPaused:emergency,live:enabled(env)&&!emergency,messageConfigured:messageConfigured(),eligible:eligible.map(({id,name,cents,category,unit,min_qty,max_qty,sku})=>({id,name,cents,category,unit,min_qty,max_qty,sku,bundleQty:/^evo-max-[1-6]-7$/.test(sku||'')?min_qty:null})),mappings,paid});
   }
-  if(request.method!=='POST'||request.headers.get('Origin')!==ORIGIN)return json({error:'Solicitud no autorizada'},403);
+  if(request.method!=='POST'||request.headers.get('Origin')!==new URL(request.url).origin)return json({error:'Solicitud no autorizada'},403);
   const raw=await request.text();if(raw.length>4000)return json({error:'Solicitud demasiado larga'},400);
   const b=JSON.parse(raw);
   if(b.action==='emergency-pause'){
