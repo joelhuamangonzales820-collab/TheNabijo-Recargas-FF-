@@ -175,7 +175,7 @@ export function combineRobloxIdentity(profile,supplier){
 }
 export async function onRequestPost({request,env}){
  const origin=new URL(request.url).origin;
- if(origin!=='https://thenabijo.pages.dev'||request.headers.get('Origin')!==origin)return reply({error:'Acceso restringido.'},403);
+ if(!['https://thenabijo.pages.dev','https://thenabijostore.com'].includes(origin)||request.headers.get('Origin')!==origin)return reply({error:'Acceso restringido.'},403);
  if(!env.DB)return reply({error:'Verificador temporalmente no disponible. (V01)'},503);
  let b;
  try{
