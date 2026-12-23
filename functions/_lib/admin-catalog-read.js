@@ -7,7 +7,7 @@ const REQUIRED_MIGRATIONS=Object.freeze([
  'diamond-110-promo-380-320-v1','diamond-1166-label-v1','diamond-promotions-dec02-v1',
  'evo-token-reference-20','evo-max-2-7-price-205','evo-max-sale-prices-v1','maxeo-1-7-price-115-dec05','evo-token-1000-dec07',
  'diamond-sale-dec10-hexz-v1','booyah-flash-retired-dec07','booyah-restock-dec07','fragments-pause-dec07',
- 'only-passes-diamonds-stock-dec07','only-passes-diamonds-other-dec07','direct-sales-dec10-v1','ff-gifts-paused-dec21-v1','ff-hexz-cards-dec22-v1','ff-retire-1000-fragments-dec22-v1'
+ 'only-passes-diamonds-stock-dec07','only-passes-diamonds-other-dec07','direct-sales-dec10-v1','ff-gifts-paused-dec21-v1','ff-hexz-cards-dec22-v1','ff-retire-1000-fragments-dec22-v1','ff-572-price-1520-dec23-v1'
 ]);
 const REQUIRED_SKUS=Object.freeze(['evo-token','evo-crate','evo-token-1000',...Array.from({length:6},(_,i)=>'evo-max-'+(i+1)+'-7')]);
 export async function readAdminCatalog(db,now=Date.now()){
