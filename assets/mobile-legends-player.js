@@ -39,6 +39,12 @@
     const retry=Number.isFinite(data.retryAfter)?Math.max(1,Math.min(120,Math.ceil(data.retryAfter))):5;
     const messages={
      no_compatible_offer:'No hay una opción compatible en el catálogo de verificación. Intenta más tarde.',
+     catalog_connection:'No se pudo consultar el catálogo de verificación. Intenta más tarde.',
+     catalog_incomplete:'El catálogo de verificación está incompleto. Intenta más tarde.',
+     lookup_connection:'El servicio de verificación no pudo responder a la consulta.',
+     lookup_rejected:'El servicio no aceptó la consulta de verificación para las opciones disponibles.',
+     configuration_unavailable:'La conexión de verificación aún no está configurada.',
+     service_unavailable:'El verificador está temporalmente fuera de servicio.',
      name_unavailable:'El servicio no devolvió el nombre de usuario. No se ha confirmado tu cuenta.',
      unexpected_response:'El servicio devolvió datos incompletos. No se ha confirmado tu cuenta.',
      not_supported:'La verificación de cuenta no está disponible para las opciones consultadas.',
@@ -46,7 +52,7 @@
      checking:'El servicio está comprobando tu cuenta. Vuelve a verificar en '+retry+' segundos.',
      busy_try_again:'El servicio está ocupado. Vuelve a verificar en '+retry+' segundos.'
     };
-    msg.textContent=response.status===429?'Espera un minuto antes de volver a verificar.':messages[data.reason]||'No se pudo confirmar la cuenta. Intenta nuevamente.';
+    msg.textContent=response.status===429?'Espera un minuto antes de volver a verificar.':Object.hasOwn(messages,data.reason)?messages[data.reason]:!response.ok?'No se pudo consultar la cuenta (código '+response.status+'). Intenta nuevamente.':'No se pudo confirmar la cuenta. Intenta nuevamente.';
 
    }
   }catch{

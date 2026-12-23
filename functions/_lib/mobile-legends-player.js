@@ -66,14 +66,20 @@ export function mobileValidationResult(data,pid){
 }
 export async function verifyMobilePlayer(lookup,id,zone){
  const catalog=await lookup(MOBILE_CATALOG_PATH);
- if(!catalog.ok||!Array.isArray(catalog.data?.items)||catalog.data.pagination?.next_cursor)return {http:503,body:{error:'No se pudo consultar el catálogo de verificación.'}};
+ if(!catalog.ok)return {http:503,body:{error:'No se pudo consultar el catálogo de verificación.',reason:'catalog_connection'}};
+ if(!Array.isArray(catalog.data?.items)||catalog.data.pagination?.next_cursor)return {http:503,body:{error:'El catálogo de verificación está incompleto.',reason:'catalog_incomplete'}};
+
  const offers=mobileVerificationOffers(catalog.data.items,id,zone);
  if(!offers.length)return {http:200,body:{status:'unverified',reason:'no_compatible_offer'}};
  let outcome={status:'unverified',reason:'could_not_check'};
  // At most two lookups; retry a different compatible offer only for unsupported or nameless responses.
  for(const offer of offers.slice(0,2)){
   const result=await lookup('/api/v1/player/validate',{product_id:offer.productId,target_payload:offer.target});
-  if(!result.ok)return {http:result.http===429?429:503,body:{error:'El servicio no pudo responder a la consulta. Intenta nuevamente.'}};
+  if(!result.ok){
+   // The provider may reject one verification product although another Global one supports it.
+   if([400,404,422].includes(result.http)){outcome={status:'unverified',reason:'lookup_rejected'};continue}
+   return {http:result.http===429?429:503,body:{error:'El servicio no pudo responder a la consulta. Intenta nuevamente.',reason:'lookup_connection'}};
+  }
   outcome=mobileValidationResult(result.data,offer.productId);
   if(outcome.status!=='unverified'||!['not_supported','name_unavailable','unexpected_response'].includes(outcome.reason))break;
  }

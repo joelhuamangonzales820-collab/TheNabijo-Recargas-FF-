@@ -17,7 +17,7 @@ export async function onRequestPost({request,env}){
  const id=b?.playerId,zone=b?.zoneId;
  if(!validMobileId(id)||!validMobileZone(zone))return reply({error:'Introduce un ID de jugador (4 a 20 cifras) y una zona (1 a 10 cifras).'},400);
  const key=credential(env.HEXZ_API_KEY);
- if(key?.mode!=='live'||!env.DB)return reply({error:'Verificador temporalmente no disponible.'},503);
+ if(key?.mode!=='live'||!env.DB)return reply({error:'Verificador temporalmente no disponible.',reason:'configuration_unavailable'},503);
  try{
   const slot=Math.floor(Date.now()/60000),ip=request.headers.get('CF-Connecting-IP')||'unknown';
   const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(ip))),x=>x.toString(16).padStart(2,'0')).join('');
@@ -30,5 +30,5 @@ export async function onRequestPost({request,env}){
   await env.DB.prepare('DELETE FROM ml_verify_limits WHERE slot<?').bind(slot-10).run();
   const result=await verifyMobilePlayer((path,body)=>read(key,path,body),id,zone);
   return reply(result.body,result.http);
- }catch{return reply({error:'Verificador temporalmente no disponible.'},503)}
+ }catch{return reply({error:'Verificador temporalmente no disponible.',reason:'service_unavailable'},503)}
 }
