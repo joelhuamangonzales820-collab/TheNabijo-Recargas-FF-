@@ -13,6 +13,23 @@ test('Mobile Legends: vista de solo lectura sin checkout ni proveedor',()=>{
  assert.match(home,/<a href="\/mobile-legends\.html" class="tn-game-card tn-game-coming tn-game-mobile-legends"/);
  assert.match(home,/<div class="tn-game-card tn-game-coming tn-game-ea-fc">/);
  assert.match(page,/pagos aún no están habilitados/);
- assert.doesNotMatch(page,/<(?:form|button|script)\b|\/api\/|yape-checkout/i);
- assert.equal((page.match(/<img\b/g)||[]).length,2);
+ assert.doesNotMatch(page,/<(?:form|button)\b|\/api\/|yape-checkout/i);
+ assert.deepEqual([...page.matchAll(/<script\b[^>]*src="([^"]+)"[^>]*>/g)].map(m=>m[1]),['/assets/usdt-prices.js?v=1']);
+ assert.equal((page.match(/<script\b/g)||[]).length,1);
+ assert.equal((page.match(/<img\b/g)||[]).length,17);
+});
+
+test('Mobile Legends: las ilustraciones PNG y los valores USDT corresponden a cada precio aprobado',()=>{
+ const cards=[...page.matchAll(/<article\b[^>]*data-kind="(diamonds|pass)" data-(?:amount|pass)="(\d+)" data-price-cents="(\d+)">([\s\S]*?)<\/article>/g)];
+ const passNames=['pase-semanal','elite-semanal','elite-mensual','pase-crepuscular'];
+ assert.equal(cards.length,15);
+ for(const [,kind,n,cents,body] of cards){
+   const name=kind==='diamonds'?'ML-'+n+'-diamantes.png':'ML-'+passNames[+n-1]+'.png';
+   assert.ok(body.includes('src="/assets/ml-products/'+name+'"'));
+   assert.ok(body.includes('data-usdt-cents="'+cents+'"'));
+   assert.ok(body.includes('S/ '+(+cents/100).toFixed(2)));
+   const bytes=readFileSync(new URL('../assets/ml-products/'+name,import.meta.url));
+   assert.equal(bytes.subarray(0,8).toString('hex'),'89504e470d0a1a0a');
+ }
+ assert.match(page,/data-usdt-note/);
 });
