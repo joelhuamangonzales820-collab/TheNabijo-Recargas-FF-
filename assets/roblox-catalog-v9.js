@@ -45,7 +45,7 @@
    retry.hidden=j.complete&&rows.length>0;
    for(const p of rows){
     const card=node('article'),img=node('img'),b=node('button',Number.isSafeInteger(p.cents)&&p.cents>0&&p.checkoutEnabled?'COMPRAR':'NO DISPONIBLE');
-    const artAmounts=new Set([100,400,800,1500,2500,4500]);img.src=artAmounts.has(p.amount)?'/assets/robux-'+p.amount+'.webp':'/assets/roblox-icon.svg';img.alt=p.amount.toLocaleString('en-US')+' Robux';img.loading='lazy';img.decoding='async';img.width=128;img.height=128;img.addEventListener('error',()=>{img.src='/assets/roblox-icon.svg'},{once:true});b.disabled=!Number.isSafeInteger(p.cents)||p.cents<=0||p.checkoutEnabled!==true;if(!b.disabled)b.onclick=()=>openVerify(p);
+    const artAmounts=new Set([100,400,800,1500,2500,4500]);img.src=artAmounts.has(p.amount)?'/assets/robux-'+p.amount+'.webp?v=20261222-hd':'/assets/roblox-icon.svg';img.alt=p.amount.toLocaleString('en-US')+' Robux';img.loading='lazy';img.decoding='async';img.width=128;img.height=128;img.addEventListener('error',()=>{img.src='/assets/roblox-icon.svg'},{once:true});b.disabled=!Number.isSafeInteger(p.cents)||p.cents<=0||p.checkoutEnabled!==true;if(!b.disabled)b.onclick=()=>openVerify(p);
     const price=node('strong',Number.isSafeInteger(p.cents)&&p.cents>0?'S/ '+(p.cents/100).toFixed(2):'Precio por confirmar');TNPrice.set(price,p.cents);card.append(img,node('h3',p.amount.toLocaleString('en-US')+' Robux'),node('p',p.confirmed===false?'Disponibilidad pendiente':p.available?'Disponible en catálogo':'Disponibilidad pendiente'),price,b);grid.append(card);cartRows.push({id:p.amount,name:p.name||p.amount+' Robux',cents:p.cents,button:b,card});
    }
    cart?.sync(cartRows);
