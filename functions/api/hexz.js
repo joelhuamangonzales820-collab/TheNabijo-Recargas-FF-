@@ -4,7 +4,7 @@ import {BLOOD_CATALOG_PATH,bloodOwnerCatalog} from '../_lib/blood-strike-catalog
 
 // Hexz API v1: owner diagnostic and strictly sandbox-only order test. No live routing.
 const HOST='https://distribution.hexzrecargas.com';
-const ORIGIN='https://thenabijo.pages.dev';
+const ALLOWED_ORIGINS=new Set(['https://thenabijo.pages.dev','https://thenabijostore.com']);
 const enc=new TextEncoder();
 const hex=b=>Array.from(new Uint8Array(b),x=>x.toString(16).padStart(2,'0')).join('');
 const json=(body,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','X-Robots-Tag':'noindex, nofollow'}});
@@ -59,9 +59,9 @@ function diamondPlan(result){
 }
 export async function onRequest({request,env}){
  const url=new URL(request.url);
- if(url.origin!==ORIGIN||!await ownerSession(request,env))return json({error:'Acceso restringido al propietario'},403);
+ if(!ALLOWED_ORIGINS.has(url.origin)||!await ownerSession(request,env))return json({error:'Acceso restringido al propietario'},403);
  if(!['GET','POST'].includes(request.method))return json({error:'Método no permitido'},405);
- if(request.method==='POST'&&request.headers.get('Origin')!==ORIGIN)return json({error:'Origen no autorizado'},403);
+ if(request.method==='POST'&&request.headers.get('Origin')!==new URL(request.url).origin)return json({error:'Origen no autorizado'},403);
  const rawKey=env.HEXZ_API_KEY;
  if(typeof rawKey!=='string'||!rawKey.trim())return json({connected:false,error:'HEXZ_API_KEY no disponible en este despliegue. Revisa el secreto de Producción en Cloudflare.',dispatchEnabled:false},503);
  const key=credential(rawKey);
