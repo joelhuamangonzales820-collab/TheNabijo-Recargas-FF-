@@ -44,6 +44,7 @@ function mount(){
  const shortcuts=el('div',undefined,'tn-ai-links');shortcuts.append(link('Mis pedidos','/mis-pedidos.html'),link('Mi billetera','/billetera.html'),link('Soporte privado','/soporte.html'));
  dialog.append(head,privacy,chat,status,examples,composer,controls,answer,shortcuts);document.body.append(dialog);welcome();
 }
+let robotAudio;function robotSound(){try{const C=window.AudioContext||window.webkitAudioContext;if(!C)return;robotAudio ||= new C();const c=robotAudio;void c.resume().catch(()=>{});const t=c.currentTime;[520,850,390,670].forEach((hz,i)=>{const o=c.createOscillator(),g=c.createGain(),s=t+i*.085;o.type='triangle';o.frequency.setValueAtTime(hz,s);o.frequency.exponentialRampToValueAtTime(hz*.65,s+.07);g.gain.setValueAtTime(.001,s);g.gain.exponentialRampToValueAtTime(.075,s+.012);g.gain.exponentialRampToValueAtTime(.001,s+.075);o.connect(g);g.connect(c.destination);o.start(s);o.stop(s+.08)})}catch{}}
 function openAI(){petControls?.interrupt();mount();if(!dialog.open)dialog.showModal()}
 window.TNNabijoAI={open:openAI};
 
@@ -193,7 +194,7 @@ function mountFloating(){
   try{if(launch.hasPointerCapture(e.pointerId))launch.releasePointerCapture(e.pointerId)}catch{}
  }
  launch.addEventListener('pointerup',finishDrag);launch.addEventListener('pointercancel',finishDrag);launch.addEventListener('lostpointercapture',finishDrag);
- launch.addEventListener('click',e=>{if(suppressClick&&e.detail!==0){suppressClick=false;e.preventDefault();return}openAI()});
+ launch.addEventListener('click',e=>{if(suppressClick&&e.detail!==0){suppressClick=false;e.preventDefault();return}robotSound();openAI()});
  nextActionAt=Date.now()+1300;
  setInterval(tick,350);
 }
