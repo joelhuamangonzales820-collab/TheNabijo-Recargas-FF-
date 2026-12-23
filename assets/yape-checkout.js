@@ -214,7 +214,7 @@ function showTracking(o,status,providerState=null,balanceCent=null,detail=null){
  if(Number.isSafeInteger(balanceCent))section.append(node('p','Saldo restante: S/ '+(balanceCent/100).toFixed(2)));
  const link=node('a','Consultar Mis pedidos');link.href='/mis-pedidos.html';section.append(node('p','Pedido: '+o.orderId,'yp-meta'),link);
  if(state.key==='review'||state.key==='sending')section.append(node('p','El estado se actualiza automáticamente. Puedes cerrar esta ventana y seguirlo en Mis pedidos.','yp-meta'));
- if(state.key==='sent'){section.append(node('p','Gracias por comprar en TheNabijo Store.'));if(typeof window.createOrderRating==='function')section.append(window.createOrderRating({id:o.orderId}));}
+ if(state.key==='sent'){section.append(node('p','Gracias por comprar en TheNabijoStore.'));if(typeof window.createOrderRating==='function')section.append(window.createOrderRating({id:o.orderId}));}
  return state.key;
 }
 // Webhook and submit approve payments; these checks only reconcile the existing order and consult delivery.

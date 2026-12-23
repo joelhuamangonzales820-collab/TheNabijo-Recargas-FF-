@@ -5,7 +5,7 @@ const link=(value,url)=>{const a=el('a',value);a.href=url;return a};
 let dialog,chat,question,answer,status,sendBtn,resetBtn,quickBtn,history=[],busy=false,petControls;
 const game=location.pathname.includes('blood-strike')?'Blood Strike':location.pathname.includes('super-sus')?'Super Sus':location.pathname.includes('roblox')?'Roblox':new URLSearchParams(location.search).get('juego')==='free-fire'?'Free Fire':'Inicio';
 function bubble(who,value){const row=el('div',undefined,'tn-ai-message '+(who==='Tú'?'tn-ai-user':'tn-ai-bot'));row.append(el('small',who),el('p',value));chat.append(row);while(chat.children.length>12)chat.firstChild.remove();chat.scrollTop=chat.scrollHeight}
-function welcome(){chat.replaceChildren();bubble('Nabijo IA','¡Hola! 👋 Soy el asistente de TheNabijo Store. Te puedo orientar paso a paso para comprar, elegir un paquete, pagar o consultar un pedido. ¿En qué te ayudo?');history=[];answer.hidden=true;status.textContent='';question.value=''}
+function welcome(){chat.replaceChildren();bubble('Nabijo IA','¡Hola! 👋 Soy Nabijo IA, tu asistente de TheNabijoStore. ¡Gracias por visitarnos! Si no sabes cómo recargar, puedo guiarte paso a paso, ayudarte a elegir un paquete o explicarte cómo consultar tus pedidos. ¿En qué te ayudo hoy?');history=[];answer.hidden=true;status.textContent='';question.value=''}
 function localHelp(value){
  const q=String(value||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
  answer.replaceChildren(el('strong','Ayuda rápida · sin IA'));
@@ -59,25 +59,25 @@ function mountFloating(){
  bubble.setAttribute('aria-live','off');document.body.append(bubble);
  const key='tn.nabijo-ai.position.v1',playKey='tn.nabijo-ai.play.v1',clamp=(n,min,max)=>Math.min(Math.max(n,min),max);
  const random=(min,max)=>min+Math.random()*(max-min),reduced=matchMedia('(prefers-reduced-motion: reduce)');
- const jokes=[
-  '¿Qué le dice un diamante a otro? ¡Brillas demasiado, colega! 💎',
-  'Mi puntería es de diamante… ¡pero mis chistes son de bronce! 😂',
-  '¿Qué hace un gamer cuando tiene frío? ¡Sube los gráficos! 🎮',
-  '¡Alerta de lag! Mis piernas están instalando una actualización. 😅',
-  '¿Por qué el robot fue a la escuela? ¡Para aprender a tener clase! 🤖',
-  'Mi deporte favorito es saltar… ¡los anuncios! 😄',
-  '¿Sabías que tengo un corazón de oro? Bueno… y algunos circuitos. ✨',
-  'Si ves que salto, no te asustes. ¡Estoy celebrando que llegaste! 🎉',
-  '¿Qué hace un robot cuando se ríe? ¡JA-JA-JA.exe! 😂',
-  '¡Mira mi voltereta! ¿Cuántos puntos me das? 🌟',
-  '¿Por qué el gamer llevó una escalera? ¡Para subir de nivel! 😎',
-  '¿El secreto de mi equilibrio? ¡Un chip y mucha paciencia! 🤖',
-  '¿Escuchaste ese ruido? Me estoy cargando de alegría. ⚡',
-  '¿Por qué el robot no se pierde? ¡Tiene un mapa de bits! 😄'
+ const greeting='¡Hola! 👋 Soy Nabijo IA. ¡Gracias por visitar TheNabijoStore! Estoy aquí para ayudarte.';
+ const tips=[
+  '¿No sabes cómo recargar? Tócame y te guío paso a paso. 🎮',
+  'Gracias por elegir TheNabijoStore. ¡Estoy aquí para ayudarte! 💛',
+  'Antes de pagar, verifica que los datos de tu cuenta sean correctos. ✅',
+  '¿Ya compraste? Revisa el estado de tu recarga en Mis pedidos. 📦',
+  'Puedes revisar tus movimientos y saldo en Mi billetera. 👛',
+  'Recuerda pagar solo el importe exacto que aparece en tu pedido. 💳',
+  'Nunca compartas códigos de seguridad ni contraseñas en el chat. 🔒',
+  '¿Dudas sobre un paquete? Pregúntame antes de comprar. 💎',
+  'Consulta el precio y la disponibilidad en el catálogo de cada juego. 🛒',
+  '¿Ya pagaste y tienes dudas? No repitas el pago; revisa Mis pedidos. 📋',
+  'En tu perfil puedes consultar tu rango y los beneficios disponibles. ⭐',
+  '¿Necesitas atención personalizada? Visita el centro de soporte. 💬'
  ];
- let position=null,drag=null,suppressClick=false,mode='auto',step=0,jokeIndex=0,toggle=null;
- let roaming=false,moveUntil=0,bubbleUntil=0,nextActionAt=Date.now()+1300,manualUntil=0,lastInteraction=0;
- const firstJoke=Math.floor(Math.random()*jokes.length);
+ const TIP_INTERVAL=35000,BUBBLE_DURATION=8000;
+ let position=null,drag=null,suppressClick=false,mode='auto',step=0,tipIndex=0,toggle=null,greeted=false;
+ let roaming=false,moveUntil=0,bubbleUntil=0,nextActionAt=Date.now()+1300,nextTipAt=0,manualUntil=0,lastInteraction=0;
+ const firstTip=Math.floor(Math.random()*tips.length);
  try{const stored=JSON.parse(localStorage.getItem(key)||'null');if(stored&&Number.isFinite(stored.x)&&Number.isFinite(stored.y))position={x:clamp(stored.x,0,1),y:clamp(stored.y,0,1)};const pref=localStorage.getItem(playKey);if(pref==='paused'||pref==='active')mode=pref}catch{}
  const motionClasses=['tn-ai-roaming','tn-ai-hopping','tn-ai-rolling','tn-ai-rolling-left','tn-ai-wandering'];
  function allowed(){return mode!=='paused'&&(!reduced.matches||mode==='active')}
@@ -99,7 +99,7 @@ function mountFloating(){
   const top=r.top>=br.height+14?r.top-br.height-8:r.bottom+8;
   bubble.style.left=clamp(r.left+r.width/2-br.width/2,8,Math.max(8,w-br.width-8))+'px';
   bubble.style.top=clamp(top,8,Math.max(8,h-br.height-8))+'px';
-  bubbleUntil=Date.now()+5100;
+  bubbleUntil=Date.now()+BUBBLE_DURATION;
  }
  function clearMotion(){launch.classList.remove(...motionClasses)}
  function interrupt(){
@@ -136,9 +136,7 @@ function mountFloating(){
  }
  function finishMotion(now){
   roaming=false;clearMotion();
-  // The first trick and every other trick get a fresh joke; all other tricks continue quickly.
-  if(step===1||step%2===1){showBubble(jokes[(firstJoke+jokeIndex++)%jokes.length]);nextActionAt=now+5400}
-  else nextActionAt=now+1100;
+  nextActionAt=now+2800;
  }
  function tick(){
   const now=Date.now();
@@ -148,7 +146,10 @@ function mountFloating(){
    return;
   }
   if(roaming){if(now>=moveUntil)finishMotion(now);return}
-  if(!bubble.hidden&&now>=bubbleUntil)hideBubble();
+  if(!bubble.hidden){if(now<bubbleUntil)return;hideBubble()}
+  // Welcome first; occasional helpful tips never interrupt a move, checkout or chat.
+  if(!greeted&&now>=nextActionAt){greeted=true;showBubble(greeting);nextTipAt=now+TIP_INTERVAL;nextActionAt=bubbleUntil+1100;return}
+  if(greeted&&now>=nextTipAt){showBubble(tips[(firstTip+tipIndex++)%tips.length]);nextTipAt=now+TIP_INTERVAL;nextActionAt=bubbleUntil+1100;return}
   if(now>=nextActionAt)startMotion(now);
  }
  function refreshToggle(){

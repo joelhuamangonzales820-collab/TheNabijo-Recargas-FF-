@@ -1,4 +1,4 @@
-/* TheNabijo Store — Christmas edition. Decorative only; no checkout logic. */
+/* TheNabijoStore — Christmas edition. Decorative only; no checkout logic. */
 html{background:#061326}
 body{background:radial-gradient(ellipse at 12% 0%,#174b67 0,transparent 37%),radial-gradient(ellipse at 92% 18%,#173e34 0,transparent 38%),radial-gradient(ellipse at 80% 90%,#40202f55 0,transparent 40%),#071225!important;min-height:100vh}
 body::before,body::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:1;background-repeat:repeat;opacity:.48}

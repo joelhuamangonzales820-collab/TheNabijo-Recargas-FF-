@@ -5,7 +5,7 @@ const link=(value,url)=>{const a=el('a',value);a.href=url;return a};
 let dialog,chat,question,answer,status,sendBtn,resetBtn,quickBtn,history=[],busy=false;
 const game=location.pathname.includes('super-sus')?'Super Sus':location.pathname.includes('roblox')?'Roblox':new URLSearchParams(location.search).get('juego')==='free-fire'?'Free Fire':'Inicio';
 function bubble(who,value){const row=el('div',undefined,'tn-ai-message '+(who==='Tú'?'tn-ai-user':'tn-ai-bot'));row.append(el('small',who),el('p',value));chat.append(row);while(chat.children.length>12)chat.firstChild.remove();chat.scrollTop=chat.scrollHeight}
-function welcome(){chat.replaceChildren();bubble('Nabijo IA','¡Hola! 👋 Soy el asistente de TheNabijo Store. Te puedo orientar paso a paso para comprar, elegir un paquete, pagar o consultar un pedido. ¿En qué te ayudo?');history=[];answer.hidden=true;status.textContent='';question.value=''}
+function welcome(){chat.replaceChildren();bubble('Nabijo IA','¡Hola! 👋 Soy Nabijo IA, tu asistente de TheNabijoStore. ¡Gracias por visitarnos! Si no sabes cómo recargar, puedo guiarte paso a paso, ayudarte a elegir un paquete o explicarte cómo consultar tus pedidos. ¿En qué te ayudo hoy?');history=[];answer.hidden=true;status.textContent='';question.value=''}
 function localHelp(value){
  const q=String(value||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
  answer.replaceChildren(el('strong','Ayuda rápida · sin IA'));

@@ -14,13 +14,13 @@
   card = document.createElement('section');
   card.className = 'tn-pwa-card';
   card.setAttribute('aria-label','Aplicación oficial');
-  card.innerHTML = '<img src="/assets/pwa-icon-192.jpg" width="64" height="64" alt=""><div class="tn-pwa-copy"><span class="tn-pwa-label">APP OFICIAL</span><b>TheNabijo Store</b><small>Tu tienda, a un toque de distancia.</small></div><button type="button" class="tn-pwa-button"><span aria-hidden="true">↓</span> Instalar aplicación</button>';
+  card.innerHTML = '<img src="/assets/pwa-icon-192.jpg" width="64" height="64" alt=""><div class="tn-pwa-copy"><span class="tn-pwa-label">APP OFICIAL</span><b>TheNabijoStore</b><small>Tu tienda, a un toque de distancia.</small></div><button type="button" class="tn-pwa-button"><span aria-hidden="true">↓</span> Instalar aplicación</button>';
   button = card.querySelector('button');
   main.prepend(card);
   dialog = document.createElement('dialog');
   dialog.className = 'tn-pwa-dialog';
   dialog.setAttribute('aria-labelledby','tn-pwa-title');
-  dialog.innerHTML = '<img src="/assets/pwa-icon-192.jpg" width="80" height="80" alt=""><h2 id="tn-pwa-title">Instala TheNabijo Store</h2><p class="tn-pwa-guide"></p><button type="button" class="tn-pwa-button">Entendido</button>';
+  dialog.innerHTML = '<img src="/assets/pwa-icon-192.jpg" width="80" height="80" alt=""><h2 id="tn-pwa-title">Instala TheNabijoStore</h2><p class="tn-pwa-guide"></p><button type="button" class="tn-pwa-button">Entendido</button>';
   guide = dialog.querySelector('p');
   dialog.querySelector('button').addEventListener('click', () => dialog.close());
   document.body.append(dialog);
@@ -41,7 +41,7 @@
   if (standalone() && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
     const splash = document.createElement('div');
     splash.className = 'tn-pwa-splash'; splash.setAttribute('aria-hidden','true');
-    splash.innerHTML = '<img src="/assets/pwa-icon-192.jpg" width="116" height="116" alt=""><b>TheNabijo Store</b>';
+    splash.innerHTML = '<img src="/assets/pwa-icon-192.jpg" width="116" height="116" alt=""><b>TheNabijoStore</b>';
     document.body.append(splash);
     setTimeout(() => splash.remove(), 780);
   }

@@ -9,7 +9,7 @@ import {maintenanceEnabled} from '../_lib/maintenance.js';
 import {isOwner} from '../_lib/admin-access.js';
 import {catalog} from './catalog.js';
 const BASE='https://cirustore-api.cirustore-api.workers.dev/v1';
-const MESSAGE='Gracias por tu compra en TheNabijo Store. Disfruta tu regalo y vuelve pronto.';
+const MESSAGE='Gracias por tu compra en TheNabijoStore. Disfruta tu regalo y vuelve pronto.';
 const ORIGIN='https://thenabijo.pages.dev';
 // Official CiruStore gift-message contract, confirmed by the provider documentation.
 const GIFT_PRODUCTS=new Set(['crate','token','pase-booyah','mx1','mx2','mx3','mx4','mx5','mx6']);
@@ -455,7 +455,7 @@ async function dispatchSixo(env,o,local,retryRejectedPass=false){
  await env.DB.prepare("UPDATE ciru_dispatch AS d SET state='sending',remote_state=NULL,updated=? WHERE order_id=? AND "+safeSixoPassReject()+" AND updated<=? AND EXISTS(SELECT 1 FROM yape_orders o WHERE o.id=d.order_id AND o.status='paid' AND o.payment_id IS NOT NULL AND o.product_id>0 AND lower(trim(o.product_name))='pase booyah') AND NOT EXISTS(SELECT 1 FROM ciru_emergency_pause WHERE id=1 AND paused=1) AND NOT EXISTS(SELECT 1 FROM store_maintenance WHERE id=1 AND enabled=1)").bind(Date.now(),o.id,Date.now()-60000).run():
  await env.DB.prepare("INSERT OR IGNORE INTO ciru_dispatch(order_id,reference,provider_id,quantity,state,updated) SELECT id,?,?,?,'sending',? FROM yape_orders WHERE id=? AND status='paid' AND payment_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM ciru_emergency_pause WHERE id=1 AND paused=1)").bind(reference,m.id,m.quantity,Date.now(),o.id).run();
  if(claim.meta.changes!==1)return json({error:'Pedido ya reclamado o suspendido'},409);
- try{const p=await sixo(env,'/orders',{productId:m.id,quantity:m.quantity,playerId:o.player_id,requestId:reference,giftMessage:'Gracias por comprar en TheNabijo Store'});
+ try{const p=await sixo(env,'/orders',{productId:m.id,quantity:m.quantity,playerId:o.player_id,requestId:reference,giftMessage:'Gracias por comprar en TheNabijoStore'});
  const result=await sixoSave(env,{order_id:o.id,reference},p);
  return json({ok:true,...result,id:String(p.code),reference});
  }catch(e){

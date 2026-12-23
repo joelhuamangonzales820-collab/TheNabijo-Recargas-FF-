@@ -60,7 +60,7 @@ export async function pushRoute(r,env,u,token){
   const row=await db.prepare('SELECT * FROM admin_push_devices WHERE id=? AND owner_id=?').bind(id,u.sub).first();if(!row)return json({error:'Activa las notificaciones primero'},409);
   const claim=await db.prepare('UPDATE admin_push_devices SET last_test=? WHERE id=? AND last_test<=?').bind(Date.now(),id,Date.now()-30000).run();if(claim.meta.changes!==1)return json({error:'La prueba está limitada a una cada 30 segundos'},429);
   const testId=crypto.randomUUID();await db.batch([db.prepare('INSERT INTO admin_push_tests(id,device_id,created) VALUES(?,?,?)').bind(testId,id,Date.now()),db.prepare('DELETE FROM admin_push_tests WHERE created<?').bind(Date.now()-86400000)]);
-  let status;try{status=await send(env,row,{title:'TheNabijo Store',body:'¡Notificaciones activadas! Esta es una prueba.',kind:'test',tag:'tn-test',testId},'tn-test')}catch(e){console.error('Push test error',e?.name);return json({error:e?.name==='PushDeliveryError'?e.message:'No se pudo enviar la prueba push.'},502)}
+  let status;try{status=await send(env,row,{title:'TheNabijoStore',body:'¡Notificaciones activadas! Esta es una prueba.',kind:'test',tag:'tn-test',testId},'tn-test')}catch(e){console.error('Push test error',e?.name);return json({error:e?.name==='PushDeliveryError'?e.message:'No se pudo enviar la prueba push.'},502)}
   if(status===404||status===410)await revokePushDevice(env,token);
   return status>=200&&status<300?json({ok:true,testId}):json({error:'El servicio push rechazó la prueba (HTTP '+status+'). Desactiva y vuelve a activar los avisos.'},502);
  }
@@ -88,7 +88,7 @@ export async function processAdminPush(env){
   // One push per device per heartbeat; deterministic tags collapse an uncertain retry.
   events.sort((a,b)=>Number(b.id.startsWith('critical:'))-Number(a.id.startsWith('critical:'))||a.occurred-b.occurred||a.id.localeCompare(b.id));const e=events[0];if(!e)continue;
   const claim=await db.prepare("INSERT INTO admin_push_events(device_id,event_id,attempted) VALUES(?,?,?) ON CONFLICT(device_id,event_id) DO UPDATE SET attempted=excluded.attempted,attempts=attempts+1 WHERE sent=0 AND attempts<3 AND attempted<=?").bind(sub.id,e.id,now,now-60000).run();if(claim.meta.changes!==1)continue;
-  try{const topic=(await digest(e.id)).slice(0,32);const status=await send(env,sub,{title:'TheNabijo Store',body:labels[e.kind]||'Nuevo aviso administrativo',kind:e.kind,tag:topic},topic);
+  try{const topic=(await digest(e.id)).slice(0,32);const status=await send(env,sub,{title:'TheNabijoStore',body:labels[e.kind]||'Nuevo aviso administrativo',kind:e.kind,tag:topic},topic);
    if(status===404||status===410)await db.prepare('DELETE FROM admin_push_devices WHERE id=? AND endpoint=?').bind(sub.id,sub.endpoint).run();
    else if(status>=200&&status<300){await db.prepare('UPDATE admin_push_events SET sent=1 WHERE device_id=? AND event_id=?').bind(sub.id,e.id).run();sent++}
   }catch(e){console.error('Admin push delivery failed',e?.name)}

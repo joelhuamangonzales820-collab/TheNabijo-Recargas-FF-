@@ -17,7 +17,7 @@ async function load(){
  }catch(e){status.textContent=e.message}
 }
 $('copy').onclick=async()=>{try{await navigator.clipboard.writeText($('link').value);status.textContent='¡Enlace copiado!'}catch{$('link').focus();$('link').select();status.textContent='Selecciona y copia el enlace.'}};
-$('share').onclick=()=>{if($('link').value)window.open('https://wa.me/?text='+encodeURIComponent('Te invito a TheNabijo Store 💎\nMi alias: '+ownAlias+'\nRegístrate con este enlace y escribe mi alias: '+$('link').value),'_blank','noopener,noreferrer')};
+$('share').onclick=()=>{if($('link').value)window.open('https://wa.me/?text='+encodeURIComponent('Te invito a TheNabijoStore 💎\nMi alias: '+ownAlias+'\nRegístrate con este enlace y escribe mi alias: '+$('link').value),'_blank','noopener,noreferrer')};
 const riskLabels={shared_device:'Mismo navegador o dispositivo (cookie)',shared_network:'Red compartida (señal informativa)',network_cluster:'Tres o más cuentas en la misma red',shared_player:'ID de Free Fire compartido'};
 let next=null,busy=false;
 function showSummary(s){const el=$('admin-summary');el.replaceChildren();for(const [n,label] of [[s.registered,'Referidos registrados'],[s.rewarded,'Premiados'],[s.flagged,'Con alertas'],[money(s.paidCent),'Total abonado']]){const box=node('div');box.className='stat';box.append(node('strong',n),node('small',label));el.append(box)}}

@@ -17,7 +17,7 @@ test('server uses only public catalog data and a restricted, bounded Responses r
   assert.equal(u,'https://api.openai.com/v1/responses');
   assert.equal(opts.headers.Authorization,'Bearer dummy-key-not-real');
   const b=JSON.parse(opts.body);assert.equal(b.model,'gpt-6-luna');assert.equal(b.store,false);assert.equal(b.max_output_tokens,300);assert.equal(b.reasoning.effort,'none');assert.ok(!('tools' in b));
-  assert.match(b.instructions,/110 diamantes/);assert.match(b.instructions,/3\.20/);assert.doesNotMatch(opts.body,/private-customer-id|private@example.com|internal-cost|dummy-key-not-real/);
+  assert.match(b.instructions,/TheNabijoStore/);assert.match(b.instructions,/Evita chistes y bromas/);assert.match(b.instructions,/primer intercambio saluda/);assert.match(b.instructions,/110 diamantes/);assert.match(b.instructions,/3\.20/);assert.doesNotMatch(opts.body,/private-customer-id|private@example.com|internal-cost|dummy-key-not-real/);
   const publicPrices=JSON.parse(b.instructions.split('Datos públicos de referencia: ').at(-1));assert.deepEqual(publicPrices.freeFire,[{producto:'110 diamantes',precioBasePEN:'3.20'},{producto:'Tarjeta semanal',precioBasePEN:'7.00'}]);
   return Response.json({status:'completed',output:[{type:'message',role:'assistant',content:[{type:'output_text',text:'¡Hola!'}]}]});
  });assert.equal(r.status,200);assert.deepEqual(await r.json(),{answer:'¡Hola!'});assert.match(r.headers.get('Cache-Control'),/no-store/);

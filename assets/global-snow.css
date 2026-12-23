@@ -1,4 +1,4 @@
-/* TheNabijo Store — shared falling snow for every HTML screen.
+/* TheNabijoStore — shared falling snow for every HTML screen.
    Two low-cost, noninteractive layers; their tiles loop without jumps. */
 html[data-tn-global-snow]::before,
 html[data-tn-global-snow]::after {

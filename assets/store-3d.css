@@ -1,4 +1,4 @@
-/* TheNabijo Store — Navidad 3D. Storefront only; no checkout or account overrides. */
+/* TheNabijoStore — Navidad 3D. Storefront only; no checkout or account overrides. */
 html[data-game-view] body:not([data-vip-surface]),html[data-game-view] body[data-vip-surface="0"]{
  background:radial-gradient(ellipse at 8% 2%,#17656c80,transparent 40%),radial-gradient(ellipse at 94% 3%,#6d205e99,transparent 38%),radial-gradient(ellipse at 78% 58%,#154c8d55,transparent 48%),linear-gradient(155deg,#081e39,#0b132e 57%,#082b32)!important;
 }

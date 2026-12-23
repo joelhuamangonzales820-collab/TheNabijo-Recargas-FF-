@@ -1,6 +1,6 @@
 
 /* Shared premium identity for customer pages. */
-.tn-wordmark{display:inline-flex;align-items:baseline;gap:.24em;line-height:1.22;white-space:nowrap;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;font-weight:900;letter-spacing:-.045em;font-size:clamp(20px,4.8vw,29px);filter:drop-shadow(0 2px 1px #7a4b12) drop-shadow(0 0 6px #f6d88935)}
+.tn-wordmark{display:inline-flex;align-items:baseline;gap:0;line-height:1.22;white-space:nowrap;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;font-weight:900;letter-spacing:-.045em;font-size:clamp(20px,4.8vw,29px);filter:drop-shadow(0 2px 1px #7a4b12) drop-shadow(0 0 6px #f6d88935)}
 .tn-wordmark .tn-name,.tn-wordmark .tn-store{font:inherit;letter-spacing:inherit;color:#eec15c;background:linear-gradient(180deg,#fff0ad 0%,#f9d77e 30%,#e6b349 53%,#c98c2b 78%,#f6d17b 100%);background-clip:text;-webkit-background-clip:text;-webkit-text-fill-color:transparent;-webkit-text-stroke:.85px #f6fbff;paint-order:stroke fill;background-image:linear-gradient(112deg,transparent 36%,#fff9d9cc 47%,#fff 50%,#fff9d9cc 53%,transparent 64%),linear-gradient(180deg,#fff0ad 0%,#f9d77e 30%,#e6b349 53%,#c98c2b 78%,#f6d17b 100%);background-size:300% 100%,100% 100%;background-position:110% 0,0 0;background-repeat:no-repeat;animation:tn-gold-shine 3.8s ease-in-out infinite}
 .tn-wordmark .tn-store{animation-delay:.18s}
 @keyframes tn-gold-shine{0%,18%{background-position:110% 0,0 0}55%,100%{background-position:-10% 0,0 0}}
