@@ -14,9 +14,9 @@ async function query(env,path){
  }catch(e){return {ok:false,error:controller.signal.aborted?'PROVIDER_TIMEOUT':e?.name==='TypeError'?'NETWORK_FETCH_FAILED':'CONNECTION_ERROR'}}finally{clearTimeout(timer)}
 }
 export async function onRequest({request,env}){
- if(new URL(request.url).origin!=='https://thenabijo.pages.dev'||!await ownerSession(request,env))return json({error:'Acceso restringido al propietario'},403);
+ if(!['https://thenabijo.pages.dev','https://thenabijostore.com'].includes(new URL(request.url).origin)||!await ownerSession(request,env))return json({error:'Acceso restringido al propietario'},403);
  if(request.method==='POST'){
-  if(request.headers.get('Origin')!=='https://thenabijo.pages.dev')return json({error:'Origen inválido'},403);
+  if((!['https://thenabijo.pages.dev','https://thenabijostore.com'].includes(new URL(request.url).origin)||request.headers.get('Origin')!==new URL(request.url).origin))return json({error:'Origen inválido'},403);
   const raw=await request.text();if(raw.length>256)return json({error:'Solicitud inválida'},400);
   let body;try{body=JSON.parse(raw)}catch{return json({error:'Solicitud inválida'},400)}
   if(body?.action==='recover-pass'){

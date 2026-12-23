@@ -5,7 +5,7 @@ import {robloxAgeGroup,robuxAmount} from '../_lib/roblox-age.js';
 const reply=(b,status=200)=>Response.json(b,{status,headers:{'Cache-Control':'private, no-store','X-Robots-Tag':'noindex, nofollow','X-Content-Type-Options':'nosniff'}});
 const safe=v=>typeof v==='string'?v.slice(0,150):typeof v==='number'||typeof v==='boolean'?v:null;
 export async function onRequestPost({request,env}){
- if(new URL(request.url).origin!=='https://thenabijo.pages.dev'||request.headers.get('Origin')!=='https://thenabijo.pages.dev'||!await ownerSession(request,env))return reply({error:'Acceso restringido.'},403);
+ if(!['https://thenabijo.pages.dev','https://thenabijostore.com'].includes(new URL(request.url).origin)||(!['https://thenabijo.pages.dev','https://thenabijostore.com'].includes(new URL(request.url).origin)||request.headers.get('Origin')!==new URL(request.url).origin)||!await ownerSession(request,env))return reply({error:'Acceso restringido.'},403);
  let b;try{const raw=await request.text();if(raw.length>512)throw Error();b=JSON.parse(raw)}catch{return reply({error:'Solicitud inválida.'},400)}
  const username=typeof b?.username==='string'?b.username.trim():'',amount=b?.amount;
  if(!/^[A-Za-z0-9_]{3,20}$/.test(username)||![100,400,800,1500,2500,4500].includes(amount))return reply({error:'Usuario o paquete inválido.'},400);

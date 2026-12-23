@@ -20,7 +20,7 @@ import {autoSchema,autoDiagnostics,tryAutoApprove,rejectAmountMismatch,sweepUnma
 import {campaignSchema,campaignAdmin,createCampaign,setCampaign,setPrizes,chooseCampaign,campaignGuard,monthlyWinners,isFlashBooyah,ensureBooyahFlash} from '../../_lib/campaigns.js';
 import {vipSchema,vipProfile,saveVip,isQueenEmail} from '../../_lib/vip.js';
 
-const ORIGIN='https://thenabijo.pages.dev';
+const ALLOWED_ORIGINS=new Set(['https://thenabijo.pages.dev','https://thenabijostore.com']);
 const TTL=15*60*1000;
 // Security decisions and counters are committed atomically in D1.
 const HOUR=3600000;
@@ -157,7 +157,7 @@ async function schema(db){
   ]);
 }
 export async function onRequest({request,env,waitUntil}){
-  if(new URL(request.url).origin!==ORIGIN)return json({error:'Origen no autorizado'},403);
+  if(!ALLOWED_ORIGINS.has(new URL(request.url).origin))return json({error:'Origen no autorizado'},403);
   if(!env.DB)return json({error:'Base de datos no configurada'},503);
   const u=await session(request,env);
   if(!u)return json({error:'Inicia sesión con Google'},401);
@@ -362,7 +362,7 @@ export async function onRequest({request,env,waitUntil}){
       const ratings=await env.DB.prepare('SELECT COUNT(*) AS total, AVG(stars) AS average FROM order_ratings').first();
       const orders=rows.results;try{const evidence=await env.DB.prepare("SELECT e.order_id,e.amount_minor FROM binance_payment_evidence e JOIN yape_orders o ON o.id=e.order_id WHERE o.payment_id LIKE 'binance:%' AND o.bank_ref='binance:'||e.provider_order_id ORDER BY o.created DESC LIMIT 100").all();const amounts=new Map(evidence.results.map(e=>[e.order_id,e.amount_minor]));for(const o of orders)if(o.payment_method==='Binance Pay')o.binance_amount_minor=amounts.get(o.id)??o.binance_amount_minor??null;}catch{}return json({orders,ratings});
     }
-    if(request.method!=='POST'||request.headers.get('Origin')!==ORIGIN)return json({error:'Solicitud no autorizada'},403);
+    if(request.method!=='POST'||request.headers.get('Origin')!==new URL(request.url).origin)return json({error:'Solicitud no autorizada'},403);
     const raw=await request.text();
     if(raw.length>720000)return json({error:'Solicitud demasiado larga'},400);
     let body;try{body=JSON.parse(raw)}catch{return json({error:'Solicitud inválida'},400)}

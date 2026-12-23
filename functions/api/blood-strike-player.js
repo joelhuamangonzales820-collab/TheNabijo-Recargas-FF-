@@ -4,7 +4,7 @@ import {validBloodId,validBloodProduct,selectBloodVerificationOffer,bloodValidat
 const reply=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
 export async function onRequestPost({request,env}){
  const origin=new URL(request.url).origin;
- if(origin!=='https://thenabijo.pages.dev'||request.headers.get('Origin')!==origin)return reply({error:'Acceso restringido.'},403);
+ if(!['https://thenabijo.pages.dev','https://thenabijostore.com'].includes(origin)||request.headers.get('Origin')!==origin)return reply({error:'Acceso restringido.'},403);
  if(!/^application\/json(?:;|$)/i.test(request.headers.get('Content-Type')||''))return reply({error:'Solicitud inválida.'},415);
  const key=credential(env.HEXZ_API_KEY);
  if(key?.mode!=='live'||!env.DB)return reply({error:'Verificador temporalmente no disponible.'},503);

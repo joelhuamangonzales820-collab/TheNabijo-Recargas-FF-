@@ -3,7 +3,7 @@ import {validMobileId,validMobileZone,verifyMobilePlayer} from '../_lib/mobile-l
 const reply=(data,status=200)=>Response.json({...data,apiVersion:5},{status,headers:{'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','X-Robots-Tag':'noindex, nofollow','X-TN-ML-Version':'5'}});
 export async function onRequestPost({request,env}){
  const origin=new URL(request.url).origin;
- if(origin!=='https://thenabijo.pages.dev'||request.headers.get('Origin')!==origin)return reply({error:'Acceso restringido.'},403);
+ if(!['https://thenabijo.pages.dev','https://thenabijostore.com'].includes(origin)||request.headers.get('Origin')!==origin)return reply({error:'Acceso restringido.'},403);
  if(!/^application\/json(?:;|$)/i.test(request.headers.get('Content-Type')||''))return reply({error:'Solicitud inválida.'},415);
  const length=request.headers.get('Content-Length');
  if(length!==null&&(!/^\d+$/.test(length)||Number(length)>1024))return reply({error:'Solicitud demasiado grande.'},413);

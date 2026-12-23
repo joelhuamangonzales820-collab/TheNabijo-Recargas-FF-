@@ -2,7 +2,7 @@ import {currentRate,binanceMinor} from '../_lib/binance-rate.js';
 import {binanceSchemaStatements,binanceSelected,markBinanceDeclared} from '../_lib/binance-state.js';
 import {ownerSession,dispatchPaidOrder,emergencyPaused,supplierSalesOpen} from './ciru.js';
 import {maintenanceEnabled} from '../_lib/maintenance.js';
-const ORIGIN='https://thenabijo.pages.dev';
+const ALLOWED_ORIGINS=new Set(['https://thenabijo.pages.dev','https://thenabijostore.com']);
 const json=(body,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','X-Robots-Tag':'noindex, nofollow'}});
 
 // Preview quotations are owned by the authenticated store customer and locked for the order window.
@@ -249,7 +249,7 @@ async function pilotStatus(env){
 }
 
 export async function onRequest({request,env}){
- if(new URL(request.url).origin!==ORIGIN)return json({error:'Origen no autorizado'},403);
+ if(!ALLOWED_ORIGINS.has(new URL(request.url).origin))return json({error:'Origen no autorizado'},403);
  if(request.method==='GET'&&new URL(request.url).searchParams.get('view')==='availability')return publicAvailability(env);
  if(request.method==='GET'&&new URL(request.url).searchParams.get('view')==='quote'){
   try{return await preview(request,env)}catch{return json({error:'No se pudo obtener una cotización vigente. No realices pagos.'},503)}
@@ -262,7 +262,7 @@ export async function onRequest({request,env}){
   return json({mode:'bridge-diagnostic',configured:/^[a-f0-9]{64}$/i.test(env.BINANCE_BRIDGE_SECRET||''),paymentsEnabled:false});
  }
  if(request.method!=='POST')return json({error:'Metodo no permitido'},405);
- if(['declare','check-preview'].includes(new URL(request.url).searchParams.get('view'))&&request.headers.get('Origin')!==ORIGIN)return json({error:'Origen no autorizado'},403);
+ if(['declare','check-preview'].includes(new URL(request.url).searchParams.get('view'))&&request.headers.get('Origin')!==new URL(request.url).origin)return json({error:'Origen no autorizado'},403);
  if(new URL(request.url).searchParams.get('view')==='declare'){try{return await declarePayment(request,env)}catch{return json({error:'No se pudo guardar la declaración. No repitas el pago.'},503)}}
  if(new URL(request.url).searchParams.get('view')==='check-preview'){try{return await checkPreview(request,env)}catch{return json({error:'No se pudo comprobar la operación. Si ya pagaste, no repitas el pago y consulta soporte.'},503)}}
  const secret=env.BINANCE_BRIDGE_SECRET||'';
