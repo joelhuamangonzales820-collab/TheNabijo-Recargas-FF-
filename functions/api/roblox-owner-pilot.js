@@ -15,7 +15,7 @@ export function pilotOutcome(o,id,pid){
  return 'needs_review';
 }
 export async function onRequestPost({request,env}){
- if(new URL(request.url).origin!=='https://thenabijo.pages.dev'||request.headers.get('Origin')!=='https://thenabijo.pages.dev'||!await ownerSession(request,env))return reply({error:'Acceso restringido.'},403);
+ if(!['https://thenabijo.pages.dev','https://thenabijostore.com'].includes(new URL(request.url).origin)||(!['https://thenabijo.pages.dev','https://thenabijostore.com'].includes(new URL(request.url).origin)||request.headers.get('Origin')!==new URL(request.url).origin)||!await ownerSession(request,env))return reply({error:'Acceso restringido.'},403);
  if(!env.DB)return reply({error:'Base de datos no disponible.'},503);
  let b;try{const raw=await request.text();if(raw.length>700)throw Error();b=JSON.parse(raw)}catch{return reply({error:'Solicitud inválida.'},400)}
  if(!['status','prepare','send'].includes(b?.action))return reply({error:'Acción inválida.'},400);
