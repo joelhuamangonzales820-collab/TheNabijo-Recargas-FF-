@@ -10,7 +10,10 @@ test('Mobile Legends: los 11 montos y los 4 pases tienen los precios aprobados',
  assert.equal((page.match(/class="availability">Próximamente/g)||[]).length,15);
 });
 test('Mobile Legends: vista de solo lectura sin checkout ni proveedor',()=>{
- assert.match(home,/<a href="\/mobile-legends\.html" class="tn-game-card tn-game-coming tn-game-mobile-legends"/);
+ const mobileCard=home.match(/<a href="\/mobile-legends\.html" class="tn-game-card tn-game-mobile-legends"[^>]*>[\s\S]*?<\/a>/)?.[0];
+ assert.ok(mobileCard);
+ assert.match(mobileCard,/<span class="tn-game-cta">Seleccionar juego/);
+ assert.doesNotMatch(mobileCard,/Próximamente|Ver catálogo|tn-game-coming/);
  assert.match(home,/<div class="tn-game-card tn-game-coming tn-game-ea-fc">/);
  assert.match(page,/pagos aún no están habilitados/);
  assert.doesNotMatch(page,/<(?:form|button)\b|\/api\/|yape-checkout/i);
