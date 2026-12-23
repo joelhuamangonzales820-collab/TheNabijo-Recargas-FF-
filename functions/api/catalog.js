@@ -165,6 +165,11 @@ await db.batch([
  db.prepare("UPDATE catalog SET active=0 WHERE (id=(SELECT product_id FROM catalog_units WHERE sku='evo-token-1000') OR lower(trim(name))='1000 fragmentos evolutivos') AND NOT EXISTS(SELECT 1 FROM catalog_migrations WHERE name='ff-retire-1000-fragments-dec22-v1')"),
  db.prepare("INSERT OR IGNORE INTO catalog_migrations(name) VALUES('ff-retire-1000-fragments-dec22-v1')")
 ]);
+// Dec 23: owner requested updating only the retail price of 572 diamonds.
+await db.batch([
+ db.prepare("UPDATE catalog SET cents=1520,old=CASE WHEN old>1520 THEN old ELSE 0 END WHERE id=3 AND lower(trim(name))='572 diamantes' AND NOT EXISTS(SELECT 1 FROM catalog_migrations WHERE name='ff-572-price-1520-dec23-v1')"),
+ db.prepare("INSERT OR IGNORE INTO catalog_migrations(name) SELECT 'ff-572-price-1520-dec23-v1' WHERE EXISTS(SELECT 1 FROM catalog WHERE id=3 AND lower(trim(name))='572 diamantes')")
+]);
 return (await db.prepare('SELECT c.*,g.category AS saved_category,u.sku,u.min_qty,u.max_qty FROM catalog c LEFT JOIN catalog_categories g ON g.product_id=c.id LEFT JOIN catalog_units u ON u.product_id=c.id ORDER BY c.id').all()).results.map(p=>({...p,category:effectiveCategory(p),unit:['evo-token','evo-crate'].includes(p.sku)}))}
 export async function onRequestGet({env}){
  try{
