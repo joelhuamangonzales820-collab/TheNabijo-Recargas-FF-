@@ -21,7 +21,7 @@ export async function adminRolesRoute(request,env,u){
   const rows=await env.DB.prepare('SELECT email,granted_at FROM store_admins WHERE email<>? ORDER BY granted_at DESC,email').bind(owner).all();
   return json({owner,admins:rows.results});
  }
- if(request.method!=='POST'||request.headers.get('Origin')!=='https://thenabijo.pages.dev')return json({error:'Solicitud no autorizada'},403);
+ if(request.method!=='POST'||(!['https://thenabijo.pages.dev','https://thenabijostore.com'].includes(new URL(request.url).origin)||request.headers.get('Origin')!==new URL(request.url).origin))return json({error:'Solicitud no autorizada'},403);
  const raw=await request.text();if(raw.length>1500)return json({error:'Solicitud demasiado larga'},400);
  let b;try{b=JSON.parse(raw)}catch{return json({error:'Solicitud inválida'},400)}
  const email=normalizeAdminEmail(b?.email);
