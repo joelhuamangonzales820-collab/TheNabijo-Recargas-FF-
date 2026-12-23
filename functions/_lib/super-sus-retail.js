@@ -1,10 +1,10 @@
 // Owner-approved Super Sus retail prices, in integer PEN cents. No provider credentials.
 const entries=[
- ["128 Goldstar","128 Goldstar",280,"goldstar"],
- ["395 Goldstar","395 Goldstar",830,"goldstar"],
- ["670 Goldstar","670 Goldstar",1390,"goldstar"],
- ["1360 Goldstar","1,360 Goldstar",2800,"goldstar"],
- ["2760 Goldstar","2,760 Goldstar",5790,"goldstar"],
+ ["128 Goldstar","128 Goldstar",265,"goldstar"],
+ ["395 Goldstar","395 Goldstar",790,"goldstar"],
+ ["670 Goldstar","670 Goldstar",1320,"goldstar"],
+ ["1360 Goldstar","1,360 Goldstar",2650,"goldstar"],
+ ["2760 Goldstar","2,760 Goldstar",5300,"goldstar"],
  ["7000 Goldstar","7,000 Goldstar",12700,"goldstar"],
  ["Weekly Card","Tarjeta semanal",350,"membership"],
  ["Monthly Card","Tarjeta mensual",3500,"membership"],

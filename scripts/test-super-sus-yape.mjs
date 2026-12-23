@@ -1,14 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {superSusYapeGate,superSusYapeQuote,SUPER_SUS_YAPE_READY} from '../functions/_lib/super-sus-yape.js';
-const body={game:'super-sus',product:'128 Goldstar',playerId:'186287734',expectedBaseCents:280};
-test('preview is a canonical server quote without payable data',()=>{const r=superSusYapeGate({...body,preview:true});assert.equal(r.status,200);assert.equal(r.body.cents,280);assert.equal(r.body.checkoutEnabled,false);assert.equal(r.body.preview,true);for(const k of ['receiver','orderId','qr','code','expires'])assert.equal(Object.hasOwn(r.body,k),false)});
+const body={game:'super-sus',product:'128 Goldstar',playerId:'186287734',expectedBaseCents:265};
+test('preview is a canonical server quote without payable data',()=>{const r=superSusYapeGate({...body,preview:true});assert.equal(r.status,200);assert.equal(r.body.cents,265);assert.equal(r.body.checkoutEnabled,false);assert.equal(r.body.preview,true);for(const k of ['receiver','orderId','qr','code','expires'])assert.equal(Object.hasOwn(r.body,k),false)});
 test('live start is always blocked pending delivery',()=>{assert.equal(SUPER_SUS_YAPE_READY,false);for(const extra of [{},{preview:false},{preview:'true'},{checkoutEnabled:true}])assert.equal(superSusYapeGate({...body,...extra}).status,409)});
-test('reject wrong price or unconfigured product',()=>{for(const extra of [{expectedBaseCents:1},{expectedBaseCents:'280'},{product:'Free Fire'},{playerId:'abc'}])assert.equal(superSusYapeQuote({...body,...extra}),null)});
+test('reject wrong price or unconfigured product',()=>{for(const extra of [{expectedBaseCents:1},{expectedBaseCents:'265'},{product:'Free Fire'},{playerId:'abc'}])assert.equal(superSusYapeQuote({...body,...extra}),null)});
 test('Free Fire remains outside Super Sus gate',()=>{assert.equal(superSusYapeGate({game:'free-fire'}),null)});
 
 import {susId,susProduct,isSusId,susQuote} from '../functions/_lib/super-sus-delivery.js';
-test('Super Sus uses distinct fixed positive order IDs',()=>{assert.equal(susId('128 Goldstar'),900001);assert.equal(susProduct(900001).cents,280);assert.equal(isSusId(1),false);assert.equal(susId('unknown'),null)});
+test('Super Sus uses distinct fixed positive order IDs',()=>{assert.equal(susId('128 Goldstar'),900001);assert.equal(susProduct(900001).cents,265);assert.equal(isSusId(1),false);assert.equal(susId('unknown'),null)});
 test('quote rejects no stock, insufficient balance, ambiguous products and losses',()=>{const p=susProduct(900001),item={name:'Super Sus 128 Goldstar',family_id:'super-sus',region:'GLOBAL',requires_target:true,target_fields:['player_id'],product_id:'sus-test',currency:'USD',in_stock:true,min_quantity:1,max_quantity:1,price:'0.5000'};assert.equal(susQuote([item],10000,p,35000).cost,175);assert.equal(susQuote([item],1,p,35000),null);assert.equal(susQuote([item,item],10000,p,35000),null);assert.equal(susQuote([{...item,price:'1.0000'}],10000,p,35000),null);assert.equal(susQuote([{...item,in_stock:false}],10000,p,35000),null)});
 
 import {susMode} from '../functions/_lib/super-sus-delivery.js';

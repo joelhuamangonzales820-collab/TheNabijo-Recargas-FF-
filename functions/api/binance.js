@@ -19,6 +19,22 @@ async function customerSession(request,env){
  }catch{return null}
 }
 
+// Public method status exposes no receiver, credentials, order information or bridge timestamps.
+// The real quote still repeats all checks, including the live supplier check.
+async function publicAvailability(env){
+ if(!env.DB||env.BINANCE_PUBLIC_ENABLED!=='true')return json({available:false});
+ try{
+  const [bridge,short,paused,emergency,maintenance]=await Promise.all([
+   env.DB.prepare('SELECT reported_at FROM binance_bridge_state WHERE id=1').first(),
+   env.DB.prepare('SELECT reported_at FROM binance_short_note_bridge WHERE id=1').first(),
+   env.DB.prepare('SELECT paused FROM store_sales_pause WHERE id=1').first(),
+   env.DB.prepare('SELECT paused FROM ciru_emergency_pause WHERE id=1').first(),
+   env.DB.prepare('SELECT enabled FROM store_maintenance WHERE id=1').first()
+  ]);
+  const now=Date.now();
+  return json({available:!!(bridge&&short&&now-bridge.reported_at<90000&&now-short.reported_at<90000&&paused?.paused!==1&&emergency?.paused!==1&&maintenance?.enabled!==1)});
+ }catch{return json({available:false});}
+}
 async function preview(request,env){
  if(!env.DB)return json({error:'Cotización no disponible.'},503);
  const u=await customerSession(request,env);
@@ -234,6 +250,7 @@ async function pilotStatus(env){
 
 export async function onRequest({request,env}){
  if(new URL(request.url).origin!==ORIGIN)return json({error:'Origen no autorizado'},403);
+ if(request.method==='GET'&&new URL(request.url).searchParams.get('view')==='availability')return publicAvailability(env);
  if(request.method==='GET'&&new URL(request.url).searchParams.get('view')==='quote'){
   try{return await preview(request,env)}catch{return json({error:'No se pudo obtener una cotización vigente. No realices pagos.'},503)}
  }

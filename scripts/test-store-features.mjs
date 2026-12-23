@@ -45,7 +45,8 @@ test('Super Sus: 11 active prices, retired slot preserved and no supplier secret
  assert.equal(rows.length,11);
  assert.ok(!rows.some(p=>p.id===900009));
  assert.equal(superSusRetail([],{includeRetired:true}).find(p=>p.id===900009).name,'Paquete regalo 1+1');
- assert.equal(rows.find(p=>p.name==='128 Goldstar').cents,280);
+ assert.equal(rows.find(p=>p.name==='128 Goldstar').cents,265);
+ assert.deepEqual(rows.filter(p=>p.category==='goldstar').map(p=>p.cents),[265,790,1320,2650,5300,12700]);
  assert.equal(rows.find(p=>p.name==='128 Goldstar').available,true);
  assert.equal(rows.find(p=>p.name==='7,000 Goldstar').cents,12700);
  assert.equal(rows.find(p=>p.name==='7,000 Goldstar').available,false);

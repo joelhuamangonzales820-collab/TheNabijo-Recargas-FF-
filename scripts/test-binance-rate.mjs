@@ -22,6 +22,10 @@ test('every game uses the shared estimate; price display does not change integer
   const html=readFileSync(new URL('../'+f,import.meta.url),'utf8');
   assert.ok(html.includes('/assets/usdt-prices.js?v=1'));assert.ok(html.includes('data-usdt-note'));
  }
+ const checkoutUI=readFileSync(new URL('../assets/yape-checkout.js',import.meta.url),'utf8');
+ assert.ok(checkoutUI.includes('TNPrice.set(totalPrice,o.cents)'));
+ assert.ok(checkoutUI.includes('TNPrice.set(estimate,o.cents)'));
+ assert.ok(checkoutUI.includes('renderBinancePreview(o)'));
  const checkout=readFileSync(new URL('../functions/api/binance.js',import.meta.url),'utf8');
  assert.ok(checkout.includes('binanceMinor(order.cents,fx.rate)'));
  const code=readFileSync(new URL('../assets/usdt-prices.js',import.meta.url),'utf8');
@@ -35,4 +39,14 @@ test('every game uses the shared estimate; price display does not change integer
   window.TNPrice.set(price,3000,'S/ 30.00');assert.equal(price.child.textContent,'≈ '+(binanceMinor(3000,3.48)/100).toFixed(2)+' USDT');
   window.TNPrice.set(price,null,'No disponible');assert.equal(price.child,null);
  });
+});
+
+
+import {onRequest as binanceRequest} from '../functions/api/binance.js';
+test('Binance public readiness exposes only availability and fails closed when disabled, stale or paused',async()=>{
+ const request=new Request('https://thenabijo.pages.dev/api/binance?view=availability');
+ const db=(stale=false,paused=false)=>({batch:async()=>[],prepare(sql){return {async run(){return {}},async first(){if(sql.includes('reported_at'))return {reported_at:Date.now()-(stale?100000:1000)};if(sql.includes('store_sales_pause'))return {paused:paused?1:0};return {paused:0,enabled:0}}}}});
+ for(const [config,expected] of [[{BINANCE_PUBLIC_ENABLED:'false',DB:db()},false],[{BINANCE_PUBLIC_ENABLED:'true',DB:db()},true],[{BINANCE_PUBLIC_ENABLED:'true',DB:db(true)},false],[{BINANCE_PUBLIC_ENABLED:'true',DB:db(false,true)},false],[{BINANCE_PUBLIC_ENABLED:'true'},false]]){
+  const r=await binanceRequest({request,env:config});assert.deepEqual(await r.json(),{available:expected});
+ }
 });
