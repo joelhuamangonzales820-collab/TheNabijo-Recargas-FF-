@@ -5,7 +5,7 @@ const entries=[
  ["670 Goldstar","670 Goldstar",1390,"goldstar"],
  ["1360 Goldstar","1,360 Goldstar",2800,"goldstar"],
  ["2760 Goldstar","2,760 Goldstar",5790,"goldstar"],
- ["7000 Goldstar","7,000 Goldstar",14000,"goldstar"],
+ ["7000 Goldstar","7,000 Goldstar",12700,"goldstar"],
  ["Weekly Card","Tarjeta semanal",350,"membership"],
  ["Monthly Card","Tarjeta mensual",3500,"membership"],
  ["1+1 Gift Pack","Paquete regalo 1+1",1100,"membership"],

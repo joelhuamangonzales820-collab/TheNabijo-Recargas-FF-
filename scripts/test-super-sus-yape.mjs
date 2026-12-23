@@ -35,3 +35,13 @@ test('gift pack retired without renumbering any other package',()=>{
  assert.equal(susProduct(900010).name,'SuperPass');
  assert.equal(new Set(products.map(p=>p.id)).size,11);
 });
+
+
+test("7000 Goldstar is S/127 with an 8% minimum margin; other packages keep 10%",()=>{
+ const p=susProduct(900006), item={name:"Super Sus 7000 Goldstar",family_id:"super-sus",region:"GLOBAL",requires_target:true,target_fields:["player_id"],product_id:"sus-7000",currency:"USD",in_stock:true,min_quantity:1,max_quantity:1,price:"33.1657"};
+ assert.equal(p.cents,12700);
+ assert.equal(susQuote([item],500000,p,35000).cost,11608);
+ assert.equal(susQuote([{...item,price:"33.4000"}],500000,p,35000),null);
+ const small=susProduct(900001);
+ assert.equal(susQuote([{...item,name:"Super Sus 128 Goldstar",price:"0.7500"}],500000,small,35000),null);
+});

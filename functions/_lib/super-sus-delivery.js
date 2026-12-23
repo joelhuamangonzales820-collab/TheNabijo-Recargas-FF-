@@ -6,12 +6,14 @@ export const isSusId=id=>Number.isSafeInteger(id)&&id>=SUS_BASE&&id<SUS_BASE+12;
 export const susProduct=id=>isSusId(id)?superSusRetail([],{includeRetired:true}).find(p=>p.id===id)||null:null;
 export function susId(name){return superSusRetail([]).find(p=>p.name===name)?.id??null}
 const usd=v=>typeof v==='string'&&/^\d{1,8}\.\d{4}$/.test(v)?Number(v.replace('.','')):null;
+// Owner-approved 8% minimum gross margin only on the 7,000 Goldstar package; retain 10% elsewhere.
+const susCostLimit=product=>Math.floor(product.cents*(product.id===900006?92:90)/100);
 export function susQuote(items,balance,product,rate){
  const pid=superSusVerificationProduct(items,product.name);
  const p=pid&&items.find(x=>x.product_id===pid);
  if(!p||p.currency!=='USD'||p.in_stock!==true||p.min_quantity!==1||p.max_quantity!==1)return null;
  const cost=hexzCost(p.price,rate),units=usd(p.price);
- if(!cost||!units||balance===null||balance<units||cost>Math.floor(product.cents*.9))return null;
+ if(!cost||!units||balance===null||balance<units||cost>susCostLimit(product))return null;
  return {pid,cost,rate};
 }
 export async function susSchema(db){
@@ -50,7 +52,7 @@ export async function susPreflightDetail(env,product,id,rate=null){
  const cost=hexzCost(p.price,fx),units=usd(p.price);
  if(!cost||!units)return {error:'PRICE'};
  if(usd(balance.data.available_balance)<units)return {error:'BALANCE'};
- if(cost>Math.floor(product.cents*.9))return {error:'MARGIN'};
+ if(cost>susCostLimit(product))return {error:'MARGIN'};
  const q=susQuote(catalog.data.items,usd(balance.data.available_balance),product,fx);
  if(!q)return {error:'OFFER'};
  const quote={...q,key};
