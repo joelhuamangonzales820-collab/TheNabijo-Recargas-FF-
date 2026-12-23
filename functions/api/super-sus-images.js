@@ -34,7 +34,7 @@ export async function onRequest({request,env}){
   return new Response(request.method==='HEAD'?null:item.body,{headers:{...headers,'Content-Type':type}})}catch{return json({error:'Imagen no disponible.'},503)}
  }
  if(request.method!=='POST')return json({error:'Método no permitido.'},405);
- if(request.headers.get('Origin')!=='https://thenabijo.pages.dev'||url.origin!=='https://thenabijo.pages.dev'||!await ownerSession(request,env))return json({error:'Solo el propietario puede subir imágenes.'},403);
+ if((!['https://thenabijo.pages.dev','https://thenabijostore.com'].includes(new URL(request.url).origin)||request.headers.get('Origin')!==new URL(request.url).origin)||!['https://thenabijo.pages.dev','https://thenabijostore.com'].includes(url.origin)||!await ownerSession(request,env))return json({error:'Solo el propietario puede subir imágenes.'},403);
  const type=request.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase();
  if(!types.has(type))return json({error:'Usa PNG, JPG o WEBP.'},415);
  const length=request.headers.get('Content-Length');
