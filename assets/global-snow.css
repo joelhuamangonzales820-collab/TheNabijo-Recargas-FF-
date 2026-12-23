@@ -1,0 +1,55 @@
+/* TheNabijo Store — shared falling snow for every HTML screen.
+   Two low-cost, noninteractive layers; their tiles loop without jumps. */
+html[data-tn-global-snow]::before,
+html[data-tn-global-snow]::after {
+  content: "";
+  position: fixed;
+  pointer-events: none !important;
+  z-index: 3;
+  background-repeat: repeat;
+  will-change: transform;
+}
+html[data-tn-global-snow]::before {
+  inset: -280px -160px 0;
+  opacity: .62;
+  background-image:
+    radial-gradient(circle at 14px 28px, #fff 0 1px, transparent 2px),
+    radial-gradient(circle at 93px 67px, #d8edff 0 1.5px, transparent 2.5px),
+    radial-gradient(circle at 39px 176px, #fff 0 1.2px, transparent 2.2px),
+    radial-gradient(circle at 119px 229px, #f5faff 0 .8px, transparent 1.8px);
+  background-size: 150px 260px;
+  animation: tn-global-snow-far 17s linear infinite;
+}
+html[data-tn-global-snow]::after {
+  inset: -350px -250px 0;
+  opacity: .40;
+  background-image:
+    radial-gradient(circle at 42px 67px, #fff 0 2px, transparent 3.3px),
+    radial-gradient(circle at 183px 184px, #d8edff 0 1.4px, transparent 2.6px),
+    radial-gradient(circle at 81px 285px, #fff 0 1.7px, transparent 3px);
+  background-size: 240px 330px;
+  animation: tn-global-snow-near 25s linear infinite;
+}
+@keyframes tn-global-snow-far {
+  from { transform: translate3d(0, 0, 0); }
+  to { transform: translate3d(150px, 260px, 0); }
+}
+@keyframes tn-global-snow-near {
+  from { transform: translate3d(0, 0, 0); }
+  to { transform: translate3d(-240px, 330px, 0); }
+}
+/* Avoid duplicating the legacy Christmas snow on previously themed pages. */
+html[data-tn-global-snow]:has(link[href*="/assets/christmas.css"]) body::before,
+html[data-tn-global-snow]:has(link[href*="/assets/christmas.css"]) body::after {
+  content: none !important;
+  display: none !important;
+  animation: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-tn-global-snow]::before,
+  html[data-tn-global-snow]::after {
+    animation: none !important;
+    transform: none !important;
+    will-change: auto;
+  }
+}

@@ -1,3 +1,4 @@
+import {withSiteSnow} from './_lib/site-snow.js';
 import {closedSession} from './_lib/account-closure.js';
 import {maintenanceEnabled} from './_lib/maintenance.js';
 import {ownerSession} from './api/ciru.js';
@@ -21,11 +22,11 @@ export async function onRequest(context){
  if(!active||await ownerSession(request,env)){
   const response=await next();
   if(response.headers.get('Content-Type')?.includes('text/html')){
-   const copy=new Response(response.body,response);copy.headers.set('Cache-Control','private, no-store, max-age=0');copy.headers.set('X-Frame-Options','DENY');copy.headers.set('X-Content-Type-Options','nosniff');if(path!=='/'&&path!=='/index.html')copy.headers.set('X-Robots-Tag','noindex, nofollow');if(!copy.headers.has('Referrer-Policy'))copy.headers.set('Referrer-Policy','strict-origin-when-cross-origin');return copy;
+   const copy=new Response(response.body,response);copy.headers.set('Cache-Control','private, no-store, max-age=0');copy.headers.set('X-Frame-Options','DENY');copy.headers.set('X-Content-Type-Options','nosniff');if(path!=='/'&&path!=='/index.html')copy.headers.set('X-Robots-Tag','noindex, nofollow');if(!copy.headers.has('Referrer-Policy'))copy.headers.set('Referrer-Policy','strict-origin-when-cross-origin');return withSiteSnow(request,copy);
   }
   return response;
  }
  if(path.startsWith('/api/'))return Response.json(unavailable?{error:'Servicio temporalmente no disponible. No realices pagos.',unavailable:true}:{error:'Tienda en mantenimiento. No realices pagos.',maintenance:true},{status:503,headers});
  const notice=unavailable?page.replace('TheNabijo Store | Mantenimiento','TheNabijo Store | Servicio no disponible').replace('Estamos en mantenimiento','Servicio temporalmente no disponible').replace('Vuelve más adelante.','No se pudo conectar con el servicio. No realices pagos por ahora.'):page;
- return new Response(method==='HEAD'?null:notice,{status:503,headers:{...headers,'Content-Type':'text/html; charset=utf-8'}});
+ return withSiteSnow(request,new Response(method==='HEAD'?null:notice,{status:503,headers:{...headers,'Content-Type':'text/html; charset=utf-8'}}));
 }
