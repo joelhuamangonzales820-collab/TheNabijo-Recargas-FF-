@@ -1,6 +1,6 @@
 import {credential,read} from './hexz.js';
 import {validMobileId,validMobileZone,verifyMobilePlayer} from '../_lib/mobile-legends-player.js';
-const reply=(data,status=200)=>Response.json({...data,apiVersion:4},{status,headers:{'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','X-Robots-Tag':'noindex, nofollow','X-TN-ML-Version':'4'}});
+const reply=(data,status=200)=>Response.json({...data,apiVersion:5},{status,headers:{'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','X-Robots-Tag':'noindex, nofollow','X-TN-ML-Version':'5'}});
 export async function onRequestPost({request,env}){
  const origin=new URL(request.url).origin;
  if(origin!=='https://thenabijo.pages.dev'||request.headers.get('Origin')!==origin)return reply({error:'Acceso restringido.'},403);

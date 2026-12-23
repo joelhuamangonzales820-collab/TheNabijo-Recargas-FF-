@@ -49,6 +49,21 @@ function mobileVerificationOffers(items,id,zone){
 export function selectMobileVerificationOffer(items,id,zone){
  return mobileVerificationOffers(items,id,zone)[0]??null;
 }
+// Accept documented rows plus common catalog envelopes, with strict offer filtering below.
+function catalogPage(data){
+ const sources=[data,data?.data,data?.catalog,data?.data?.catalog];
+ for(const source of sources){
+  if(!source||typeof source!=='object')continue;
+  const items=Array.isArray(source)?source:Array.isArray(source.items)?source.items:Array.isArray(source.products)?source.products:null;
+  if(!items)continue;
+  const next=source.pagination?.next_cursor??source.pagination?.nextCursor??source.next_cursor??source.nextCursor??data?.pagination?.next_cursor??data?.next_cursor??null;
+  if(next!==null&&next!==''&&(typeof next!=='string'||next.length>1024))return {items,next:null,incomplete:true};
+  return {items,next:next||null,incomplete:false};
+ }
+ return null;
+}
+const exactFive=p=>/^5\s*(?:diamantes|diamonds)?$/i.test(String(p?.name||'').trim().replace(/^Mobile\s*Legends(?:\s*[:–-]?\s*Bang\s*Bang)?\s*[:–-]?\s*/i,''));
+
 export function mobileValidationResult(data,pid){
  const fallback={status:'unverified',reason:'unexpected_response'};
  // HEXZ validators may omit success/product_id; the authenticated request itself binds the product.
@@ -68,20 +83,35 @@ export function mobileValidationResult(data,pid){
  return fallback;
 }
 export async function verifyMobilePlayer(lookup,id,zone){
- // Prefer the specific Global family, then name search when the catalog is incomplete or lacks a matching product.
- const catalogs=[];
- let offers=[];
- for(const path of [MOBILE_CATALOG_PATH,MOBILE_SEARCH_PATH]){
-  const catalog=await lookup(path);
-  catalogs.push(catalog);
-  if(!catalog.ok||!Array.isArray(catalog.data?.items)||catalog.data.pagination?.next_cursor)continue;
-  offers=mobileVerificationOffers(catalog.data.items,id,zone);
-  if(offers.length)break;
+ // Look at compatible rows even when more pages exist. Verification is read-only;
+ // a confirmed Global offer on a partial page is safe to use for account lookup.
+ let offers=[],complete=false,received=false,shapeFound=false,rows=[];
+ let requests=0;
+ for(const base of [MOBILE_CATALOG_PATH,MOBILE_SEARCH_PATH]){
+  let cursor=null;const used=new Set();
+  for(let page=0;page<3&&requests<4;page++){
+   requests++;
+   const path=base+(cursor?'&cursor='+encodeURIComponent(cursor):'');
+   const catalog=await lookup(path);
+   if(!catalog.ok)break;
+   received=true;
+   const parsed=catalogPage(catalog.data);
+   if(!parsed)break;
+   shapeFound=true;
+   rows.push(...parsed.items);
+   offers=mobileVerificationOffers(rows,id,zone);
+   const five=offers.find(offer=>rows.some(p=>p?.product_id===offer.productId&&exactFive(p)));
+   if(five){offers=[five,...offers.filter(p=>p.productId!==five.productId)];break;}
+   if(!parsed.next){if(!parsed.incomplete)complete=true;break;}
+   if(used.has(parsed.next))break;
+   used.add(parsed.next);cursor=parsed.next;
+  }
+  if(offers.some(offer=>rows.some(p=>p?.product_id===offer.productId&&exactFive(p))))break;
+  if(offers.length&&complete)break;
  }
  if(!offers.length){
-  const complete=catalogs.some(c=>c.ok&&Array.isArray(c.data?.items)&&!c.data.pagination?.next_cursor);
   if(complete)return {http:200,body:{status:'unverified',reason:'no_compatible_offer'}};
-  return {http:503,body:{error:'No se pudo consultar el catálogo de verificación.',reason:catalogs.some(c=>c.ok)?'catalog_incomplete':'catalog_connection'}};
+  return {http:503,body:{error:'No se pudo completar el catálogo de verificación.',reason:shapeFound?'catalog_pagination':received?'catalog_shape':'catalog_connection'}};
  }
  let outcome={status:'unverified',reason:'could_not_check'};
  // At most two lookups; retry a different compatible offer only for unsupported or nameless responses.

@@ -23,7 +23,7 @@ test('Mobile Legends: verificación de cuenta sin checkout',()=>{
  assert.match(page,/id="ml-submit" disabled>Verificar cuenta/);
  assert.doesNotMatch(page,/\/api\/.*(?:orders|checkout|yape)|yape-checkout|class="availability"/i);
  assert.match(page,/MOBA · 5 vs 5/);
- assert.deepEqual([...page.matchAll(/<script\b[^>]*src="([^"]+)"[^>]*>/g)].map(m=>m[1]),['/assets/usdt-prices.js?v=1','/assets/mobile-legends-player.js?v=4']);
+ assert.deepEqual([...page.matchAll(/<script\b[^>]*src="([^"]+)"[^>]*>/g)].map(m=>m[1]),['/assets/usdt-prices.js?v=1','/assets/mobile-legends-player.js?v=5']);
  assert.equal((page.match(/<script\b/g)||[]).length,2);
  assert.equal((page.match(/<img\b/g)||[]).length,17);
 });
@@ -109,5 +109,31 @@ test('Recurre a la búsqueda por nombre si la familia no devuelve ofertas compat
   return {ok:true,data:{status:'valid',player:{name:'Jugador de prueba'}}};
  },'12345678','0012');
  assert.deepEqual(paths,[MOBILE_CATALOG_PATH,MOBILE_SEARCH_PATH,'/api/v1/player/validate']);
+ assert.equal(r.body.status,'valid');
+});
+
+test('Usa el producto de 5 diamantes aunque la página tenga un cursor posterior',async()=>{
+ const five={...offer,name:'5 Diamantes',product_id:'five'};
+ const paths=[];
+ const r=await verifyMobilePlayer(async(path,body)=>{
+  paths.push(path);
+  if(path===MOBILE_CATALOG_PATH)return {ok:true,data:{data:{products:[five],pagination:{next_cursor:'next'}}}};
+  assert.equal(body.product_id,'five');
+  return {ok:true,data:{status:'valid',player:{name:'Jugador de prueba'}}};
+ },'12345678','0012');
+ assert.deepEqual(paths,[MOBILE_CATALOG_PATH,'/api/v1/player/validate']);
+ assert.equal(r.body.status,'valid');
+});
+test('Lee el cursor cuando el producto confirmado se encuentra en una página posterior',async()=>{
+ const five={...offer,name:'5 Diamantes',product_id:'five'};
+ const paths=[];
+ const r=await verifyMobilePlayer(async(path,body)=>{
+  paths.push(path);
+  if(path===MOBILE_CATALOG_PATH)return {ok:true,data:{items:[offer],pagination:{next_cursor:'abc-12+/='}}};
+  if(path===MOBILE_CATALOG_PATH+'&cursor=abc-12%2B%2F%3D')return {ok:true,data:{items:[five]}};
+  assert.equal(body.product_id,'five');
+  return {ok:true,data:{status:'valid',player:{name:'Jugador de prueba'}}};
+ },'12345678','0012');
+ assert.deepEqual(paths,[MOBILE_CATALOG_PATH,MOBILE_CATALOG_PATH+'&cursor=abc-12%2B%2F%3D','/api/v1/player/validate']);
  assert.equal(r.body.status,'valid');
 });
