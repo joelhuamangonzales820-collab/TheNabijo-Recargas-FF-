@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 Disallow: /api/
-Sitemap: https://thenabijo.pages.dev/sitemap.xml
+Sitemap: https://thenabijostore.com/sitemap.xml
