@@ -47,12 +47,11 @@ function mount(){
 function openAI(){petControls?.interrupt();mount();if(!dialog.open)dialog.showModal()}
 window.TNNabijoAI={open:openAI};
 
-/* The floating assistant can be dragged and also plays gently while the store is idle. */
+/* Free-roaming robot with a recurring action loop and manual drag/tap controls. */
 function mountFloating(){
  if(document.getElementById('tn-ai-float'))return;
  const launch=btn(undefined,'tn-ai-float');launch.id='tn-ai-float';
- launch.setAttribute('aria-label','Abrir Nabijo IA');launch.setAttribute('aria-haspopup','dialog');
- launch.title='Nabijo IA · arrastra para mover';
+ launch.setAttribute('aria-label','Abrir Nabijo IA');launch.setAttribute('aria-haspopup','dialog');launch.title='Nabijo IA · arrastra para mover';
  const robot=el('img');robot.src='/assets/nabijo-ai-robot.webp';robot.alt='';robot.width=68;robot.height=68;robot.draggable=false;
  launch.append(robot,el('span','Nabijo IA','tn-ai-float-name'));document.body.append(launch);
  const bubble=el('div',undefined,'tn-ai-pet-bubble');bubble.id='tn-ai-pet-bubble';bubble.hidden=true;
@@ -60,22 +59,27 @@ function mountFloating(){
  const key='tn.nabijo-ai.position.v1',playKey='tn.nabijo-ai.play.v1',clamp=(n,min,max)=>Math.min(Math.max(n,min),max);
  const random=(min,max)=>min+Math.random()*(max-min),reduced=matchMedia('(prefers-reduced-motion: reduce)');
  const jokes=[
-  '¿Por qué el robot nunca llega tarde? ¡Tiene el reloj integrado! 🤖',
-  'Mi puntería es de diamante… ¡pero mis chistes son de bronce! 😂',
   '¿Qué le dice un diamante a otro? ¡Brillas demasiado, colega! 💎',
+  'Mi puntería es de diamante… ¡pero mis chistes son de bronce! 😂',
   '¿Qué hace un gamer cuando tiene frío? ¡Sube los gráficos! 🎮',
   '¡Alerta de lag! Mis piernas están instalando una actualización. 😅',
   '¿Por qué el robot fue a la escuela? ¡Para aprender a tener clase! 🤖',
   'Mi deporte favorito es saltar… ¡los anuncios! 😄',
   '¿Sabías que tengo un corazón de oro? Bueno… y algunos circuitos. ✨',
   'Si ves que salto, no te asustes. ¡Estoy celebrando que llegaste! 🎉',
-  '¿Qué hace un robot cuando se ríe? ¡JA-JA-JA.exe! 😂'
+  '¿Qué hace un robot cuando se ríe? ¡JA-JA-JA.exe! 😂',
+  '¡Mira mi voltereta! ¿Cuántos puntos me das? 🌟',
+  '¿Por qué el gamer llevó una escalera? ¡Para subir de nivel! 😎',
+  '¿El secreto de mi equilibrio? ¡Un chip y mucha paciencia! 🤖',
+  '¿Escuchaste ese ruido? Me estoy cargando de alegría. ⚡',
+  '¿Por qué el robot no se pierde? ¡Tiene un mapa de bits! 😄'
  ];
- let position=null,drag=null,suppressClick=false,paused=false,hovering=false,lastInteraction=Date.now(),manualUntil=0,jokeIndex=0;
- let playTimer=null,settleTimer=null,bubbleTimer=null,roaming=false,toggle=null;
- // Start each visit at a different joke, then avoid repeats until the list cycles.
+ let position=null,drag=null,suppressClick=false,mode='auto',step=0,jokeIndex=0,toggle=null;
+ let roaming=false,moveUntil=0,bubbleUntil=0,nextActionAt=Date.now()+1300,manualUntil=0,lastInteraction=0;
  const firstJoke=Math.floor(Math.random()*jokes.length);
- try{const stored=JSON.parse(localStorage.getItem(key)||'null');if(stored&&Number.isFinite(stored.x)&&Number.isFinite(stored.y))position={x:clamp(stored.x,0,1),y:clamp(stored.y,0,1)};paused=localStorage.getItem(playKey)==='paused'}catch{}
+ try{const stored=JSON.parse(localStorage.getItem(key)||'null');if(stored&&Number.isFinite(stored.x)&&Number.isFinite(stored.y))position={x:clamp(stored.x,0,1),y:clamp(stored.y,0,1)};const pref=localStorage.getItem(playKey);if(pref==='paused'||pref==='active')mode=pref}catch{}
+ const motionClasses=['tn-ai-roaming','tn-ai-hopping','tn-ai-rolling','tn-ai-rolling-left','tn-ai-wandering'];
+ function allowed(){return mode!=='paused'&&(!reduced.matches||mode==='active')}
  function bounds(){
   const w=document.documentElement.clientWidth||window.innerWidth,h=window.innerHeight;
   const r=launch.getBoundingClientRect(),pad=8;
@@ -87,77 +91,88 @@ function mountFloating(){
   position={x:b.right===b.left?0:(left-b.left)/(b.right-b.left),y:b.bottom===b.top?0:(top-b.top)/(b.bottom-b.top)};
   if(save)try{localStorage.setItem(key,JSON.stringify(position))}catch{}
  }
- function hideBubble(){clearTimeout(bubbleTimer);bubble.hidden=true}
+ function hideBubble(){bubble.hidden=true;bubbleUntil=0}
  function showBubble(message){
   hideBubble();bubble.textContent=message;bubble.hidden=false;
   const r=launch.getBoundingClientRect(),br=bubble.getBoundingClientRect(),w=document.documentElement.clientWidth||window.innerWidth,h=window.innerHeight;
-  const above=r.top>=br.height+14,top=above?r.top-br.height-8:r.bottom+8;
+  const top=r.top>=br.height+14?r.top-br.height-8:r.bottom+8;
   bubble.style.left=clamp(r.left+r.width/2-br.width/2,8,Math.max(8,w-br.width-8))+'px';
   bubble.style.top=clamp(top,8,Math.max(8,h-br.height-8))+'px';
-  bubbleTimer=setTimeout(hideBubble,7000);
+  bubbleUntil=Date.now()+5100;
  }
- function stopAnimation(){
-  clearTimeout(settleTimer);
-  if(roaming){
-   const r=launch.getBoundingClientRect();
-   roaming=false;launch.classList.remove('tn-ai-roaming','tn-ai-hopping');place(r.left,r.top);
-  }else launch.classList.remove('tn-ai-hopping');
+ function clearMotion(){launch.classList.remove(...motionClasses)}
+ function interrupt(){
+  lastInteraction=Date.now();nextActionAt=lastInteraction+1700;
+  if(roaming){const r=launch.getBoundingClientRect();roaming=false;clearMotion();place(r.left,r.top)}
+  else clearMotion();
   hideBubble();
  }
- function interrupt(){lastInteraction=Date.now();stopAnimation();schedule(6500)}
  function restore(){
   if(drag)return;
-  interrupt();
-  if(position){const b=bounds();place(b.left+position.x*(b.right-b.left),b.top+position.y*(b.bottom-b.top))}
+  // Use the current normalized position across orientation and viewport-size changes.
+  const saved=position;interrupt();
+  if(saved){const b=bounds();place(b.left+saved.x*(b.right-b.left),b.top+saved.y*(b.bottom-b.top))}
  }
- function canPlay(){
+ function canPlay(now){
   const focused=document.activeElement;
-  return !paused&&!reduced.matches&&!document.hidden&&!drag&&!hovering&&Date.now()>=manualUntil&&Date.now()-lastInteraction>=3500&&!document.querySelector('dialog[open]')&&!focused?.matches('input,textarea,select,[contenteditable="true"],#tn-ai-float:focus-visible');
+  return allowed()&&!document.hidden&&!drag&&now>=manualUntil&&now-lastInteraction>=850&&!document.querySelector('dialog[open]')&&!focused?.matches('input,textarea,select,[contenteditable="true"],#tn-ai-float:focus-visible');
  }
- function schedule(delay){
-  clearTimeout(playTimer);
-  if(paused||reduced.matches||document.hidden)return;
-  playTimer=setTimeout(play,delay);
+ function destination(r,b,action){
+  const minY=Math.min(b.top+34,b.bottom),halfX=(b.left+b.right)/2,halfY=(minY+b.bottom)/2;
+  const sx=r.left>halfX?-1:1,sy=r.top>halfY?-1:1;
+  let x,y;
+  if(action===0){x=r.left+sx*random(72,135);y=r.top+sy*random(50,115)}
+  else if(action===1){x=r.left+sx*Math.max(105,(b.right-b.left)*random(.45,.72));y=r.top+sy*random(5,36)}
+  else{x=r.left>halfX?random(b.left,halfX):random(halfX,b.right);y=r.top>halfY?random(minY,halfY):random(halfY,b.bottom)}
+  return {x:clamp(x,b.left,b.right),y:clamp(y,minY,b.bottom)};
  }
- function play(){
-  if(!canPlay()){schedule(4000);return}
-  const r=launch.getBoundingClientRect(),b=bounds();
-  // Short, bounded strolls in any direction, with a preference for staying below the header.
-  const signX=r.left>(b.left+b.right)/2?-1:1,signY=r.top>(b.top+b.bottom)/2?-1:1;
-  const dx=random(52,126)*(Math.random()<.78?signX:-signX),dy=random(24,82)*(Math.random()<.78?signY:-signY);
-  const x=clamp(r.left+dx,b.left,b.right),y=clamp(r.top+dy,Math.min(b.top+58,b.bottom),b.bottom);
+ function startMotion(now){
+  hideBubble();const r=launch.getBoundingClientRect(),b=bounds(),action=step%3,target=destination(r,b,action);
   place(r.left,r.top);launch.getBoundingClientRect();
-  roaming=true;launch.classList.add('tn-ai-roaming','tn-ai-hopping');place(x,y);
-  settleTimer=setTimeout(()=>{
-   roaming=false;launch.classList.remove('tn-ai-roaming','tn-ai-hopping');
-   if(canPlay()){showBubble(jokes[(firstJoke+jokeIndex)%jokes.length]);jokeIndex++}
-   schedule(random(17000,26000));
-  },1350);
+  const cls=action===0?'tn-ai-hopping':action===1?(target.x<r.left?'tn-ai-rolling-left':'tn-ai-rolling'):'tn-ai-wandering';
+  roaming=true;moveUntil=now+1900;step++;
+  launch.classList.add('tn-ai-roaming',cls);place(target.x,target.y);
+ }
+ function finishMotion(now){
+  roaming=false;clearMotion();
+  // The first trick and every other trick get a fresh joke; all other tricks continue quickly.
+  if(step===1||step%2===1){showBubble(jokes[(firstJoke+jokeIndex++)%jokes.length]);nextActionAt=now+5400}
+  else nextActionAt=now+1100;
+ }
+ function tick(){
+  const now=Date.now();
+  // A single persistent heartbeat prevents interrupted moves from cancelling all future activity.
+  if(!canPlay(now)){
+   if(roaming||!bubble.hidden)interrupt();
+   return;
+  }
+  if(roaming){if(now>=moveUntil)finishMotion(now);return}
+  if(!bubble.hidden&&now>=bubbleUntil)hideBubble();
+  if(now>=nextActionAt)startMotion(now);
  }
  function refreshToggle(){
+  launch.classList.toggle('tn-ai-motion-optin',mode==='active');
   if(!toggle)return;
-  toggle.disabled=reduced.matches;
-  toggle.textContent=reduced.matches?'Animación reducida':paused?'Activar mascota':'Pausar mascota';
-  toggle.setAttribute('aria-pressed',String(paused||reduced.matches));
-  if(reduced.matches)toggle.title='Tu dispositivo prefiere reducir el movimiento';else toggle.removeAttribute('title');
+  toggle.textContent=allowed()?'Pausar mascota':'Activar mascota';
+  toggle.setAttribute('aria-pressed',String(!allowed()));
+  if(reduced.matches&&mode==='auto')toggle.title='Activa la mascota si quieres animaciones pese a la preferencia de tu dispositivo';else toggle.removeAttribute('title');
  }
  petControls={interrupt,makeToggle(){
-  toggle=btn('Pausar mascota');toggle.className='tn-ai-pet-toggle';toggle.onclick=()=>{
-   paused=!paused;try{localStorage.setItem(playKey,paused?'paused':'active')}catch{}
-   interrupt();refreshToggle();schedule(5000);
+  toggle=btn('Pausar mascota');toggle.className='tn-ai-pet-toggle';
+  toggle.onclick=()=>{
+   mode=allowed()?'paused':'active';try{localStorage.setItem(playKey,mode)}catch{}
+   interrupt();refreshToggle();
   };refreshToggle();return toggle;
  }};
- restore();window.addEventListener('resize',restore,{passive:true});
+ restore();refreshToggle();window.addEventListener('resize',restore,{passive:true});
  if(window.visualViewport)window.visualViewport.addEventListener('resize',restore,{passive:true});
- // Never roam while someone is scrolling, typing, using checkout controls or dragging.
- window.addEventListener('scroll',interrupt,{passive:true});
+ // Scrolling by itself does not stop the free-roaming robot. Actual input, dialogs and drags take priority.
  document.addEventListener('pointerdown',interrupt,{capture:true,passive:true});
  document.addEventListener('keydown',interrupt,{capture:true});
  document.addEventListener('focusin',interrupt);
- document.addEventListener('visibilitychange',()=>{interrupt();schedule(6500)});
- if(reduced.addEventListener)reduced.addEventListener('change',()=>{interrupt();refreshToggle();schedule(6500)});
- launch.addEventListener('pointerenter',e=>{if(e.pointerType==='mouse'){hovering=true;interrupt()}});
- launch.addEventListener('pointerleave',e=>{if(e.pointerType==='mouse'){hovering=false;lastInteraction=Date.now()}});
+ document.addEventListener('visibilitychange',interrupt);
+ window.addEventListener('pageshow',()=>{nextActionAt=Date.now()+900});
+ if(reduced.addEventListener)reduced.addEventListener('change',()=>{interrupt();refreshToggle()});
  launch.addEventListener('pointerdown',e=>{
   if(!e.isPrimary||e.button!==0||drag)return;
   interrupt();suppressClick=false;const r=launch.getBoundingClientRect();
@@ -173,13 +188,14 @@ function mountFloating(){
  });
  function finishDrag(e){
   if(!drag||e.pointerId!==drag.id)return;
-  if(drag.moved){const r=launch.getBoundingClientRect();place(r.left,r.top,true);suppressClick=true;manualUntil=Date.now()+25000}
-  drag=null;launch.classList.remove('tn-ai-dragging');lastInteraction=Date.now();
+  if(drag.moved){const r=launch.getBoundingClientRect();place(r.left,r.top,true);suppressClick=true;manualUntil=Date.now()+5000}
+  drag=null;launch.classList.remove('tn-ai-dragging');lastInteraction=Date.now();nextActionAt=lastInteraction+1700;
   try{if(launch.hasPointerCapture(e.pointerId))launch.releasePointerCapture(e.pointerId)}catch{}
  }
  launch.addEventListener('pointerup',finishDrag);launch.addEventListener('pointercancel',finishDrag);launch.addEventListener('lostpointercapture',finishDrag);
  launch.addEventListener('click',e=>{if(suppressClick&&e.detail!==0){suppressClick=false;e.preventDefault();return}openAI()});
- schedule(7500);
+ nextActionAt=Date.now()+1300;
+ setInterval(tick,350);
 }
 function setup(){mountFloating();for(const button of document.querySelectorAll('[data-nabijo-ai]')){button.setAttribute('aria-haspopup','dialog');button.addEventListener('click',e=>{e.preventDefault();openAI()})}
  if(new URLSearchParams(location.search).get('asistente')==='1')openAI()

@@ -40,12 +40,19 @@ body>button#tn-ai-float.tn-ai-dragging{cursor:grabbing}
 body>button#tn-ai-float:focus-visible{outline:2px solid #ffe6a0;outline-offset:3px}
 body>button#tn-ai-float:active{transform:none!important;filter:none!important}
 
-/* Subtle idle movement and original joke bubbles. Only the robot artwork hops. */
-body>button#tn-ai-float.tn-ai-roaming{transition:left 1.3s cubic-bezier(.28,.68,.34,1),top 1.3s cubic-bezier(.28,.68,.34,1)!important}
-body>button#tn-ai-float.tn-ai-hopping>img{animation:tn-ai-pet-hop 1.3s cubic-bezier(.3,.7,.4,1) both;transform-origin:center 80%}
-@keyframes tn-ai-pet-hop{0%,100%{transform:translateY(0) rotate(0) scale(1)}12%{transform:translateY(2px) rotate(-4deg) scale(1.06,.94)}32%{transform:translateY(-14px) rotate(7deg) scale(.98,1.04)}51%{transform:translateY(0) rotate(-5deg) scale(1.03,.96)}72%{transform:translateY(-8px) rotate(4deg)}89%{transform:translateY(0) rotate(0) scale(1.02,.98)}}
+
+/* Free-roaming mascot: three clearly distinct tricks, with stable label and tap area. */
+body>button#tn-ai-float.tn-ai-roaming{transition:left 1.85s cubic-bezier(.3,.65,.35,1),top 1.85s cubic-bezier(.3,.65,.35,1)!important}
+body>button#tn-ai-float.tn-ai-hopping>img{animation:tn-ai-pet-hop 1.85s ease-in-out both!important;transform-origin:center 80%}
+body>button#tn-ai-float.tn-ai-rolling>img{animation:tn-ai-pet-roll-right 1.85s ease-in-out both!important;transform-origin:center}
+body>button#tn-ai-float.tn-ai-rolling-left>img{animation:tn-ai-pet-roll-left 1.85s ease-in-out both!important;transform-origin:center}
+body>button#tn-ai-float.tn-ai-wandering>img{animation:tn-ai-pet-wander .58s ease-in-out 3 both!important;transform-origin:center}
+@keyframes tn-ai-pet-hop{0%,100%{transform:translateY(0) rotate(0) scale(1)}12%{transform:translateY(2px) rotate(-5deg) scale(1.1,.9)}29%{transform:translateY(-23px) rotate(8deg) scale(.95,1.06)}48%{transform:translateY(0) rotate(-5deg) scale(1.08,.92)}67%{transform:translateY(-17px) rotate(7deg) scale(.97,1.04)}85%{transform:translateY(0) rotate(-4deg) scale(1.04,.96)}}
+@keyframes tn-ai-pet-roll-right{0%{transform:rotate(0)}16%{transform:translateY(-7px) rotate(35deg)}45%{transform:translateY(-5px) rotate(180deg)}78%{transform:translateY(-7px) rotate(320deg)}100%{transform:rotate(360deg)}}
+@keyframes tn-ai-pet-roll-left{0%{transform:rotate(0)}16%{transform:translateY(-7px) rotate(-35deg)}45%{transform:translateY(-5px) rotate(-180deg)}78%{transform:translateY(-7px) rotate(-320deg)}100%{transform:rotate(-360deg)}}
+@keyframes tn-ai-pet-wander{0%,100%{transform:translateY(0) rotate(-5deg)}25%{transform:translateY(-9px) rotate(4deg)}50%{transform:translateY(-2px) rotate(6deg)}75%{transform:translateY(-9px) rotate(-3deg)}}
 body>.tn-ai-pet-bubble{position:fixed;z-index:31;width:max-content;max-width:min(190px,calc(100vw - 16px));box-sizing:border-box;padding:9px 11px;border:1px solid #f3cf79;border-radius:14px;background:linear-gradient(145deg,#203b54,#111e33);color:#fff8df;font:650 12px/1.4 system-ui;box-shadow:0 4px 15px #0008;pointer-events:none;text-align:center;overflow-wrap:anywhere;animation:tn-ai-bubble-in .24s ease-out both}
 body>.tn-ai-pet-bubble[hidden]{display:none!important}
 @keyframes tn-ai-bubble-in{from{opacity:0;transform:translateY(4px) scale(.96)}to{opacity:1;transform:none}}
 dialog.tn-ai-dialog .tn-ai-controls button.tn-ai-pet-toggle{flex:1 1 100%;font-size:12px}
-@media(prefers-reduced-motion:reduce){body>button#tn-ai-float.tn-ai-roaming{transition:none!important}body>button#tn-ai-float.tn-ai-hopping>img,body>.tn-ai-pet-bubble{animation:none!important}}
+@media(prefers-reduced-motion:reduce){body>button#tn-ai-float.tn-ai-roaming:not(.tn-ai-motion-optin){transition:none!important}body>button#tn-ai-float:not(.tn-ai-motion-optin)>img,body>.tn-ai-pet-bubble{animation:none!important}}
