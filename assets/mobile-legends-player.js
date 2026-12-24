@@ -7,7 +7,7 @@
  let generation=0,active=null,selectedProduct='',selectedCents=0,selectedMethod='';
  function resetCheckout(){
   checkout.hidden=true;summary.textContent='';testResult.textContent='';createTest.disabled=true;selectedMethod='';
-  methodButtons.forEach(b=>b.setAttribute('aria-pressed','false'));
+  methodButtons.forEach(b=>{b.setAttribute('aria-pressed','false');b.disabled=false});
  }
  function reset(message='Ingresa ambos números tal como aparecen en tu perfil.'){
   generation++;active?.abort();active=null;delete msg.dataset.http;delete msg.dataset.apiVersion;delete msg.dataset.responseState;delete msg.dataset.reason;
