@@ -2,7 +2,7 @@
  'use strict';
  const dialog=document.querySelector('#ml-verify'),form=document.querySelector('#ml-form'),id=document.querySelector('#ml-id'),zone=document.querySelector('#ml-zone'),submit=document.querySelector('#ml-submit'),msg=document.querySelector('#ml-result'),result=document.querySelector('#ml-account'),name=document.querySelector('#ml-account-name'),accountIds=document.querySelector('#ml-account-ids'),product=document.querySelector('#ml-product'),price=document.querySelector('#ml-price'),art=document.querySelector('#ml-selected-art');
  const buy=document.querySelector('#ml-buy-confirm'),checkout=document.querySelector('#ml-test-checkout'),summary=document.querySelector('#ml-test-summary'),createTest=document.querySelector('#ml-test-create'),testResult=document.querySelector('#ml-test-result'),methodButtons=[...document.querySelectorAll('[data-test-method]')];
- const formatValid=()=> /^\\d{4,20}$/.test(id.value)&&/^\\d{1,10}$/.test(zone.value);
+ const formatValid=()=> /^\d{4,20}$/.test(id.value)&&/^\d{1,10}$/.test(zone.value);
  msg.dataset.build='6';
  let generation=0,active=null,selectedProduct='',selectedCents=0,selectedMethod='';
  function resetCheckout(){
