@@ -10,20 +10,27 @@ test('Mobile Legends: los 11 montos y los 4 pases tienen los precios aprobados',
  assert.deepEqual([...page.matchAll(/data-kind="pass" data-pass="\d+" data-price-cents="(\d+)"/g)].map(m=>+m[1]),[650,350,1690,3400]);
  assert.equal((page.match(/class="buy" type="button">COMPRAR/g)||[]).length,15);
 });
-test('Mobile Legends: verificación de cuenta sin checkout',()=>{
+test('Mobile Legends: verificación y checkout exclusivamente simulado',()=>{
  const mobileCard=home.match(/<a href="\/mobile-legends\.html" class="tn-game-card tn-game-mobile-legends"[^>]*>[\s\S]*?<\/a>/)?.[0];
  assert.ok(mobileCard);
  assert.match(mobileCard,/<span class="tn-game-cta">Seleccionar juego/);
  assert.doesNotMatch(mobileCard,/Próximamente|Ver catálogo|tn-game-coming/);
  assert.match(home,/<div class="tn-game-card tn-game-coming tn-game-ea-fc">/);
- assert.match(page,/pagos aún no están habilitados/);
+ assert.match(page,/COMPRAR/);
+ assert.match(page,/Checkout de prueba/);
+ assert.match(page,/MODO TEST/);
+ assert.match(page,/Los medios de pago reales y la entrega automática siguen desactivados/);
+ assert.match(page,/data-test-method="Yape"/);
+ assert.match(page,/data-test-method="Binance Pay"/);
+ assert.match(page,/data-test-method="Mi billetera"/);
+ assert.match(page,/id="ml-test-create"[^>]+disabled/);
  assert.match(page,/<form class="verify-form" id="ml-form">/);
  assert.match(page,/id="ml-id"[^>]+required/);
  assert.match(page,/id="ml-zone"[^>]+required/);
  assert.match(page,/id="ml-submit" disabled>Verificar cuenta/);
  assert.doesNotMatch(page,/\/api\/.*(?:orders|checkout|yape)|yape-checkout|class="availability"/i);
  assert.match(page,/MOBA · 5 vs 5/);
- assert.deepEqual([...page.matchAll(/<script\b[^>]*src="([^"]+)"[^>]*>/g)].map(m=>m[1]),['/assets/usdt-prices.js?v=1','/assets/mobile-legends-player.js?v=5']);
+ assert.deepEqual([...page.matchAll(/<script\b[^>]*src="([^"]+)"[^>]*>/g)].map(m=>m[1]),['/assets/usdt-prices.js?v=1','/assets/mobile-legends-player.js?v=6']);
  assert.equal((page.match(/<script\b/g)||[]).length,2);
  assert.equal((page.match(/<img\b/g)||[]).length,17);
 });
