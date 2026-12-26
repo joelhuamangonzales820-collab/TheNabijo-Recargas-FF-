@@ -9,7 +9,7 @@ export function withSiteSnow(request, response, Rewriter = globalThis.HTMLRewrit
     return new Rewriter().on('html', {
       element(element) {
         element.setAttribute('data-tn-global-snow', '');
-        element.prepend('<link rel="stylesheet" href="/assets/global-snow.css?v=20261222-1">', { html: true });
+        element.prepend('<link rel="stylesheet" href="/assets/global-snow.css?v=20261226-newyear">', { html: true });
       }
     }).transform(response);
   } catch {

@@ -48,3 +48,11 @@ dialog{border-color:#d9b967!important;box-shadow:0 24px 80px #000a,0 0 22px #d7b
 /* Center the live New Year countdown in the seasonal hero. */
 .tn-holiday .tn-copy{text-align:center}.tn-holiday .tn-newyear-countdown{margin:13px auto 0;justify-content:center;width:max-content;max-width:100%}.tn-holiday .tn-newyear-countdown strong{display:block!important;text-align:center;white-space:normal;line-height:1.35}
 @media(max-width:480px){.tn-holiday .tn-newyear-countdown{width:100%;gap:5px 7px}.tn-holiday .tn-newyear-countdown strong{font-size:clamp(12px,3.4vw,15px)!important}}
+
+/* Full-width New Year artwork: the live clock covers only its printed numbers. */
+#tn-game-home>.tn-holiday.tn-newyear-hero{display:block;position:relative;isolation:isolate;overflow:hidden;container-type:inline-size;min-height:0;padding:0;gap:0;background:#080b17;border-radius:18px;box-shadow:0 12px 24px #0007,0 0 18px #ffd45c22}
+#tn-game-home>.tn-holiday.tn-newyear-hero::before{content:none}
+#tn-game-home>.tn-newyear-hero>.tn-newyear-art{display:block;width:100%;height:auto;aspect-ratio:16/9;object-fit:contain;border:0;border-radius:0}
+#tn-game-home>.tn-newyear-hero>.tn-newyear-countdown{position:absolute;z-index:2;left:23.7%;top:48.15%;width:52.4%;height:14.75%;max-width:none;margin:0;padding:0 1%;display:flex;flex-wrap:nowrap;align-items:center;justify-content:center;gap:0;overflow:hidden;background:#080705;border:0;border-radius:0 0 1.6cqw 1.6cqw;box-shadow:none;box-sizing:border-box}
+#tn-game-home>.tn-newyear-hero .tn-newyear-countdown strong{display:block!important;flex:none;max-width:100%;margin:0!important;color:#fff3bf!important;font-size:clamp(9px,3.65cqw,36px)!important;line-height:1!important;font-weight:900;letter-spacing:0;font-variant-numeric:tabular-nums;white-space:nowrap!important;text-align:center;text-shadow:0 1px 5px #e7a71e55}
+@media(max-width:480px){#tn-game-home>.tn-holiday.tn-newyear-hero{border-radius:14px}}
