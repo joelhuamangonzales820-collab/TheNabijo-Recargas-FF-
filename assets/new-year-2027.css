@@ -1,0 +1,37 @@
+/* New Year 2027 celebration theme for TheNabijoStore */
+:root{--tn-party-gold:#ffd45c;--tn-party-light:#fff0b4;--tn-party-ink:#101a2b;--tn-party-blue:#132943;--tn-party-edge:#b99750}
+html,body{background:#071321!important}
+body{background:radial-gradient(ellipse at 12% 0%,#8b641d55,transparent 35%),radial-gradient(ellipse at 88% 8%,#1e527766,transparent 38%),radial-gradient(ellipse at 50% 100%,#a17b2b22,transparent 45%),linear-gradient(155deg,#071321,#10243a 58%,#091321)!important}
+body::before{content:"";position:fixed;inset:0;pointer-events:none;z-index:1;opacity:.45;background-image:radial-gradient(circle at 18px 24px,#ffe8a6 0 1.5px,transparent 2.5px),radial-gradient(circle at 90px 78px,#8edcff 0 1.4px,transparent 2.5px),radial-gradient(circle at 160px 130px,#fff 0 1px,transparent 2px);background-size:191px 183px,227px 239px,271px 263px}
+body::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:1;opacity:.22;background:radial-gradient(circle at 14% 18%,#ffd45c 0 2px,transparent 3px),radial-gradient(circle at 82% 23%,#83d8ff 0 2px,transparent 3px),radial-gradient(circle at 65% 72%,#fff0b4 0 2px,transparent 3px);background-size:173px 197px,211px 229px,251px 263px}
+header,main,footer{position:relative;z-index:2}
+header{border-bottom:1px solid #c49d4d77!important;background:linear-gradient(100deg,#0c1b2d,#142d47)!important}
+.tn-lights,.tn-season-garland{display:none!important}
+.tn-holiday{position:relative;isolation:isolate;overflow:hidden;display:flex;align-items:center;justify-content:space-between;gap:14px;min-height:145px;padding:22px 24px;margin:10px 0 20px;border:1px solid #e6c36e;background:radial-gradient(ellipse at 85% 15%,#ffd45c30,transparent 38%),radial-gradient(ellipse at 70% 100%,#23618a66,transparent 55%),linear-gradient(112deg,#10233b,#183653 58%,#28243a);box-shadow:0 12px 32px #0006,0 0 25px #f4c95a16;color:#fff}
+.tn-holiday::before{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;background:repeating-conic-gradient(from 0deg at 82% 30%,#ffe39b00 0deg 8deg,#ffe39b30 9deg 10deg,#ffe39b00 11deg 20deg);opacity:.28}
+.tn-holiday .tn-copy{flex:1;min-width:0}.tn-holiday .tn-kicker{display:block;color:#ffdc80;font-size:10px;font-weight:900;letter-spacing:.19em;margin:0 0 7px}.tn-holiday .tn-greeting{display:block;color:#fff4d4;font-size:clamp(22px,4.6vw,34px);font-weight:900;line-height:1.08;letter-spacing:-.035em;text-shadow:0 3px 18px #f2bf4b35}.tn-holiday .tn-note{display:block;color:#cbd9e9;font-size:13px;line-height:1.45;margin:8px 0 0}.tn-holiday .tn-newyear-fireworks{width:82px;height:82px;flex:none;filter:drop-shadow(0 0 13px #ffd45c55);animation:tn-firework-pulse 3s ease-in-out infinite}
+@keyframes tn-firework-pulse{0%,100%{transform:scale(.96);opacity:.85}50%{transform:scale(1.06);opacity:1}}
+.tn-newyear-countdown{display:flex;flex-wrap:wrap;align-items:center;gap:7px 12px;margin-top:13px;padding:9px 12px;border:1px solid #d9b85e88;border-radius:12px;background:#07152399;width:max-content;max-width:100%;box-shadow:inset 0 1px #fff1}
+.tn-countdown-label{color:#f7d987;font-size:12px;font-weight:800;letter-spacing:.04em}.tn-newyear-countdown strong{display:inline!important;margin:0!important;color:#fff1b4!important;font-size:clamp(15px,3.4vw,20px)!important;font-variant-numeric:tabular-nums;letter-spacing:.035em;white-space:nowrap}
+.tn-brand{color:#ffdf86!important;text-shadow:0 0 12px #ffd45c33}
+h1,.category-heading,.evo-section-title{color:#ffe3a0!important;text-shadow:0 0 14px #ffd56b30}
+#catalogo article,#catalogo .evo-max-grid article{border:1px solid #c4a25b99!important;background:radial-gradient(ellipse at 50% 0,#315276 0,transparent 58%),linear-gradient(155deg,#18334f,#10243a 65%,#101c2c)!important;box-shadow:0 9px 25px #0006,inset 0 1px #fff1!important}
+#catalogo article:nth-child(2n){border-color:#8eb9d388!important}
+#catalogo article:hover{border-color:#ffe08a!important;box-shadow:0 13px 30px #0007,0 0 20px #ffd45c24!important}
+#catalogo article>button:not(:disabled),#pagar:not(:disabled),#verificar button:not(:disabled),#quantity-dialog form button[type=submit]:not(:disabled),#yape-payment-dialog .yp-primary:not(:disabled),#banner-action button:not(:disabled),.slide .promo-details button:not(:disabled),button.save:not(:disabled),.admin-nav a.green,.tn-game-cta{color:#172033!important;background:linear-gradient(135deg,#fff0b4,#ffd45c 55%,#dca83d)!important;border:1px solid #fff0b4!important;box-shadow:0 3px 0 #9b7027,0 6px 16px #d8a83d30,inset 0 1px #fff9!important;text-shadow:none!important}
+#catalogo article:nth-child(2n)>button:not(:disabled),#verificar button:not(:disabled),#yape-payment-dialog .yp-primary:not(:disabled),button.save:not(:disabled),.admin-nav a.green{background:linear-gradient(135deg,#fff0b4,#ffd45c 55%,#dca83d)!important;color:#172033!important}
+#catalogo article>button:not(:disabled)::before,#catalogo article>button:not(:disabled)::after{content:"✦";color:#fff!important}
+#catalogo article>button:disabled{background:linear-gradient(145deg,#34485e,#223349)!important;color:#cbd7e7!important;border:1px solid #667c92!important;box-shadow:none!important}
+.category-tabs button,.catalog-tabs a{border-color:#c5a45e88!important;background:linear-gradient(145deg,#1b3b59,#12273e)!important;color:#f6e8c5!important}
+.category-tabs button[aria-pressed=true],.catalog-tabs a.selected{background:linear-gradient(135deg,#fff0b4,#ffd45c)!important;color:#172033!important;border-color:#fff0b4!important;box-shadow:0 0 16px #ffd45c35}
+#catalogo .promo-tag,.max-promo small{background:linear-gradient(145deg,#f7d77e,#dca83d)!important;color:#18263a!important;border:1px solid #fff0b4!important}
+#promotions-carousel .slides{border:1px solid #d8b45e!important;box-shadow:0 0 18px #ffd36c22,0 12px 24px #0007!important}
+.dots button[aria-current=true]{background:#ffdc73!important;box-shadow:0 0 10px #ffda72!important}
+dialog{border-color:#d9b967!important;box-shadow:0 24px 80px #000a,0 0 22px #d7bc7520!important}
+.tn-footer,.tn-season-footer{background:linear-gradient(110deg,#142b45,#263047,#4b3a22)!important;border:1px solid #d2ad5e!important;color:#ffe6a3!important}
+#tn-game-home .tn-games-intro{padding-top:28px!important}
+#tn-game-home .tn-game-card{border-color:#b99750!important;background:linear-gradient(145deg,#203d5b,#101f34)!important}
+#tn-game-home .tn-game-card:hover{border-color:#ffe08a!important}
+#tn-game-home .tn-game-sus .tn-game-cta{background:linear-gradient(135deg,#fff0b4,#ffd45c)!important;color:#172033!important}
+@media(max-width:480px){.tn-holiday{padding:16px;min-height:0;gap:8px}.tn-holiday .tn-newyear-fireworks{width:55px;height:55px}.tn-holiday .tn-greeting{font-size:clamp(21px,5.4vw,28px)}.tn-holiday .tn-note{font-size:11px}.tn-newyear-countdown{gap:5px 8px;padding:8px 9px}.tn-countdown-label{font-size:11px}.tn-newyear-countdown strong{font-size:15px!important}}
+@media(prefers-reduced-motion:reduce){.tn-holiday .tn-newyear-fireworks{animation:none!important}}
