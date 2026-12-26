@@ -28,7 +28,7 @@ export async function getOrCreateWalletCard(db,userId,generate=()=>randomBlock()
 export async function findWalletCardAccount(db,first,last){
  if(!validWalletCardBlocks(first,last))return null;
  await walletCardSchema(db);
- return db.prepare("SELECT a.user_id,a.alias,a.name,c.first4 AS cardFirst,c.last4 AS cardLast FROM wallet_cards c JOIN customer_accounts a ON a.user_id=c.user_id WHERE c.first4=? AND c.last4=?").bind(first,last).first();
+ return db.prepare("SELECT a.user_id,a.alias,a.name,c.number AS cardNumber,c.first4 AS cardFirst,c.last4 AS cardLast FROM wallet_cards c JOIN customer_accounts a ON a.user_id=c.user_id WHERE c.first4=? AND c.last4=?").bind(first,last).first();
 }
 export function walletCardGuard(userId,first,last){
  if(!validWalletCardBlocks(first,last))throw Error('Identificador interno inválido');
