@@ -1,6 +1,6 @@
 import {FF_CARDS,ffCard} from '../_lib/ff-card-products.js';
 import {publicFeatures} from '../_lib/store-features.js';
-import {ensureBooyahFlash} from '../_lib/campaigns.js';
+import {ensureBooyahFlash,campaignSchema,NEWYEAR_6160_COUPON_ID} from '../_lib/campaigns.js';
 export function categoryFor(name){
  const n=String(name).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
  if(/fragment|token|evolutiv|maxeo|maxear|caja.*evo/.test(n))return 'evo';
@@ -170,6 +170,16 @@ await db.batch([
  db.prepare("UPDATE catalog SET cents=1520,old=CASE WHEN old>1520 THEN old ELSE 0 END WHERE id=3 AND lower(trim(name))='572 diamantes' AND NOT EXISTS(SELECT 1 FROM catalog_migrations WHERE name='ff-572-price-1520-dec23-v1')"),
  db.prepare("INSERT OR IGNORE INTO catalog_migrations(name) SELECT 'ff-572-price-1520-dec23-v1' WHERE EXISTS(SELECT 1 FROM catalog WHERE id=3 AND lower(trim(name))='572 diamantes')")
 ]);
+// Dec 26: owner-approved normal price S/128 and one-use NABIJO2027 coupon for S/125 until noon Peru time.
+if(!await db.prepare("SELECT 1 FROM catalog_migrations WHERE name='ff-6160-newyear-coupon-dec26-v1'").first()){
+ await campaignSchema(db);
+ const start=Date.parse('2026-12-26T00:00:00-05:00'),end=Date.parse('2026-12-26T12:00:00-05:00');
+ await db.batch([
+  db.prepare("UPDATE catalog SET cents=12800,old=CASE WHEN old>12800 THEN old ELSE 0 END WHERE id=6 AND lower(trim(name))='6160 diamantes' AND NOT EXISTS(SELECT 1 FROM catalog_migrations WHERE name='ff-6160-newyear-coupon-dec26-v1')"),
+  db.prepare("INSERT OR IGNORE INTO sale_campaigns(id,kind,code,title,product_id,bps,starts,ends,max_uses,enabled) SELECT ?,'coupon','NABIJO2027','Año Nuevo: 6,160 diamantes a S/ 125',id,235,?,?,10000,1 FROM catalog WHERE id=6 AND lower(trim(name))='6160 diamantes' AND cents=12800 AND active=1 AND ?<? AND NOT EXISTS(SELECT 1 FROM catalog_migrations WHERE name='ff-6160-newyear-coupon-dec26-v1')").bind(NEWYEAR_6160_COUPON_ID,start,end,Date.now(),end),
+  db.prepare("INSERT OR IGNORE INTO catalog_migrations(name) SELECT 'ff-6160-newyear-coupon-dec26-v1' WHERE EXISTS(SELECT 1 FROM catalog WHERE id=6 AND lower(trim(name))='6160 diamantes')")
+ ]);
+}
 return (await db.prepare('SELECT c.*,g.category AS saved_category,u.sku,u.min_qty,u.max_qty FROM catalog c LEFT JOIN catalog_categories g ON g.product_id=c.id LEFT JOIN catalog_units u ON u.product_id=c.id ORDER BY c.id').all()).results.map(p=>({...p,category:effectiveCategory(p),unit:['evo-token','evo-crate'].includes(p.sku)}))}
 export async function onRequestGet({env}){
  try{
