@@ -1,11 +1,12 @@
 (()=>{
  'use strict';
  const dialog=document.querySelector('#ml-verify'),form=document.querySelector('#ml-form'),id=document.querySelector('#ml-id'),zone=document.querySelector('#ml-zone'),submit=document.querySelector('#ml-submit'),msg=document.querySelector('#ml-result'),result=document.querySelector('#ml-account'),name=document.querySelector('#ml-account-name'),accountIds=document.querySelector('#ml-account-ids'),product=document.querySelector('#ml-product'),price=document.querySelector('#ml-price'),art=document.querySelector('#ml-selected-art');
+ const orderPreview=document.querySelector('#ml-order-preview'),orderSummary=document.querySelector('#ml-order-summary');
  const formatValid=()=> /^\d{4,20}$/.test(id.value)&&/^\d{1,10}$/.test(zone.value);
  msg.dataset.build='5';
  let generation=0,active=null;
  function reset(message='Ingresa ambos números tal como aparecen en tu perfil.'){
-  generation++;active?.abort();active=null;delete msg.dataset.http;delete msg.dataset.apiVersion;delete msg.dataset.responseState;delete msg.dataset.reason;result.hidden=true;name.textContent='';accountIds.textContent='';msg.dataset.state='idle';msg.textContent=message;submit.disabled=!formatValid();submit.textContent='Verificar cuenta';
+  generation++;active?.abort();active=null;delete msg.dataset.http;delete msg.dataset.apiVersion;delete msg.dataset.responseState;delete msg.dataset.reason;result.hidden=true;orderPreview.hidden=true;orderSummary.textContent='';name.textContent='';accountIds.textContent='';msg.dataset.state='idle';msg.textContent=message;submit.disabled=!formatValid();submit.textContent='Verificar cuenta';
  }
  document.querySelectorAll('.product .buy').forEach(btn=>btn.addEventListener('click',()=>{
   const card=btn.closest('.product');
@@ -38,7 +39,7 @@
    msg.dataset.reason=code(data?.reason);
    if(response.ok&&data.status==='valid'&&typeof data.name==='string'&&data.name.trim()){
     name.textContent=data.name;accountIds.textContent='ID: '+playerId+' · Zona: '+zoneId;result.hidden=false;
-    msg.dataset.state='valid';msg.textContent='Cuenta confirmada. Revisa que el nombre y los números sean correctos.';
+    msg.dataset.state='valid';msg.textContent='Cuenta confirmada. Revisa que el nombre y los números sean correctos.';orderSummary.textContent=product.textContent+' · '+price.textContent+' · '+name.textContent+' · ID '+playerId+' · Zona '+zoneId;orderPreview.hidden=false;
    }else if(response.ok&&data.status==='invalid'){
     msg.dataset.state='invalid';msg.textContent=data.reason==='wrong_region'?'Esta cuenta no corresponde a la región disponible.':data.reason==='player_not_found'?'No se encontró la cuenta. Comprueba ambos números.':'Comprueba el formato del ID y la zona.';
    }else{
