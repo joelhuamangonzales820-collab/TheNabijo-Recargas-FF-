@@ -35,3 +35,12 @@ dialog{border-color:#d9b967!important;box-shadow:0 24px 80px #000a,0 0 22px #d7b
 #tn-game-home .tn-game-sus .tn-game-cta{background:linear-gradient(135deg,#fff0b4,#ffd45c)!important;color:#172033!important}
 @media(max-width:480px){.tn-holiday{padding:16px;min-height:0;gap:8px}.tn-holiday .tn-newyear-fireworks{width:55px;height:55px}.tn-holiday .tn-greeting{font-size:clamp(21px,5.4vw,28px)}.tn-holiday .tn-note{font-size:11px}.tn-newyear-countdown{gap:5px 8px;padding:8px 9px}.tn-countdown-label{font-size:11px}.tn-newyear-countdown strong{font-size:15px!important}}
 @media(prefers-reduced-motion:reduce){.tn-holiday .tn-newyear-fireworks{animation:none!important}}
+
+/* Product surfaces on individual game pages */
+.tn-sus-holiday .hero,.tn-season-hero{border-color:#d8b45e!important;background:radial-gradient(ellipse at 90% 8%,#ffd45c38,transparent 48%),linear-gradient(125deg,#10243b,#183b59 60%,#25263a)!important;box-shadow:0 10px 28px #0007,0 0 20px #ffd45c18!important}
+.tn-sus-holiday .hero h1,.tn-season-hero h1{color:#fff0bd!important}
+.tn-sus-holiday .hero .label,.tn-season-kicker{color:#ffdf8a!important}
+.tn-sus-holiday #products article,.tn-sus-holiday #passes article,#products article,#passes article{border:1px solid #c4a25b99!important;background:linear-gradient(155deg,#1c3855,#10243a 72%,#101c2c)!important;box-shadow:0 8px 22px #0006!important}
+.tn-sus-holiday #products article button:not(:disabled),.tn-sus-holiday #passes article button:not(:disabled),#products article button:not(:disabled),#passes article button:not(:disabled),.tn-season-cta{background:linear-gradient(135deg,#fff0b4,#ffd45c 55%,#dca83d)!important;color:#172033!important;border:1px solid #fff0b4!important;box-shadow:0 3px 0 #9b7027!important}
+.tn-sus-holiday .category-head h2,.tn-sus-holiday .category-nav a{color:#ffe3a0!important}
+.tn-sus-holiday .tn-season-footer{background:linear-gradient(110deg,#142b45,#263047,#4b3a22)!important;border-color:#d2ad5e!important;color:#ffe6a3!important}
