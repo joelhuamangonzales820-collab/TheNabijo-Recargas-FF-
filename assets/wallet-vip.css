@@ -27,3 +27,22 @@
 @media(prefers-reduced-motion:reduce){#private .vip-wallet-shell>#open-topup{transition:none}}
 
 body[data-royal-wallet="queen"] #private .vip-wallet-card{border-color:#dc9aff;background:radial-gradient(ellipse at 95% 5%,#b75bfa55,transparent 55%),linear-gradient(135deg,#3f185a,#160a26 65%,#36114e);color:#f8e3ff;box-shadow:0 16px 36px #0008,0 0 25px #b65eff55}body[data-royal-wallet="queen"] #private .vip-wallet-card::before{border-color:#d9a2ff66}body[data-royal-wallet="queen"] #private .vip-wallet-card :is(strong,b,small,.vip-wallet-tier,.vip-wallet-bottom,.vip-wallet-brand,.vip-wallet-brand svg){color:#f2d0ff}body[data-royal-wallet="queen"] #private .vip-wallet-tier{border-color:#dca3ff;background:#7434a477}body[data-royal-wallet="queen"] #private .vip-wallet-shell>#open-topup{background:linear-gradient(120deg,#9e54d9,#edb5ff,#b773ec);border-color:#eac2ff;color:#240e36}
+
+/* New Year 2027 limited-edition wallet skin. No banking network branding. */
+#private .vip-wallet-card{gap:17px;min-height:278px;padding:22px;background:radial-gradient(circle at 89% 15%,#f7d36c50 0,transparent 2%,transparent 36%),radial-gradient(circle at 85% 12%,#ffd27432 0,transparent 30%),radial-gradient(ellipse at 0% 95%,#1b6b9e44,transparent 42%),linear-gradient(125deg,#17263d 0%,#101825 36%,#090b12 67%,#312513 100%);border-color:#f5d37d;box-shadow:0 15px 38px #0009,0 0 28px #d6af3f24,inset 0 1px 0 #ffedaf9c}
+#private .vip-wallet-card::before{inset:7px;border:1px solid #ebcf7b65;background:radial-gradient(circle at 4% 15%,#f9dd9a 0 1px,transparent 2px),radial-gradient(circle at 91% 31%,#ffd985 0 2px,transparent 3px),radial-gradient(circle at 13% 82%,#f9dc99 0 1px,transparent 2px),radial-gradient(circle at 79% 89%,#9ceaff 0 1px,transparent 2px),radial-gradient(circle at 58% 5%,#f9dc99 0 1px,transparent 2px);pointer-events:none}
+#private .vip-wallet-card::after{inset:0;transform:none;background:repeating-conic-gradient(from 10deg at 93% 9%,#ffe3a91c 0deg 1deg,transparent 1deg 23deg);mask-image:radial-gradient(circle at 93% 9%,#000 0%,transparent 45%);pointer-events:none}
+#private .vip-wallet-watermark{position:absolute;right:10px;top:42px;z-index:-1;color:#e7b75e30;font:950 clamp(58px,18vw,115px)/1 system-ui;letter-spacing:-.09em;transform:rotate(-9deg);pointer-events:none;user-select:none}
+#private .vip-wallet-brand small{color:#f0ca76;letter-spacing:.1em;margin-top:5px}
+#private .vip-wallet-number{display:grid;gap:8px;padding:11px 12px 9px;background:#07111b9c;border:1px solid #b9a05e80;border-radius:13px;box-shadow:inset 0 1px 0 #edd38e18}
+#private .vip-wallet-number small{display:block;font-size:11px;font-weight:700;color:#cfc3a0;margin:0 0 4px}
+#private #wallet-card-number{font:850 clamp(19px,6.5cqw,33px)/1.15 ui-monospace,SFMono-Regular,Consolas,monospace;color:#ffe4a7;letter-spacing:.075em;font-variant-numeric:tabular-nums;white-space:nowrap;text-shadow:0 1px 6px #ffdb7440;user-select:all}
+#private #wallet-card-copy{display:flex;gap:7px;align-items:center;justify-content:center;min-height:42px;padding:8px 10px;margin:0;background:linear-gradient(135deg,#fce1a0,#d3a249);color:#1c180d;border:1px solid #ffe5a5;border-radius:9px;font-size:12px;font-weight:850;box-shadow:0 2px 0 #8f672b;max-width:100%}
+#private #wallet-card-copy svg{width:19px;height:19px;flex:none}
+#private #wallet-card-copy:focus-visible{outline:2px solid #fff;outline-offset:3px}
+#private #wallet-card-feedback{font-size:10px;line-height:1.3;color:#d6d0bc;margin:0}
+body[data-royal-wallet="queen"] #private .vip-wallet-watermark{color:#dca3ff42}
+body[data-royal-wallet="queen"] #private .vip-wallet-number{background:#1a0c2aaa;border-color:#b987da}
+body[data-royal-wallet="queen"] #private #wallet-card-number{color:#f4d7ff}
+body[data-royal-wallet="queen"] #private #wallet-card-copy{background:linear-gradient(125deg,#f2d1fe,#bc82e5);color:#2a103d;border-color:#e9beff;box-shadow:0 2px 0 #643091}
+@media(max-width:420px){#private .vip-wallet-card{padding:18px;gap:15px}#private .vip-wallet-number{padding:10px}#private #wallet-card-copy{font-size:11px}#private .vip-wallet-watermark{top:50px}}

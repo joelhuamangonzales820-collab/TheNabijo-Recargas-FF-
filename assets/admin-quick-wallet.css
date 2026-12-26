@@ -56,3 +56,10 @@ body .tn-admin-topbar>a:hover,body.tn-owner-admin .tn-admin-topbar>#tn-quick-wal
 #tn-quick-wallet #tn-qw-after[data-error]{color:#ffb4ad}
 #tn-quick-wallet button[data-kind]:disabled{opacity:.48;box-shadow:none!important;cursor:not-allowed}
 @media(max-width:360px){#tn-quick-wallet .tn-qw-customer-actions button{font-size:12px;padding:8px 5px}}
+
+/* Exact card lookup, distinct from the existing alias search. */
+#tn-quick-wallet #tn-qw-card-search{padding:14px;border:1px solid #b18a45;border-radius:14px;background:linear-gradient(145deg,#352819,#1b1711);margin:14px 0}
+#tn-quick-wallet .tn-qw-card-heading{display:flex;gap:8px;align-items:center;color:#ffe2a0}
+#tn-quick-wallet .tn-qw-card-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+#tn-quick-wallet .tn-qw-card-row input{margin-top:5px;font-size:22px;font-weight:800;letter-spacing:.18em;text-align:center;font-variant-numeric:tabular-nums}
+#tn-quick-wallet #tn-qw-card-verify{width:100%;margin-top:12px;font-weight:850;background:linear-gradient(180deg,#ffecb5,#d3a248);color:#21170c;border:1px solid #fff0c5;border-radius:10px}

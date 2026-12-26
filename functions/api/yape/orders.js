@@ -16,6 +16,7 @@ import {maintenanceEnabled} from '../../_lib/maintenance.js';
 import {settleReferralRewards} from '../../_lib/referrals.js';
 import {hasAdminAccess,isOwner} from '../../_lib/admin-access.js';
 import {getProfile,ensureProfiles} from '../../_lib/customer-profile.js';
+import {walletCardSchema,getOrCreateWalletCard,validWalletCardBlocks,findWalletCardAccount,walletCardGuard} from '../../_lib/wallet-card.js';
 import {catalog,productGroup,stockState,isPublicFreeFireProduct} from '../catalog.js';
 import {dispatchPaidOrder,syncDelivery,checkEvoCheckout,diamondCheckout,supplierSalesOpen,recoverPaidOrder,reconcileSupplierCosts,evoProviderLimits,diamondProduct,evoSelection} from '../ciru.js';
 import {autoSchema,autoDiagnostics,tryAutoApprove,rejectAmountMismatch,sweepUnmatchedReviews} from '../../_lib/yape-auto.js';
@@ -285,6 +286,14 @@ export async function onRequest({request,env,waitUntil}){
         const rows=await env.DB.prepare("SELECT c.bank_ref,c.created,c.note,p.cents,p.code,p.received FROM yape_manual_claims c JOIN yape_inbox p ON p.id=c.payment_id ORDER BY c.created DESC LIMIT 50").all();
         return json({ok:true,claims:rows.results});
       }
+      if(query.get('view')==='admin_wallet_card'){
+        if(!owner)return json({error:'Acceso restringido'},403);
+        const first=query.get('cardFirst'),last=query.get('cardLast');
+        if(!validWalletCardBlocks(first,last))return json({error:'Ingresa los primeros y últimos 4 dígitos.'},400);
+        await ensureProfiles(env.DB);
+        const account=await findWalletCardAccount(env.DB,first,last);
+        return json({customers:account?[{...account,balanceCent:await balance(env.DB,account.user_id)}]:[],next:null});
+      }
       if(query.get('view')==='admin_wallet'){
         if(!owner)return json({error:'Acceso restringido'},403);
         await ensureProfiles(env.DB);
@@ -338,7 +347,10 @@ export async function onRequest({request,env,waitUntil}){
       if(query.get('view')==='wallet'){
         const rows=await env.DB.prepare("SELECT id,product_name,cents,created,expires,(SELECT reason FROM yape_cancel_audit WHERE order_id=yape_orders.id) AS cancel_reason,CASE WHEN status='awaiting' AND expires<? THEN 'expired' ELSE status END AS status,CASE WHEN product_id=0 THEN 'credit' ELSE 'debit' END AS kind FROM yape_orders WHERE user_id=? AND (product_id=0 OR payment_id LIKE 'wallet:%') ORDER BY created DESC LIMIT 100").bind(Date.now(),u.sub).all();
         const adjustments=await env.DB.prepare("SELECT id,ABS(delta_cent) AS cents,created,'paid' AS status,CASE WHEN admin_id='system:vip' THEN 'cashback' WHEN delta_cent>0 THEN 'adjust_credit' ELSE 'adjust_debit' END AS kind,reason FROM wallet_adjustments WHERE user_id=? ORDER BY created DESC LIMIT 100").bind(u.sub).all();
-        return json({balanceCent:await balance(env.DB,u.sub),movements:[...rows.results,...adjustments.results].sort((a,b)=>b.created-a.created).slice(0,100)});
+        let walletCard=null;
+        // Card allocation is independent of the balance/ledger; never block them if allocation fails.
+        try{await ensureProfiles(env.DB);walletCard=await getOrCreateWalletCard(env.DB,u.sub)}catch(e){console.error('Wallet card unavailable',e?.name)}
+        return json({balanceCent:await balance(env.DB,u.sub),walletCard,movements:[...rows.results,...adjustments.results].sort((a,b)=>b.created-a.created).slice(0,100)});
       }
       if(query.get('view')==='delivery_status'){
         const id=query.get('orderId')||'';if(!/^[a-f0-9-]{36}$/i.test(id))return json({error:'Pedido inválido'},400);
@@ -484,8 +496,12 @@ export async function onRequest({request,env,waitUntil}){
       await ensureProfiles(env.DB);
       const {userId,requestId,expectedCents,deltaCents}=body,reason=typeof body.reason==='string'?body.reason.trim():'';
       if(typeof userId!=='string'||!userId||userId.length>200||typeof requestId!=='string'||!/^[a-f0-9-]{36}$/i.test(requestId)||!Number.isSafeInteger(expectedCents)||expectedCents<0||!Number.isSafeInteger(deltaCents)||!deltaCents||Math.abs(deltaCents)>1000000||reason.length<5||reason.length>300||body.confirmed!==true)return json({error:'Confirma un ajuste válido e indica el motivo (5 a 300 caracteres).'},400);
-      const saved=await env.DB.prepare("INSERT OR IGNORE INTO wallet_adjustments(id,user_id,admin_id,delta_cent,reason,created,before_cent) SELECT ?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM customer_accounts WHERE user_id=?) AND ("+accountBalanceSQL+")=? AND ?+?>=0").bind(requestId,userId,u.sub,deltaCents,reason,now,expectedCents,userId,userId,userId,expectedCents,expectedCents,deltaCents).run();
-      if(saved.meta.changes!==1){const old=await env.DB.prepare("SELECT user_id,admin_id,delta_cent,reason,before_cent FROM wallet_adjustments WHERE id=?").bind(requestId).first();if(!old||old.user_id!==userId||old.admin_id!==u.sub||old.delta_cent!==deltaCents||old.reason!==reason||old.before_cent!==expectedCents)return json({error:'El saldo cambió, el ajuste dejaría saldo negativo o el cliente no existe. Actualiza y revisa.'},409);}
+      const cardLookup=body.cardFirst!==undefined||body.cardLast!==undefined;
+      if(cardLookup&&!validWalletCardBlocks(body.cardFirst,body.cardLast))return json({error:'Verifica ambos bloques de la tarjeta.'},400);
+      if(cardLookup)await walletCardSchema(env.DB);
+      const cardGuard=cardLookup?walletCardGuard(userId,body.cardFirst,body.cardLast):{sql:'',args:[]};
+      const saved=await env.DB.prepare("INSERT OR IGNORE INTO wallet_adjustments(id,user_id,admin_id,delta_cent,reason,created,before_cent) SELECT ?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM customer_accounts WHERE user_id=?) AND ("+accountBalanceSQL+")=? AND ?+?>=0"+cardGuard.sql).bind(requestId,userId,u.sub,deltaCents,reason,now,expectedCents,userId,userId,userId,expectedCents,expectedCents,deltaCents,...cardGuard.args).run();
+      if(saved.meta.changes!==1){const old=await env.DB.prepare("SELECT user_id,admin_id,delta_cent,reason,before_cent FROM wallet_adjustments WHERE id=?").bind(requestId).first();if(!old||old.user_id!==userId||old.admin_id!==u.sub||old.delta_cent!==deltaCents||old.reason!==reason||old.before_cent!==expectedCents)return json({error:'El saldo cambió, la tarjeta no coincide, el ajuste dejaría saldo negativo o el cliente no existe. Actualiza y revisa.'},409);}
       return json({ok:true,balanceCent:await balance(env.DB,userId)});
     }
     if(body.action==='rate'){
