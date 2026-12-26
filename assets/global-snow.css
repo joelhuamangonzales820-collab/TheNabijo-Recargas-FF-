@@ -91,30 +91,63 @@ html[data-tn-global-snow] body[data-profile-rank="0"] #profile{
 html[data-tn-global-snow] body[data-profile-rank="0"] #profile :is(.avatar-wrap,#tn-vip){
   background:linear-gradient(145deg,#1b3046,#0e1a2a)!important;border-color:#ac884e!important;
 }
-/* Gold rectangular metallic paper: individual, independently tumbling pieces.
-   No pointer events, no scrolling cost, no layout shift. */
+/* A premium New Year celebration layer: tumbling foil, delicate stars and
+   two soft edge fireworks. Decoration only; never intercepts input or layout. */
 #tn-newyear-confetti{
   position:fixed!important;inset:0!important;overflow:hidden!important;pointer-events:none!important;
   z-index:3!important;contain:strict;isolation:isolate;
 }
 #tn-newyear-confetti>i{
-  display:block;position:absolute;top:-18px;left:var(--x);width:var(--w);height:var(--h);
-  border-radius:.6px;background:linear-gradient(135deg,#fff5bd 0%,#ffda58 32%,#e2a520 68%,#a97015 100%);
-  box-shadow:0 0 4px #ffd85722;opacity:var(--alpha,.72);
-  transform:translate3d(0,-20px,0);
+  display:block;position:absolute;top:-22px;left:var(--x);width:var(--w);height:var(--h);
+  border-radius:.8px;background:linear-gradient(135deg,#fff9d7 0%,#ffe280 27%,#dfa62d 58%,#a36a16 78%,#f2c459 100%);
+  box-shadow:0 0 4px #ffd76430;opacity:var(--alpha,.72);
+  transform:translate3d(0,-22px,0);
   animation:tn-ny-paper-fall var(--fall) linear var(--delay) infinite;
 }
-#tn-newyear-confetti>i:nth-child(4n){background:linear-gradient(140deg,#fff2ac,#edba30 60%,#bd881a)}
-#tn-newyear-confetti>i:nth-child(5n){background:linear-gradient(140deg,#ffe47a,#ffce38 60%,#cb951f)}
+/* Alternate champagne, warm gold and tiny bronze foils for a metallic finish. */
+#tn-newyear-confetti>i:nth-of-type(4n){background:linear-gradient(145deg,#fff9e1,#e9d29b 45%,#9e7940 78%,#fbeac0)}
+#tn-newyear-confetti>i:nth-of-type(5n){background:linear-gradient(135deg,#fff2b0,#f8c647 45%,#b47b16 72%,#f1d07b)}
+#tn-newyear-confetti>i:nth-of-type(7n){background:linear-gradient(145deg,#fff8b0,#ffc945 42%,#ce8c1d 72%,#f8d866);border-radius:50%;height:var(--w)}
 @keyframes tn-ny-paper-fall{
-  0%{transform:translate3d(0,-22px,0) rotateZ(var(--rot)) rotateY(0deg)}
+  0%{transform:translate3d(0,-24px,0) rotateZ(var(--rot)) rotateY(0deg)}
   25%{transform:translate3d(var(--drift),27vh,0) rotateZ(calc(var(--rot) + 145deg)) rotateY(200deg)}
   50%{transform:translate3d(calc(var(--drift) * -.55),54vh,0) rotateZ(calc(var(--rot) + 285deg)) rotateY(390deg)}
   75%{transform:translate3d(var(--drift),81vh,0) rotateZ(calc(var(--rot) + 440deg)) rotateY(590deg)}
-  100%{transform:translate3d(calc(var(--drift) * -.45),calc(100vh + 40px),0) rotateZ(calc(var(--rot) + 600deg)) rotateY(800deg)}
+  100%{transform:translate3d(calc(var(--drift) * -.45),calc(100vh + 48px),0) rotateZ(calc(var(--rot) + 600deg)) rotateY(800deg)}
 }
-@media(max-width:600px){#tn-newyear-confetti>i:nth-child(n+27){display:none}}
-@media(prefers-reduced-motion:reduce){#tn-newyear-confetti{display:none!important}#tn-newyear-confetti>i{animation:none!important}}
+/* A few quiet four-point glints; no strobe and no large flashes. */
+#tn-newyear-confetti>.tn-ny-spark{
+  position:absolute;left:var(--x);top:var(--y);width:var(--size);height:var(--size);
+  background:radial-gradient(circle,#fffbe1 0%,#ffe19a 25%,#efb83a 61%,#efb83a00 76%);
+  clip-path:polygon(50% 0%,61% 39%,100% 50%,61% 61%,50% 100%,39% 61%,0% 50%,39% 39%);
+  opacity:.1;animation:tn-ny-sparkle var(--pulse) ease-in-out var(--delay) infinite;
+}
+@keyframes tn-ny-sparkle{
+  0%,100%{opacity:.08;transform:scale(.55)}
+  48%{opacity:.7;transform:scale(1.15)}
+}
+/* Low-opacity radial fireworks sweep the outer edges, leaving the center clear. */
+#tn-newyear-confetti::before,#tn-newyear-confetti::after{
+  content:"";position:absolute;width:clamp(132px,24vw,330px);aspect-ratio:1;
+  border-radius:50%;pointer-events:none;opacity:.08;
+  background:repeating-conic-gradient(from 2deg,transparent 0deg 12deg,#ffe3a0 13deg 13.7deg,transparent 14.2deg 26deg);
+  mask-image:radial-gradient(circle,transparent 0 19%,#000 36%,#000 53%,transparent 73%);
+  animation:tn-ny-edge-firework 15s ease-in-out -3s infinite;
+}
+#tn-newyear-confetti::before{left:-9%;top:7%}
+#tn-newyear-confetti::after{right:-8%;bottom:7%;background:repeating-conic-gradient(from 9deg,transparent 0deg 11deg,#eac777 12deg 12.7deg,transparent 13deg 25deg);animation-delay:-10s}
+@keyframes tn-ny-edge-firework{
+  0%,100%{opacity:.025;transform:scale(.65) rotate(-10deg)}
+  40%{opacity:.13;transform:scale(1.08) rotate(5deg)}
+  70%{opacity:.055;transform:scale(1.22) rotate(12deg)}
+}
+@media(max-width:600px){
+  #tn-newyear-confetti>i:nth-of-type(n+41){display:none}
+  #tn-newyear-confetti>.tn-ny-spark:nth-of-type(n+5){display:none}
+  #tn-newyear-confetti::before{left:-17%;top:9%}
+  #tn-newyear-confetti::after{right:-17%;bottom:9%}
+}
+@media(prefers-reduced-motion:reduce),print{#tn-newyear-confetti{display:none!important}#tn-newyear-confetti>*{animation:none!important}}
 
 /* New Year welcome carousel: uses the existing diamond artwork, without fixed countdowns. */
 html[data-tn-global-snow] #promotions-carousel .tn-newyear-welcome-slide{
