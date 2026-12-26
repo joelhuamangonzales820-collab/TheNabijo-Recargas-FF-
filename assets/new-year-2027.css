@@ -2,8 +2,6 @@
 :root{--tn-party-gold:#ffd45c;--tn-party-light:#fff0b4;--tn-party-ink:#101a2b;--tn-party-blue:#132943;--tn-party-edge:#b99750}
 html,body{background:#071321!important}
 body{background:radial-gradient(ellipse at 12% 0%,#8b641d55,transparent 35%),radial-gradient(ellipse at 88% 8%,#1e527766,transparent 38%),radial-gradient(ellipse at 50% 100%,#a17b2b22,transparent 45%),linear-gradient(155deg,#071321,#10243a 58%,#091321)!important}
-body::before{content:"";position:fixed;inset:0;pointer-events:none;z-index:1;opacity:.45;background-image:radial-gradient(circle at 18px 24px,#ffe8a6 0 1.5px,transparent 2.5px),radial-gradient(circle at 90px 78px,#8edcff 0 1.4px,transparent 2.5px),radial-gradient(circle at 160px 130px,#fff 0 1px,transparent 2px);background-size:191px 183px,227px 239px,271px 263px}
-body::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:1;opacity:.22;background:radial-gradient(circle at 14% 18%,#ffd45c 0 2px,transparent 3px),radial-gradient(circle at 82% 23%,#83d8ff 0 2px,transparent 3px),radial-gradient(circle at 65% 72%,#fff0b4 0 2px,transparent 3px);background-size:173px 197px,211px 229px,251px 263px}
 header,main,footer{position:relative;z-index:2}
 header{border-bottom:1px solid #c49d4d77!important;background:linear-gradient(100deg,#0c1b2d,#142d47)!important}
 .tn-lights,.tn-season-garland{display:none!important}

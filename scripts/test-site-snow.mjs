@@ -11,12 +11,13 @@ class FakeRewriter {
     return {source:response,attr,markup};
   }
 }
-test('snow is injected into themed GET HTML pages and preserves original response headers',()=>{
+test('gold New Year confetti is injected into themed GET HTML pages and preserves original response headers',()=>{
   const original=html();
   const result=withSiteSnow(req('/perfil.html'),original,FakeRewriter);
   assert.equal(result.source,original);
   assert.match(result.attr,/data-tn-global-snow/);
-  assert.match(result.markup,/global-snow\.css/);
+  assert.match(result.markup,/global-snow\.css\?v=20261226-gold-confetti/);
+  assert.match(result.markup,/newyear-confetti\.js/);
   assert.equal(result.source.headers.get('Cache-Control'),'private, no-store');
 });
 test('does not rewrite APIs, assets, other methods, or JSON',()=>{

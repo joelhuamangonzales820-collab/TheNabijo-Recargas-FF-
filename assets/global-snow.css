@@ -1,55 +1,131 @@
-/* TheNabijoStore — New Year gold and colorful falling sparkles for every HTML screen.
-   Two low-cost, noninteractive layers; their tiles loop without jumps. */
+/* TheNabijoStore · Año Nuevo 2027
+   Global decoration only. The legacy filename is retained for compatibility. */
+html[data-tn-global-snow] {
+  --tn-ny-gold:#f4c64d;
+  --tn-ny-cream:#fff0b0;
+  --tn-ny-edge:#c49b45;
+  --tn-ny-panel:radial-gradient(ellipse at 50% 0%,#a879242e,transparent 52%),linear-gradient(150deg,#182a3e 0%,#101d2d 55%,#0b1420 100%);
+  background:#080f19!important;
+}
+/* Retire Christmas snow, wires and multicolored bulbs on every page. */
 html[data-tn-global-snow]::before,
-html[data-tn-global-snow]::after {
-  content: "";
-  position: fixed;
-  pointer-events: none !important;
-  z-index: 3;
-  background-repeat: repeat;
-  will-change: transform;
+html[data-tn-global-snow]::after,
+html[data-tn-global-snow] body::before,
+html[data-tn-global-snow] body::after,
+html[data-tn-global-snow] .tn-lights,
+html[data-tn-global-snow] .tn-season-garland,
+html[data-tn-global-snow] body.tn-sus-holiday main::before {
+  content:none!important;display:none!important;animation:none!important;
 }
-html[data-tn-global-snow]::before {
-  inset: -280px -160px 0;
-  opacity: .45;
-  background-image:
-    radial-gradient(circle at 14px 28px, #ffe49a 0 1px, transparent 2px),
-    radial-gradient(circle at 93px 67px, #6ce2ff 0 1.5px, transparent 2.5px),
-    radial-gradient(circle at 39px 176px, #ffd35c 0 1.2px, transparent 2.2px),
-    radial-gradient(circle at 119px 229px, #da9bff 0 .8px, transparent 1.8px);
-  background-size: 150px 260px;
-  animation: tn-global-snow-far 17s linear infinite;
+html[data-tn-global-snow] body:not([data-profile-rank]):not([data-vip-surface]):not([data-admin-tool-theme]),
+html[data-tn-global-snow] body[data-profile-rank="0"],
+html[data-tn-global-snow] body[data-vip-surface="0"],
+html[data-tn-global-snow][data-game-view] body:not([data-vip-surface]),
+html[data-tn-global-snow][data-game-view] body[data-vip-surface="0"]{
+  background:radial-gradient(ellipse at 12% 0%,#8a5c242d,transparent 38%),radial-gradient(ellipse at 92% 15%,#d6a13b19,transparent 42%),linear-gradient(155deg,#101d2d,#090f1a 65%,#17160f)!important;
 }
-html[data-tn-global-snow]::after {
-  inset: -350px -250px 0;
-  opacity: .32;
-  background-image:
-    radial-gradient(circle at 42px 67px, #ffcb48 0 2px, transparent 3.3px),
-    radial-gradient(circle at 183px 184px, #86b9ff 0 1.4px, transparent 2.6px),
-    radial-gradient(circle at 81px 285px, #ff9fcb 0 1.7px, transparent 3px);
-  background-size: 240px 330px;
-  animation: tn-global-snow-near 25s linear infinite;
+html[data-tn-global-snow] body:not([data-profile-rank]):not([data-vip-surface]) header,
+html[data-tn-global-snow] header[data-profile-rank="0"]{
+  border-bottom-color:#b58c43!important;
+  background:linear-gradient(110deg,#131e2d,#211c16)!important;
 }
-@keyframes tn-global-snow-far {
-  from { transform: translate3d(0, 0, 0); }
-  to { transform: translate3d(150px, 260px, 0); }
+html[data-tn-global-snow] .tn-customer-header::after {
+  content:""!important;display:block!important;flex:0 0 100%;height:2px!important;
+  background:linear-gradient(90deg,transparent,#be8c30 20%,#fff0b0 50%,#be8c30 80%,transparent)!important;
+  box-shadow:0 0 10px #ffc95145;filter:none!important;animation:none!important;
 }
-@keyframes tn-global-snow-near {
-  from { transform: translate3d(0, 0, 0); }
-  to { transform: translate3d(-240px, 330px, 0); }
+html[data-tn-global-snow] :is(.rating-banner,.account-prompt,.public-review,#customer-welcome)::before,
+html[data-tn-global-snow] .tn-holiday:not(.tn-newyear-hero)::before {
+  content:none!important;display:none!important;background:none!important;
 }
-/* Avoid duplicating the legacy Christmas snow on previously themed pages. */
-html[data-tn-global-snow]:has(link[href*="/assets/christmas.css"]) body::before,
-html[data-tn-global-snow]:has(link[href*="/assets/christmas.css"]) body::after {
-  content: none !important;
-  display: none !important;
-  animation: none !important;
+html[data-tn-global-snow] :is(.rating-banner,.account-prompt,.public-review,#customer-welcome,.tn-season-footer) {
+  border-color:#b5904899!important;
 }
-@media (prefers-reduced-motion: reduce) {
-  html[data-tn-global-snow]::before,
-  html[data-tn-global-snow]::after {
-    animation: none !important;
-    transform: none !important;
-    will-change: auto;
-  }
+html[data-tn-global-snow] :is(#tn-ff-hero,#rb-hero,.tn-season-hero,main>.hero) {
+  border-color:#d7af59!important;
+  box-shadow:0 12px 30px #0007,0 0 17px #f4c64d1a,inset 0 1px #ffe0a333!important;
 }
+/* Storefront: premium dark cards, a fine gold highlight instead of holiday lights. */
+html[data-tn-global-snow] :is(#catalogo,#products,#passes) article,
+html[data-tn-global-snow] main .grid>article.product {
+  position:relative;
+  background:var(--tn-ny-panel)!important;
+  border:1px solid #bf974d!important;
+  box-shadow:0 5px 0 #0a0f18,0 10px 24px #0006,inset 0 1px 0 #fff1,inset 0 0 18px #f6be4010!important;
+}
+html[data-tn-global-snow] :is(#catalogo,#products,#passes) article::before,
+html[data-tn-global-snow] main .grid>article.product::before {
+  content:""!important;display:block!important;position:absolute!important;
+  top:0!important;bottom:auto!important;left:15%!important;right:15%!important;
+  width:auto!important;height:2px!important;border:0!important;border-radius:0 0 8px 8px!important;
+  pointer-events:none!important;z-index:1;
+  background:linear-gradient(90deg,transparent,#d19d37 18%,#fff3bd 50%,#d19d37 82%,transparent)!important;
+  box-shadow:0 0 12px #f7c64b55;opacity:1!important;filter:none!important;animation:none!important;
+}
+html[data-tn-global-snow] :is(#catalogo,#products,#passes) article:hover,
+html[data-tn-global-snow] main .grid>article.product:hover {
+  border-color:#f3cf77!important;box-shadow:0 7px 0 #0a0f18,0 14px 28px #0007,0 0 18px #ffc64c22!important;
+}
+html[data-tn-global-snow] #tn-game-home .tn-game-card{
+  border-color:#bc974e!important;
+  background:radial-gradient(ellipse at 50% 0%,#c08c3d22,transparent 55%),linear-gradient(150deg,#1a2d43,#0f1929 80%)!important;
+  box-shadow:0 6px 0 #09111d,0 12px 26px #0007,inset 0 1px #ffe3a322!important;
+}
+html[data-tn-global-snow] #tn-game-home .tn-game-card:hover{border-color:#ffdf85!important}
+html[data-tn-global-snow] :is(#catalogo,#products,#passes) article :is(.price,strong),
+html[data-tn-global-snow] .product .price{
+  color:#ffe39a!important;text-shadow:0 2px 0 #6f4817,0 3px 12px #0008!important;
+}
+html[data-tn-global-snow] #promotions-carousel .slides{border-color:#d9ad59!important;box-shadow:0 10px 25px #0007,0 0 16px #ffd15a22!important}
+html[data-tn-global-snow] :is(.tn-season-footer,.tn-footer){color:#ffe6a3!important}
+html[data-tn-global-snow] body[data-profile-rank="0"] #profile{
+  border-color:#9e7e3f!important;background:radial-gradient(ellipse at top,#9c6a2620,transparent 48%),linear-gradient(150deg,#142338,#0b1524)!important;
+}
+html[data-tn-global-snow] body[data-profile-rank="0"] #profile :is(.avatar-wrap,#tn-vip){
+  background:linear-gradient(145deg,#1b3046,#0e1a2a)!important;border-color:#ac884e!important;
+}
+/* Gold rectangular metallic paper: individual, independently tumbling pieces.
+   No pointer events, no scrolling cost, no layout shift. */
+#tn-newyear-confetti{
+  position:fixed!important;inset:0!important;overflow:hidden!important;pointer-events:none!important;
+  z-index:3!important;contain:strict;isolation:isolate;
+}
+#tn-newyear-confetti>i{
+  display:block;position:absolute;top:-18px;left:var(--x);width:var(--w);height:var(--h);
+  border-radius:.6px;background:linear-gradient(135deg,#fff5bd 0%,#ffda58 32%,#e2a520 68%,#a97015 100%);
+  box-shadow:0 0 4px #ffd85722;opacity:var(--alpha,.72);
+  transform:translate3d(0,-20px,0);
+  animation:tn-ny-paper-fall var(--fall) linear var(--delay) infinite;
+}
+#tn-newyear-confetti>i:nth-child(4n){background:linear-gradient(140deg,#fff2ac,#edba30 60%,#bd881a)}
+#tn-newyear-confetti>i:nth-child(5n){background:linear-gradient(140deg,#ffe47a,#ffce38 60%,#cb951f)}
+@keyframes tn-ny-paper-fall{
+  0%{transform:translate3d(0,-22px,0) rotateZ(var(--rot)) rotateY(0deg)}
+  25%{transform:translate3d(var(--drift),27vh,0) rotateZ(calc(var(--rot) + 145deg)) rotateY(200deg)}
+  50%{transform:translate3d(calc(var(--drift) * -.55),54vh,0) rotateZ(calc(var(--rot) + 285deg)) rotateY(390deg)}
+  75%{transform:translate3d(var(--drift),81vh,0) rotateZ(calc(var(--rot) + 440deg)) rotateY(590deg)}
+  100%{transform:translate3d(calc(var(--drift) * -.45),calc(100vh + 40px),0) rotateZ(calc(var(--rot) + 600deg)) rotateY(800deg)}
+}
+@media(max-width:600px){#tn-newyear-confetti>i:nth-child(n+27){display:none}}
+@media(prefers-reduced-motion:reduce){#tn-newyear-confetti{display:none!important}#tn-newyear-confetti>i{animation:none!important}}
+
+/* New Year welcome carousel: uses the existing diamond artwork, without fixed countdowns. */
+html[data-tn-global-snow] #promotions-carousel .tn-newyear-welcome-slide{
+  position:relative;isolation:isolate;display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,.9fr);align-items:center;gap:0;
+  overflow:hidden;padding:5.5% 5% 4%!important;
+  background:radial-gradient(ellipse at 88% 42%,#294261 0,transparent 57%),radial-gradient(ellipse at 12% 10%,#b37e243e,transparent 52%),linear-gradient(125deg,#081322,#111c2c 65%,#1e180b)!important;
+}
+html[data-tn-global-snow] .tn-newyear-welcome-slide::before{
+  content:"";position:absolute;inset:3%;border:1px solid #dda94470;border-radius:clamp(7px,2vw,18px);pointer-events:none;z-index:-1;
+  background:repeating-conic-gradient(from 2deg at 82% 22%,transparent 0deg 12deg,#ffd75c22 13deg 14deg,transparent 15deg 29deg);
+  mask-image:radial-gradient(ellipse at 85% 20%,#000,transparent 65%);
+}
+html[data-tn-global-snow] .tn-newyear-welcome-year{
+  position:absolute;z-index:-1;right:3%;top:2%;font-weight:950;font-size:clamp(62px,17vw,190px);line-height:1;color:#fbc64b16;letter-spacing:-.09em;
+}
+html[data-tn-global-snow] .tn-newyear-welcome-copy{min-width:0;display:grid;gap:clamp(4px,1vw,10px);text-align:left;padding-left:2%}
+html[data-tn-global-snow] .tn-newyear-welcome-kicker{font-size:clamp(7px,1.7vw,16px);font-weight:850;letter-spacing:.16em;color:#ffe19a}
+html[data-tn-global-snow] .tn-newyear-welcome-brand{font-size:clamp(17px,4.3vw,53px)!important;letter-spacing:-.055em;line-height:1.1;font-weight:950;color:#ffe292;text-shadow:0 2px 0 #a76c1e,0 6px 12px #0008;white-space:nowrap}
+html[data-tn-global-snow] .tn-newyear-welcome-greeting{font-size:clamp(11px,2.7vw,32px);font-weight:850;color:#fff4d1}
+html[data-tn-global-snow] .tn-newyear-welcome-copy small{font-size:clamp(9px,1.8vw,18px);color:#d7e2ef}
+html[data-tn-global-snow] #promotions-carousel .tn-newyear-welcome-slide img.tn-newyear-welcome-art{width:100%;height:auto;max-height:94%;object-fit:contain;filter:drop-shadow(0 12px 12px #0008) drop-shadow(0 0 18px #ffd55b22);justify-self:center}
