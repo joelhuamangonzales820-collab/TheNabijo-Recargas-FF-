@@ -1,12 +1,12 @@
 (()=>{
  'use strict';
  const dialog=document.querySelector('#ml-verify'),form=document.querySelector('#ml-form'),id=document.querySelector('#ml-id'),zone=document.querySelector('#ml-zone'),submit=document.querySelector('#ml-submit'),msg=document.querySelector('#ml-result'),result=document.querySelector('#ml-account'),name=document.querySelector('#ml-account-name'),accountIds=document.querySelector('#ml-account-ids'),product=document.querySelector('#ml-product'),price=document.querySelector('#ml-price'),art=document.querySelector('#ml-selected-art');
- const orderPreview=document.querySelector('#ml-order-preview'),orderSummary=document.querySelector('#ml-order-summary');
+ const orderPreview=document.querySelector('#ml-order-preview'),orderSummary=document.querySelector('#ml-order-summary'),paymentPanel=document.querySelector('#ml-payment-panel');
  const formatValid=()=> /^\d{4,20}$/.test(id.value)&&/^\d{1,10}$/.test(zone.value);
  msg.dataset.build='5';
  let generation=0,active=null;
  function reset(message='Ingresa ambos números tal como aparecen en tu perfil.'){
-  generation++;active?.abort();active=null;delete msg.dataset.http;delete msg.dataset.apiVersion;delete msg.dataset.responseState;delete msg.dataset.reason;result.hidden=true;orderPreview.hidden=true;orderSummary.textContent='';name.textContent='';accountIds.textContent='';msg.dataset.state='idle';msg.textContent=message;submit.disabled=!formatValid();submit.textContent='Verificar cuenta';
+  generation++;active?.abort();active=null;delete msg.dataset.http;delete msg.dataset.apiVersion;delete msg.dataset.responseState;delete msg.dataset.reason;result.hidden=true;orderPreview.hidden=true;paymentPanel.hidden=true;orderSummary.textContent='';name.textContent='';accountIds.textContent='';msg.dataset.state='idle';msg.textContent=message;submit.disabled=!formatValid();submit.textContent='Verificar cuenta';
  }
  document.querySelectorAll('.product .buy').forEach(btn=>btn.addEventListener('click',()=>{
   const card=btn.closest('.product');
@@ -18,6 +18,7 @@
   art.src=card.querySelector('.product-art').getAttribute('src');
   form.reset();reset();dialog.showModal();id.focus();
  }));
+ document.querySelector('#ml-continue').addEventListener('click',()=>{if(!orderPreview.hidden)paymentPanel.hidden=false;});
  document.querySelector('#ml-close').addEventListener('click',()=>dialog.close());
  dialog.addEventListener('close',()=>{form.reset();reset()});
  form.addEventListener('input',()=>reset());
