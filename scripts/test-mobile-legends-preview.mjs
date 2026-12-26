@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {MOBILE_CATALOG_PATH,MOBILE_SEARCH_PATH,validMobileId,validMobileZone,selectMobileVerificationOffer,mobileValidationResult,verifyMobilePlayer} from '../functions/_lib/mobile-legends-player.js';
+import {MOBILE_CATALOG_PATH,MOBILE_SEARCH_PATH,MOBILE_55_PATH,validMobileId,validMobileZone,selectMobileVerificationOffer,mobileValidationResult,verifyMobilePlayer} from '../functions/_lib/mobile-legends-player.js';
 const page=readFileSync(new URL('../mobile-legends.html',import.meta.url),'utf8');
 const home=readFileSync(new URL('../index.html',import.meta.url),'utf8');
 test('Mobile Legends: los 10 montos y los 4 pases tienen los precios aprobados',()=>{
@@ -71,11 +71,11 @@ test('Consulta catálogo y verificación, nunca crea ni cobra pedidos',async()=>
  const calls=[];
  const response=await verifyMobilePlayer(async(path,body)=>{
   calls.push([path,body]);
-  if(path===MOBILE_CATALOG_PATH)return {ok:true,data:{items:[offer]}};
+  if(path===MOBILE_55_PATH)return {ok:true,data:{items:[offer]}};
   assert.equal(path,'/api/v1/player/validate');
   return {ok:true,data:{success:true,product_id:'ml-verifier',status:'valid',player:{name:'Jugador de prueba'}}};
  },'12345678','0012');
- assert.deepEqual(calls,[[MOBILE_CATALOG_PATH,undefined],['/api/v1/player/validate',{product_id:'ml-verifier',target_payload:{player_id:'12345678',zone_id:'0012'}}]]);
+ assert.deepEqual(calls,[[MOBILE_55_PATH,undefined],['/api/v1/player/validate',{product_id:'ml-verifier',target_payload:{player_id:'12345678',zone_id:'0012'}}]]);
  assert.deepEqual(response,{http:200,body:{status:'valid',name:'Jugador de prueba'}});
  const failed=await verifyMobilePlayer(async()=>({ok:true,data:{items:[]}}),'12345678','0012');
  assert.deepEqual(failed,{http:200,body:{status:'unverified',reason:'no_compatible_offer'}});
@@ -86,7 +86,7 @@ test('Si una opción no admite verificación consulta una segunda oferta sin cre
  const second={...offer,product_id:'ml-verifier-second',name:'150 Diamonds'};
  const response=await verifyMobilePlayer(async(path,body)=>{
   paths.push([path,body]);
-  if(path===MOBILE_CATALOG_PATH)return {ok:true,data:{items:[offer,second]}};
+  if(path===MOBILE_55_PATH)return {ok:true,data:{items:[offer,second]}};
   if(body.product_id===offer.product_id)return {ok:true,data:{status:'unverified',reason:'not_supported'}};
   return {ok:true,data:{status:'valid',player:{name:'Jugador de prueba'}}};
  },'12345678','0012');
@@ -105,12 +105,12 @@ test('Recurre a la búsqueda por nombre si la familia no devuelve ofertas compat
  const paths=[];
  const r=await verifyMobilePlayer(async(path,body)=>{
   paths.push(path);
-  if(path===MOBILE_CATALOG_PATH)return {ok:true,data:{items:[]}};
+  if(path===MOBILE_55_PATH||path===MOBILE_CATALOG_PATH)return {ok:true,data:{items:[]}};
   if(path===MOBILE_SEARCH_PATH)return {ok:true,data:{items:[five]}};
   assert.equal(body.product_id,'five');
   return {ok:true,data:{status:'valid',player:{name:'Jugador de prueba'}}};
  },'12345678','0012');
- assert.deepEqual(paths,[MOBILE_CATALOG_PATH,MOBILE_SEARCH_PATH,'/api/v1/player/validate']);
+ assert.deepEqual(paths,[MOBILE_55_PATH,MOBILE_CATALOG_PATH,MOBILE_SEARCH_PATH,'/api/v1/player/validate']);
  assert.equal(r.body.status,'valid');
 });
 
@@ -119,11 +119,11 @@ test('Usa el producto de 55 diamantes aunque la página tenga un cursor posterio
  const paths=[];
  const r=await verifyMobilePlayer(async(path,body)=>{
   paths.push(path);
-  if(path===MOBILE_CATALOG_PATH)return {ok:true,data:{data:{products:[five],pagination:{next_cursor:'next'}}}};
+  if(path===MOBILE_55_PATH)return {ok:true,data:{data:{products:[five],pagination:{next_cursor:'next'}}}};
   assert.equal(body.product_id,'five');
   return {ok:true,data:{status:'valid',player:{name:'Jugador de prueba'}}};
  },'12345678','0012');
- assert.deepEqual(paths,[MOBILE_CATALOG_PATH,'/api/v1/player/validate']);
+ assert.deepEqual(paths,[MOBILE_55_PATH,'/api/v1/player/validate']);
  assert.equal(r.body.status,'valid');
 });
 test('Lee el cursor cuando el producto confirmado se encuentra en una página posterior',async()=>{
@@ -131,12 +131,12 @@ test('Lee el cursor cuando el producto confirmado se encuentra en una página po
  const paths=[];
  const r=await verifyMobilePlayer(async(path,body)=>{
   paths.push(path);
-  if(path===MOBILE_CATALOG_PATH)return {ok:true,data:{items:[{...offer,name:'172 Diamantes'}],pagination:{next_cursor:'abc-12+/='}}};
-  if(path===MOBILE_CATALOG_PATH+'&cursor=abc-12%2B%2F%3D')return {ok:true,data:{items:[five]}};
+  if(path===MOBILE_55_PATH)return {ok:true,data:{items:[{...offer,name:'172 Diamantes'}],pagination:{next_cursor:'abc-12+/='}}};
+  if(path===MOBILE_55_PATH+'&cursor=abc-12%2B%2F%3D')return {ok:true,data:{items:[five]}};
   assert.equal(body.product_id,'five');
   return {ok:true,data:{status:'valid',player:{name:'Jugador de prueba'}}};
  },'12345678','0012');
- assert.deepEqual(paths,[MOBILE_CATALOG_PATH,MOBILE_CATALOG_PATH+'&cursor=abc-12%2B%2F%3D','/api/v1/player/validate']);
+ assert.deepEqual(paths,[MOBILE_55_PATH,MOBILE_55_PATH+'&cursor=abc-12%2B%2F%3D','/api/v1/player/validate']);
  assert.equal(r.body.status,'valid');
 });
 

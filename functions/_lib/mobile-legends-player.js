@@ -1,10 +1,15 @@
 // Verification only. Never reserve, charge, disclose the provider's credentials, or create orders.
 export const MOBILE_CATALOG_PATH='/api/v1/catalog?family=mobile-legends&region=GLOBAL&limit=200';
 export const MOBILE_SEARCH_PATH='/api/v1/catalog?q=Mobile%20Legends&limit=200';
+export const MOBILE_55_PATH='/api/v1/catalog?family=mobile-legends&region=GLOBAL&q=55&limit=200';
+// Exact Global direct recharge confirmed in the owner's live HEXZ catalogue.
+export const MOBILE_55_SKU='HX-Z5Z4WJEK';
+export const MOBILE_55_ID='42f49a83-380f-4892-86d1-182514fd95f7';
+const pinned55=p=>p?.product_id===MOBILE_55_ID&&p?.sku===MOBILE_55_SKU;
 const normal=v=>typeof v==='string'?v.toLowerCase().replace(/[^a-z0-9]/g,''):'';
 const families=new Set(['mobilelegends','mobilelegendsbangbang','mlbb']);
 const idFields=new Set(['player_id','user_id','playerId','userId','userid','playerid','id']);
-const zoneFields=new Set(['zone_id','server_id','zoneId','serverId','zoneid','serverid','zone','server']);
+const zoneFields=new Set(['zone_id','server_id','zoneId','serverId','zoneid','serverid','zone','server','zona']);
 const safeKey=v=>typeof v==='string'&&/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(v);
 const keyOf=f=>typeof f==='string'?f:f?.key??f?.name;
 export const validMobileId=v=>typeof v==='string'&&/^\d{4,20}$/.test(v);
@@ -12,9 +17,13 @@ export const validMobileZone=v=>typeof v==='string'&&/^\d{1,10}$/.test(v);
 const productId=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(v);
 function schemaAccepts(field,value){
  if(!field||!['text','number','integer','tel','string'].includes(field.type))return false;
- if(field.format!=null&&!['digits','numeric','number','integer'].includes(field.format))return false;
- if(Number.isInteger(field.min_length)&&value.length<field.min_length)return false;
- if(Number.isInteger(field.max_length)&&value.length>field.max_length)return false;
+ // HEXZ's actual Global SKU declares zona as a text field, but the
+ // store still requires a numeric zone and preserves its leading zeros.
+ if(field.format!=null&&!['digits','numeric','number','integer'].includes(field.format)&&!(zoneFields.has(keyOf(field))&&field.type==='text'&&field.format==='text'&&validMobileZone(value)))return false;
+ const length=v=>Number.isSafeInteger(v)?v:typeof v==='string'&&/^\d{1,6}$/.test(v)?Number(v):null;
+ const min=length(field.min_length),max=length(field.max_length);
+ if(min!==null&&value.length<min)return false;
+ if(max!==null&&value.length>max)return false;
  return true;
 }
 // Read the actual Global recharge catalog, not hardcoded/guessed SKUs or payload keys.
@@ -37,7 +46,7 @@ function mobileVerificationOffers(items,id,zone){
    if(!schemaAccepts(p.target_schema.find(f=>keyOf(f)===idKey),id)||!schemaAccepts(p.target_schema.find(f=>keyOf(f)===zoneKey),zone))continue;
   }
   // Prefer the current 55-diamond (50 + 5 bonus) package for read-only verification.
-  const priority=exactAmount(p,55)?2:exactAmount(p,5)?1:0;
+  const priority=pinned55(p)?3:exactAmount(p,55)?2:exactAmount(p,5)?1:0;
   candidates.push({productId:p.product_id,target:{[idKey]:id,[zoneKey]:zone},inStock:p.in_stock===true,priority});
  }
  // The provider can reuse any compatible direct recharge for account lookup; stock preference is not a sale.
@@ -73,7 +82,13 @@ function exactAmount(p,amount){
 // a safe classification on failure, never raw provider responses or credentials.
 export function inspectMobilePurchaseOffer(rows,id,zone,amount=55){
  if(!Array.isArray(rows)||!validMobileId(id)||!validMobileZone(zone))return {error:'OFFER'};
- const exact=rows.filter(p=>exactAmount(p,amount));
+ let exact;
+ if(amount===55){
+  const pinned=rows.filter(p=>p?.product_id===MOBILE_55_ID||p?.sku===MOBILE_55_SKU);
+  if(pinned.length>1)return {error:'AMBIGUOUS'};
+  if(pinned.length!==1||!pinned55(pinned[0])||!exactAmount(pinned[0],55))return {error:'OFFER'};
+  exact=pinned;
+ }else exact=rows.filter(p=>exactAmount(p,amount));
  const eligible=mobileVerificationOffers(exact,id,zone);
  if(!eligible.length)return {error:'OFFER'};
  if(eligible.length!==1)return {error:'AMBIGUOUS'};
@@ -93,7 +108,7 @@ export function selectMobilePurchaseOffer(rows,id,zone,amount=55){
 }
 export async function readMobilePurchaseCheck(lookup,id,zone,amount=55){
  let reason='CATALOG';
- for(const base of [MOBILE_CATALOG_PATH,MOBILE_SEARCH_PATH,'/api/v1/catalog?family=mobile-legends&region=GLOBAL&q='+encodeURIComponent(amount)+'&limit=200']){
+ for(const base of amount===55?[MOBILE_55_PATH]:[MOBILE_CATALOG_PATH,MOBILE_SEARCH_PATH]){
   let cursor=null;const used=new Set(),rows=[];
   for(let page=0;page<3;page++){
    const response=await lookup(base+(cursor?'&cursor='+encodeURIComponent(cursor):''));
@@ -142,7 +157,7 @@ export async function verifyMobilePlayer(lookup,id,zone){
  // a confirmed Global offer on a partial page is safe to use for account lookup.
  let offers=[],complete=false,received=false,shapeFound=false,rows=[];
  let requests=0;
- for(const base of [MOBILE_CATALOG_PATH,MOBILE_SEARCH_PATH]){
+ for(const base of [MOBILE_55_PATH,MOBILE_CATALOG_PATH,MOBILE_SEARCH_PATH]){
   let cursor=null;const used=new Set();
   for(let page=0;page<3&&requests<4;page++){
    requests++;
@@ -187,11 +202,7 @@ export async function verifyMobilePlayer(lookup,id,zone){
 // Owner-only diagnostic: collect the actual supplier catalogue without validating
 // a player, creating an order, reserving credit, or exposing authentication data.
 export async function readMobileCatalogReport(lookup){
- const paths=[
-  ['Familia Global',MOBILE_CATALOG_PATH],
-  ['Búsqueda Mobile Legends',MOBILE_SEARCH_PATH],
-  ['Búsqueda 55 Global','/api/v1/catalog?family=mobile-legends&region=GLOBAL&q=55&limit=200']
- ];
+ const paths=[['Búsqueda 55 Global',MOBILE_55_PATH]];
  const clean=(v,n=150)=>typeof v==='string'?v.replace(/[\x00-\x1f\x7f]/g,' ').trim().slice(0,n):typeof v==='number'&&Number.isFinite(v)?String(v):null;
  const results=await Promise.all(paths.map(async([label,base])=>{
   const rows=[],seen=new Set();let cursor=null,complete=false,status='Sin respuesta';
@@ -216,6 +227,7 @@ export async function readMobileCatalogReport(lookup){
   if(!isMobile&&source.label==='Búsqueda Mobile Legends')continue;
   if(!isMobile&&family&&familyName)continue;
   const pid=clean(p.product_id,128),sku=clean(p.sku,100);
+  if(normal(region)!=='global'||normal(section)!=='recharge'||!exactAmount(p,55))continue;
   const fields=Array.isArray(p.target_fields)?p.target_fields.slice(0,8).map(f=>clean(keyOf(f),64)).filter(Boolean):[];
   const schema=Array.isArray(p.target_schema)?p.target_schema.slice(0,8).map(f=>({key:clean(keyOf(f),64),type:clean(f?.type,40),format:clean(f?.format,40),minLength:clean(f?.min_length,12),maxLength:clean(f?.max_length,12)})):[];
   const amountInfo={};
