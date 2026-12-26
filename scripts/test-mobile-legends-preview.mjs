@@ -21,10 +21,11 @@ test('Mobile Legends: verificación pública con checkout restringido a piloto p
  assert.match(page,/id="ml-id"[^>]+required/);
  assert.match(page,/id="ml-zone"[^>]+required/);
  assert.match(page,/id="ml-submit" disabled>Verificar cuenta/);
- assert.match(page,/id="ml-payment" type="button" disabled hidden/);
+ assert.match(page,/id="ml-payment" type="button" disabled hidden>REALIZAR PAGO/);
+ assert.doesNotMatch(page,/Resumen de la recarga|ml-order-preview|ml-order-summary|ml-payment-info/);
  assert.doesNotMatch(page,/SIMULAR CONFIRMACIÓN|Modo de demostración/);
  assert.match(page,/MOBA · 5 vs 5/);
- assert.deepEqual([...page.matchAll(/<script\b[^>]*src="([^"]+)"[^>]*>/g)].map(m=>m[1]),['/assets/usdt-prices.js?v=1','/assets/mobile-legends-player.js?v=8-pilot','/assets/yape-checkout.js?v=20261226-ml-pilot']);
+ assert.deepEqual([...page.matchAll(/<script\b[^>]*src="([^"]+)"[^>]*>/g)].map(m=>m[1]),['/assets/usdt-prices.js?v=1','/assets/mobile-legends-player.js?v=9-direct-pay','/assets/yape-checkout.js?v=20261226-ml-direct']);
  assert.equal((page.match(/<script\b/g)||[]).length,3);
  assert.equal((page.match(/<img\b/g)||[]).length,17);
 });
@@ -138,3 +139,4 @@ test('Lee el cursor cuando el producto confirmado se encuentra en una página po
  assert.deepEqual(paths,[MOBILE_CATALOG_PATH,MOBILE_CATALOG_PATH+'&cursor=abc-12%2B%2F%3D','/api/v1/player/validate']);
  assert.equal(r.body.status,'valid');
 });
+

@@ -160,7 +160,7 @@ document.head.append(style);
 const modal=node('dialog');modal.id='yape-payment-dialog';modal.setAttribute('aria-labelledby','yp-title');
 const top=node('div',undefined,'yp-top'),brand=node('div',undefined,'yp-brand'),title=node('h2','Realice el pago con el siguiente monto','yp-title'),close=node('button','✕','yp-close');
 title.id='yp-title';close.type='button';close.setAttribute('aria-label','Cerrar ventana de pago');brand.append(title);top.append(brand,close);modal.append(top,section);document.body.append(modal);
-pay.textContent=(blood||ml)?'CONTINUAR CON EL PAGO':'REALIZAR PAGO';
+pay.textContent=blood?'CONTINUAR CON EL PAGO':'REALIZAR PAGO';
 function setBusy(value){busy=value;close.disabled=value}
 function stopCountdown(){if(countdown!==null){clearInterval(countdown);countdown=null}}
 function show(text){modal.classList.remove('yp-binance-compact','yp-yape-compact');stopCountdown();section.hidden=false;section.replaceChildren(node('p',text));if(!modal.open)modal.showModal()}

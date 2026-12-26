@@ -1,15 +1,15 @@
 (()=>{
  'use strict';
  const dialog=document.querySelector('#ml-verify'),form=document.querySelector('#ml-form'),id=document.querySelector('#ml-id'),zone=document.querySelector('#ml-zone'),submit=document.querySelector('#ml-submit'),msg=document.querySelector('#ml-result'),result=document.querySelector('#ml-account'),name=document.querySelector('#ml-account-name'),accountIds=document.querySelector('#ml-account-ids'),product=document.querySelector('#ml-product'),price=document.querySelector('#ml-price'),art=document.querySelector('#ml-selected-art');
- const orderPreview=document.querySelector('#ml-order-preview'),orderSummary=document.querySelector('#ml-order-summary'),paymentInfo=document.querySelector('#ml-payment-info'),pay=document.querySelector('#ml-payment'),notice=document.querySelector('#ml-pilot-status');
+ const pay=document.querySelector('#ml-payment'),notice=document.querySelector('#ml-pilot-status');
  const formatValid=()=> /^\d{4,20}$/.test(id.value)&&/^\d{1,10}$/.test(zone.value);
  msg.dataset.build='5';
  let generation=0,active=null,ownerPilot=false,selectedCard=null;
  const pilotCard=()=>selectedCard?.dataset.kind==='diamonds'&&selectedCard.dataset.amount==='5'&&Number(selectedCard.dataset.priceCents)===50;
- function updatePayment(){const active=ownerPilot&&pilotCard()&&msg.dataset.state==='valid'&&!!dialog.dataset.verifiedName;pay.hidden=!active;pay.disabled=!active;paymentInfo.textContent=active?'Prueba privada · confirma la cuenta y elige Yape, Binance USDT o tu saldo.':'Recargas en preparación. Todavía no realices pagos para este paquete.';}
+ function updatePayment(){const active=ownerPilot&&pilotCard()&&msg.dataset.state==='valid'&&!!dialog.dataset.verifiedName;pay.hidden=!active;pay.disabled=!active;}
  fetch('/api/auth/me',{cache:'no-store',credentials:'same-origin'}).then(async r=>{if(!r.ok)return;const account=await r.json();ownerPilot=account.authenticated===true&&account.owner===true;if(ownerPilot){notice.textContent='Prueba privada del propietario: 5 diamantes por S/ 0.50. Verifica el ID y la zona. Los demás paquetes siguen en preparación.';const b=document.querySelector('.product[data-kind="diamonds"][data-amount="5"] .buy');if(b)b.textContent='COMPRAR · PRUEBA';updatePayment()}}).catch(()=>{});
  function reset(message='Ingresa ambos números tal como aparecen en tu perfil.'){
-  generation++;active?.abort();active=null;window.resetYapeCheckout?.();delete dialog.dataset.verifiedId;delete dialog.dataset.verifiedZone;delete dialog.dataset.verifiedName;delete msg.dataset.http;delete msg.dataset.apiVersion;delete msg.dataset.responseState;delete msg.dataset.reason;result.hidden=true;orderPreview.hidden=true;pay.hidden=true;pay.disabled=true;orderSummary.textContent='';name.textContent='';accountIds.textContent='';msg.dataset.state='idle';msg.textContent=message;submit.disabled=!formatValid();submit.textContent='Verificar cuenta';
+  generation++;active?.abort();active=null;window.resetYapeCheckout?.();delete dialog.dataset.verifiedId;delete dialog.dataset.verifiedZone;delete dialog.dataset.verifiedName;delete msg.dataset.http;delete msg.dataset.apiVersion;delete msg.dataset.responseState;delete msg.dataset.reason;result.hidden=true;pay.hidden=true;pay.disabled=true;name.textContent='';accountIds.textContent='';msg.dataset.state='idle';msg.textContent=message;submit.disabled=!formatValid();submit.textContent='Verificar cuenta';
  }
  document.querySelectorAll('.product .buy').forEach(btn=>btn.addEventListener('click',()=>{
   const card=btn.closest('.product');
@@ -43,7 +43,7 @@
    msg.dataset.reason=code(data?.reason);
    if(response.ok&&data.status==='valid'&&typeof data.name==='string'&&data.name.trim()){
     name.textContent=data.name;accountIds.textContent='ID: '+playerId+' · Zona: '+zoneId;result.hidden=false;
-    msg.dataset.state='valid';msg.textContent='Cuenta confirmada. Revisa que el nombre y los números sean correctos.';dialog.dataset.verifiedId=playerId;dialog.dataset.verifiedZone=zoneId;dialog.dataset.verifiedName=data.name.trim();orderSummary.textContent=product.textContent+' · '+price.textContent+' · '+name.textContent+' · ID '+playerId+' · Zona '+zoneId;orderPreview.hidden=false;updatePayment();
+    msg.dataset.state='valid';msg.textContent='Cuenta confirmada. Revisa que el nombre y los números sean correctos.';dialog.dataset.verifiedId=playerId;dialog.dataset.verifiedZone=zoneId;dialog.dataset.verifiedName=data.name.trim();updatePayment();
    }else if(response.ok&&data.status==='invalid'){
     msg.dataset.state='invalid';msg.textContent=data.reason==='wrong_region'?'Esta cuenta no corresponde a la región disponible.':data.reason==='player_not_found'?'No se encontró la cuenta. Comprueba ambos números.':'Comprueba el formato del ID y la zona.';
    }else{
@@ -77,3 +77,4 @@
   }
  });
 })();
+

@@ -51,7 +51,9 @@ async function make(config,{cents=1000,baseCent=cents,discountCent=0,campaign=nu
   throw Error('Unexpected request: '+req.action);
  },setInterval:()=>1,clearInterval:()=>{},setTimeout:()=>1,URLSearchParams,console};
  vm.runInNewContext(script,context);
+ if(game==='mobile-legends')assert.equal(pay.textContent,'REALIZAR PAGO');
  await pay.onclick();
+ if(game==='mobile-legends'){assert.ok(by(section,n=>n.getAttribute('aria-label')==='Pagar con Yape'));assert.ok(by(section,n=>n.getAttribute('aria-label')==='Pagar con Binance USDT'));assert.ok(byClass(section,'yp-wallet-card'));}
  const modal=body.children.find(x=>x.id==='yape-payment-dialog');
  const pick=()=>{by(section,n=>n.getAttribute('aria-label')==='Pagar con Yape').onclick();byText(section,'CONTINUAR AL PAGO').onclick()};
  pick();
@@ -107,3 +109,4 @@ test('adaptive two-column card and side-by-side payment actions are present and 
   assert.ok(readFileSync(new URL('../'+page,import.meta.url),'utf8').includes('yape-checkout.js?v=20261223-brand'));
  }
 });
+
