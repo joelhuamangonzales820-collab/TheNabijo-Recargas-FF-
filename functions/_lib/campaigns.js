@@ -10,7 +10,17 @@ export async function campaignSchema(db){
 }
 const live="enabled=1 AND starts<=? AND ends>?";
 const reserved="(o.payment_id IS NOT NULL OR o.status IN ('paid','delivered','review') OR (o.status='awaiting' AND o.expires>=?))";
+// Keep the existing campaign ID: all three packages share the same account-use ledger,
+// including any reservations or redemptions made before the promotion was extended.
 export const NEWYEAR_6160_COUPON_ID='d2612026-1226-4000-8000-000000001250';
+const NEWYEAR_TARGETS=Object.freeze({
+ 4:{base:2850,discount:100,name:'1166 diamantes'},
+ 5:{base:5600,discount:200,name:'2398 diamantes'},
+ 6:{base:12800,discount:300,name:'6160 diamantes'}
+});
+const newyearIds=Object.keys(NEWYEAR_TARGETS).join(',');
+const newyearPriceMatch=Object.entries(NEWYEAR_TARGETS).map(([id,t])=>"(p.id="+id+" AND p.cents="+t.base+" AND lower(trim(p.name))='"+t.name+"')").join(' OR ');
+const NEWYEAR_TITLE='Año Nuevo: 1,166, 2,398 y 6,160 diamantes';
 export const BOOYAH_FLASH_ID='b0062026-1206-4000-8000-000000000003';
 export function isFlashBooyah(p){return p.category==='passes'&&/^pase\s+booyah$/i.test(String(p.name||'').trim())}
 export async function ensureBooyahFlash(db){
@@ -37,12 +47,12 @@ export async function publicCampaigns(db,now=Date.now()){
  if(!exists)return {flash:[],coupons:false,couponProducts:[]};
  await ensureBooyahFlash(db);
  const rows=(await db.prepare("SELECT c.id,c.title,c.product_id,c.bps,c.ends,p.name AS product_name FROM sale_campaigns c JOIN catalog p ON p.id=c.product_id WHERE p.active=1 AND c.kind='flash' AND c.enabled=1 AND c.starts<=? AND c.ends>? AND (SELECT COUNT(*) FROM campaign_orders r JOIN yape_orders o ON o.id=r.order_id WHERE r.campaign_id=c.id AND "+reserved+")<c.max_uses ORDER BY c.bps DESC,c.id").bind(now,now,now).all()).results;
- const couponProducts=(await db.prepare("SELECT c.product_id,MAX(c.ends) AS ends FROM sale_campaigns c JOIN catalog p ON p.id=c.product_id WHERE p.active=1 AND c.kind='coupon' AND c.enabled=1 AND c.starts<=? AND c.ends>? GROUP BY c.product_id").bind(now,now).all()).results;
+ const couponProducts=(await db.prepare("SELECT p.id AS product_id,MAX(c.ends) AS ends FROM sale_campaigns c JOIN catalog p ON (p.id=c.product_id OR (c.id=? AND p.id IN ("+newyearIds+"))) WHERE p.active=1 AND c.kind='coupon' AND c.enabled=1 AND c.starts<=? AND c.ends>? AND (c.id<>? OR ("+newyearPriceMatch+")) GROUP BY p.id").bind(NEWYEAR_6160_COUPON_ID,now,now,NEWYEAR_6160_COUPON_ID).all()).results;
  const special=await booyahFlashStatus(db,now);return {flash:rows.map(r=>r.id===BOOYAH_FLASH_ID?{...r,priceCent:350,remaining:special?.remaining??0,limitedStock:true}:r).filter(r=>r.id!==BOOYAH_FLASH_ID||r.remaining>0),coupons:couponProducts.length>0,couponProducts};
 }
 export async function campaignAdmin(db){
  await campaignSchema(db);
- return {campaigns:(await db.prepare("SELECT * FROM sale_campaigns ORDER BY starts DESC LIMIT 200").all()).results,prizes:await db.prepare("SELECT * FROM monthly_prize_settings WHERE id=1").first()};
+ return {campaigns:(await db.prepare("SELECT * FROM sale_campaigns ORDER BY starts DESC LIMIT 200").all()).results.map(c=>c.id===NEWYEAR_6160_COUPON_ID?{...c,title:NEWYEAR_TITLE,productIds:Object.keys(NEWYEAR_TARGETS).map(Number)}:c),prizes:await db.prepare("SELECT * FROM monthly_prize_settings WHERE id=1").first()};
 }
 export async function createCampaign(db,b,products){
  const kind=b.kind,code=typeof b.code==='string'?b.code.trim().toUpperCase():'',title=typeof b.title==='string'?b.title.trim():'';
@@ -61,21 +71,24 @@ export async function setPrizes(db,b){
 export async function chooseCampaign(db,p,base,code,uid,now){
  const supplied=typeof code==='string'?code.trim().toUpperCase():'';
  if(supplied&&!/^[A-Z0-9-]{3,24}$/.test(supplied))return {error:'Cupón inválido.'};
- const rows=(await db.prepare("SELECT c.* FROM sale_campaigns c WHERE c.product_id=? AND "+live+" AND "+(supplied?"c.kind='coupon' AND c.code=?":"c.kind='flash'")+" ORDER BY bps DESC,id").bind(p.id,now,now,...(supplied?[supplied]:[])).all()).results;
+ const rows=(await db.prepare("SELECT c.* FROM sale_campaigns c WHERE (c.product_id=? OR (c.id=? AND ? IN ("+newyearIds+"))) AND "+live+" AND "+(supplied?"c.kind='coupon' AND c.code=?":"c.kind='flash'")+" ORDER BY bps DESC,id").bind(p.id,NEWYEAR_6160_COUPON_ID,p.id,now,now,...(supplied?[supplied]:[])).all()).results;
  for(const c of rows){
- if(c.id===NEWYEAR_6160_COUPON_ID&&(p.id!==6||base!==12800))continue;
+ const special=c.id===NEWYEAR_6160_COUPON_ID,target=special?NEWYEAR_TARGETS[p.id]:null;
+ if(special&&(!target||base!==target.base))continue;
  const used=await db.prepare("SELECT COUNT(*) AS total,COALESCE(SUM(CASE WHEN r.user_id=? THEN 1 ELSE 0 END),0) AS personal FROM campaign_orders r JOIN yape_orders o ON o.id=r.order_id WHERE r.campaign_id=? AND "+reserved).bind(uid,c.id,now).first();
  if(used.total>=c.max_uses||used.personal>0)continue;
- const discount=c.id===NEWYEAR_6160_COUPON_ID?300:Math.floor(base*c.bps/10000);
+ const discount=special?target.discount:Math.floor(base*c.bps/10000);
  if(discount<1||base-discount<=0)continue;
  // Campaigns apply only to automatic supplier products; live provider margin checks follow.
- return {campaign:c,discount,total:base-discount};
+ return {campaign:special?{...c,title:NEWYEAR_TITLE,targetProductId:p.id}:c,discount,total:base-discount};
  }
  return supplied?{error:'Cupón no disponible para este producto, vencido o ya utilizado.'}:{total:base,discount:0,campaign:null};
 }
 // Included inside the same atomic INSERT as the order; concurrent requests cannot exceed limits.
 export function campaignGuard(c,uid,now){
- return {sql:" AND EXISTS(SELECT 1 FROM sale_campaigns c WHERE c.id=? AND c.enabled=1 AND c.starts<=? AND c.ends>? AND c.bps=? AND (SELECT COUNT(*) FROM campaign_orders r JOIN yape_orders o ON o.id=r.order_id WHERE r.campaign_id=c.id AND "+reserved+")<c.max_uses AND NOT EXISTS(SELECT 1 FROM campaign_orders r JOIN yape_orders o ON o.id=r.order_id WHERE r.campaign_id=c.id AND r.user_id=? AND "+reserved+"))"+(c.id===NEWYEAR_6160_COUPON_ID?" AND EXISTS(SELECT 1 FROM catalog WHERE id=6 AND active=1 AND cents=12800 AND lower(trim(name))='6160 diamantes')":""),args:[c.id,now,now,c.bps,now,uid,now]};
+ const special=c.id===NEWYEAR_6160_COUPON_ID,target=special?NEWYEAR_TARGETS[c.targetProductId]:null;
+ if(special&&!target)return {sql:' AND 1=0',args:[]};
+ return {sql:" AND EXISTS(SELECT 1 FROM sale_campaigns c WHERE c.id=? AND c.enabled=1 AND c.starts<=? AND c.ends>? AND c.bps=? AND (SELECT COUNT(*) FROM campaign_orders r JOIN yape_orders o ON o.id=r.order_id WHERE r.campaign_id=c.id AND "+reserved+")<c.max_uses AND NOT EXISTS(SELECT 1 FROM campaign_orders r JOIN yape_orders o ON o.id=r.order_id WHERE r.campaign_id=c.id AND r.user_id=? AND "+reserved+"))"+(special?" AND EXISTS(SELECT 1 FROM catalog WHERE id=? AND active=1 AND cents=? AND lower(trim(name))=?)":""),args:[c.id,now,now,c.bps,now,uid,now,...(special?[c.targetProductId,target.base,target.name]:[])]};
 }
 export async function monthlyWinners(db,month,ownerId){
  if(typeof month!=='string'||!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)||month<'2000-01'||month>='2100-01')throw Error('Mes inválido');
