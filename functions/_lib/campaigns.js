@@ -76,13 +76,22 @@ export async function chooseCampaign(db,p,base,code,uid,now){
  const special=c.id===NEWYEAR_6160_COUPON_ID,target=special?NEWYEAR_TARGETS[p.id]:null;
  if(special&&(!target||base!==target.base))continue;
  const used=await db.prepare("SELECT COUNT(*) AS total,COALESCE(SUM(CASE WHEN r.user_id=? THEN 1 ELSE 0 END),0) AS personal FROM campaign_orders r JOIN yape_orders o ON o.id=r.order_id WHERE r.campaign_id=? AND "+reserved).bind(uid,c.id,now).first();
- if(used.total>=c.max_uses||used.personal>0)continue;
+ if(used.personal>0){if(supplied)return {error:'Ya utilizaste este cupón o lo tienes reservado en un pedido.',code:'COUPON_USED'};continue}
+ if(used.total>=c.max_uses){if(supplied)return {error:'El cupón alcanzó su límite de canjes.',code:'COUPON_LIMIT'};continue}
  const discount=special?target.discount:Math.floor(base*c.bps/10000);
  if(discount<1||base-discount<=0)continue;
  // Campaigns apply only to automatic supplier products; live provider margin checks follow.
  return {campaign:special?{...c,title:NEWYEAR_TITLE,targetProductId:p.id}:c,discount,total:base-discount};
  }
  return supplied?{error:'Cupón no disponible para este producto, vencido o ya utilizado.'}:{total:base,discount:0,campaign:null};
+}
+// Read-only preview for authenticated checkout. This never reserves or redeems a campaign.
+export async function previewCoupon(db,p,base,code,uid,now=Date.now()){
+ if(typeof code!=='string'||!code.trim()||!Number.isSafeInteger(base)||base<=0)return {error:'Ingresa un cupón válido.'};
+ const result=await chooseCampaign(db,p,base,code,uid,now);
+ if(result.error)return result;
+ if(!result.campaign||result.discount<=0)return {error:'Cupón no disponible para este producto.'};
+ return {ok:true,productId:p.id,baseCent:base,discountCent:result.discount,cents:result.total,expires:result.campaign.ends,campaign:result.campaign.title};
 }
 // Included inside the same atomic INSERT as the order; concurrent requests cannot exceed limits.
 export function campaignGuard(c,uid,now){

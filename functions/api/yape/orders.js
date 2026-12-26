@@ -20,7 +20,7 @@ import {catalog,productGroup,stockState,isPublicFreeFireProduct} from '../catalo
 import {dispatchPaidOrder,syncDelivery,checkEvoCheckout,diamondCheckout,supplierSalesOpen,recoverPaidOrder,reconcileSupplierCosts,evoProviderLimits,diamondProduct,evoSelection} from '../ciru.js';
 import {autoSchema,autoDiagnostics,tryAutoApprove,rejectAmountMismatch,sweepUnmatchedReviews} from '../../_lib/yape-auto.js';
 
-import {campaignSchema,campaignAdmin,createCampaign,setCampaign,setPrizes,chooseCampaign,campaignGuard,monthlyWinners,isFlashBooyah,ensureBooyahFlash} from '../../_lib/campaigns.js';
+import {campaignSchema,campaignAdmin,createCampaign,setCampaign,setPrizes,chooseCampaign,previewCoupon,campaignGuard,monthlyWinners,isFlashBooyah,ensureBooyahFlash} from '../../_lib/campaigns.js';
 import {vipSchema,vipProfile,saveVip,isQueenEmail} from '../../_lib/vip.js';
 
 const ALLOWED_ORIGINS=new Set(['https://thenabijo.pages.dev','https://thenabijostore.com']);
@@ -28,7 +28,7 @@ const TTL=15*60*1000;
 // Security decisions and counters are committed atomically in D1.
 const HOUR=3600000;
 const NETWORK_WINDOW=10*60*1000;
-const NETWORK_LIMITS={checkout:30,verify:60};
+const NETWORK_LIMITS={checkout:30,verify:60,coupon:30};
 const unlockedSQL="NOT EXISTS(SELECT 1 FROM yape_security_lock l WHERE l.user_id=? AND l.blocked_until>?)";
 async function securitySchema(db){
  await db.batch([
@@ -410,14 +410,26 @@ export async function onRequest({request,env,waitUntil}){
       return json(await reconcileSupplierCosts(env,start,d.getTime()+18000000,cursor));
     }
     const blockedReply=until=>json({error:'Cuenta temporalmente bloqueada por seguridad. Podrás comprar o verificar nuevamente en '+Math.max(1,Math.ceil((until-Date.now())/60000))+' min. Comunícate con el administrador si necesitas ayuda. No realices nuevos pagos.',code:'SECURITY_LOCK',blockedUntil:until},429);
-    if(['start','wallet_topup','wallet_buy','submit'].includes(body.action)){const until=await securityLock(env.DB,u.sub);if(until)return blockedReply(until);}
+    if(['start','wallet_topup','wallet_buy','submit','coupon_preview'].includes(body.action)){const until=await securityLock(env.DB,u.sub);if(until)return blockedReply(until);}
     // Network-wide limits complement, but never reset, the per-account antifraud counter.
     // Existing paid orders and read-only tracking remain accessible.
-    if(['start','wallet_topup','submit'].includes(body.action)){
-      const limit=await networkLimit(request,env,body.action==='submit'?'verify':'checkout',now);
+    if(['start','wallet_topup','submit','coupon_preview'].includes(body.action)){
+      const limit=await networkLimit(request,env,body.action==='coupon_preview'?'coupon':body.action==='submit'?'verify':'checkout',now);
       if(limit.limited)return new Response(JSON.stringify({error:'Demasiadas solicitudes desde esta conexión. Espera unos minutos. Si ya pagaste, no vuelvas a pagar y contacta a soporte.',code:'NETWORK_RATE_LIMIT',retryAfter:limit.retryAfter}),{status:429,headers:{'Content-Type':'application/json','Cache-Control':'no-store','Retry-After':String(limit.retryAfter),'X-Content-Type-Options':'nosniff'}});
     }
-    if(['start','wallet_topup','wallet_buy'].includes(body.action)&&!await getProfile(env.DB,u.sub))return json({error:'Crea tu alias en Perfil antes de comprar o recargar.',code:'ALIAS_REQUIRED'},403);
+    if(['start','wallet_topup','wallet_buy','coupon_preview'].includes(body.action)&&!await getProfile(env.DB,u.sub))return json({error:'Crea tu alias en Perfil antes de comprar o recargar.',code:'ALIAS_REQUIRED'},403);
+    if(body.action==='coupon_preview'){
+      if(!Number.isSafeInteger(body.productId)||!Number.isSafeInteger(body.quantity)||body.quantity<1||typeof body.coupon!=='string'||!body.coupon.trim()||body.coupon.length>24)return json({error:'Producto o cupón inválido.'},400);
+      const p=(await catalog(env.DB)).find(x=>x.id===body.productId&&x.active===1&&isPublicFreeFireProduct(x));
+      if(!p||!(p.category==='diamonds'||evoSelection(p,body.quantity))||(!p.unit&&body.quantity!==1))return json({error:'Cupón no disponible para este producto.'},409);
+      if((await stockState(env.DB)).has(productGroup(p)))return json({error:'Producto temporalmente sin stock.'},409);
+      const base=p.cents*body.quantity;
+      if(!Number.isSafeInteger(base)||base<=0||body.expectedBaseCents!==base)return json({error:'El precio cambió. Actualiza la tienda antes de verificar.',code:'PRICE_CHANGED'},409);
+      const exists=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='sale_campaigns'").first();
+      if(!exists)return json({error:'No hay cupones disponibles.'},409);
+      const quote=await previewCoupon(env.DB,p,base,body.coupon,u.sub,Date.now());
+      return quote.error?json(quote,409):json(quote);
+    }
     if(body.action==='archive_royal_tests'){
       if(!owner)return json({error:'Acceso restringido'},403);
       const uid=body.userId,ids=body.orderIds;

@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
-import {campaignSchema,NEWYEAR_6160_COUPON_ID,chooseCampaign,campaignGuard,publicCampaigns,campaignAdmin} from '../functions/_lib/campaigns.js';
+import {campaignSchema,NEWYEAR_6160_COUPON_ID,chooseCampaign,previewCoupon,campaignGuard,publicCampaigns,campaignAdmin} from '../functions/_lib/campaigns.js';
 const now=Date.parse('2026-12-26T11:00:00-05:00'),end=Date.parse('2026-12-26T12:00:00-05:00');
 const prices={3:1520,4:2850,5:5600,6:12800};
 async function fixture(){
@@ -48,5 +48,20 @@ test('expiry and live base-price guard prevent unwanted discounted orders',async
   assert.deepEqual((await publicCampaigns(db,now)).couponProducts.map(p=>p.product_id).sort(),[4,6]);
   for(const id of [4,5,6])assert.ok((await choose(id,'customer',end)).error);
   assert.equal((await publicCampaigns(db,end)).coupons,false);
+ }finally{s.close()}
+});
+
+test('coupon verification is a read-only authenticated checkout quote, never a redemption',async()=>{
+ const {s,db,choose,record}=await fixture();
+ try{
+  const preview=await previewCoupon(db,{id:5},5600,'nabijo2027','customer',now);
+  assert.equal(preview.ok,true);assert.equal(preview.productId,5);assert.equal(preview.baseCent,5600);assert.equal(preview.cents,5400);assert.equal(preview.discountCent,200);assert.equal(preview.expires,end);
+  assert.equal(s.prepare('SELECT COUNT(*) AS n FROM campaign_orders').get().n,0);
+  assert.equal((await choose(6,'customer')).total,12500);
+  assert.ok((await previewCoupon(db,{id:5},5600,'wrong','customer',now)).error);
+  assert.ok((await previewCoupon(db,{id:5},5600,'NABIJO2027','customer',end)).error);
+  record('used','customer','delivered',4);
+  const used=await previewCoupon(db,{id:6},12800,'NABIJO2027','customer',now);assert.equal(used.code,'COUPON_USED');
+  assert.equal(s.prepare('SELECT COUNT(*) AS n FROM campaign_orders').get().n,1);
  }finally{s.close()}
 });
