@@ -9,7 +9,7 @@ export function withSiteSnow(request, response, Rewriter = globalThis.HTMLRewrit
     return new Rewriter().on('html', {
       element(element) {
         element.setAttribute('data-tn-global-snow', '');
-        element.prepend('<link rel="stylesheet" href="/assets/global-snow.css?v=20261226-gold-confetti"><script defer src="/assets/newyear-confetti.js?v=20261226-1"></script>', { html: true });
+        element.prepend('<link rel="stylesheet" href="/assets/global-snow.css?v=20261226-gold-confetti-3d"><script defer src="/assets/newyear-confetti.js?v=20261226-1"></script>', { html: true });
       }
     }).transform(response);
   } catch {

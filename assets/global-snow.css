@@ -4,8 +4,9 @@ html[data-tn-global-snow] {
   --tn-ny-gold:#f4c64d;
   --tn-ny-cream:#fff0b0;
   --tn-ny-edge:#c49b45;
-  --tn-ny-panel:radial-gradient(ellipse at 50% 0%,#a879242e,transparent 52%),linear-gradient(150deg,#182a3e 0%,#101d2d 55%,#0b1420 100%);
-  background:#080f19!important;
+  --tn-ny-panel:radial-gradient(ellipse at 50% 0%,#c48b3f35,transparent 48%),radial-gradient(ellipse at 100% 72%,#5146a62b,transparent 57%),linear-gradient(150deg,#263854 0%,#152238 50%,#18182b 100%);
+  --tn-ny-backdrop:radial-gradient(ellipse at 50% 0%,#e3a84255 0,transparent 26%),radial-gradient(ellipse at 86% 28%,#7045b76b 0,transparent 36%),radial-gradient(ellipse at 15% 49%,#215da277 0,transparent 40%),radial-gradient(ellipse at 50% 76%,#a66c303d 0,transparent 39%),linear-gradient(165deg,#151725 0%,#171d36 37%,#211832 67%,#0d1424 100%);
+  background:#101626!important;
 }
 /* Retire Christmas snow, wires and multicolored bulbs on every page. */
 html[data-tn-global-snow]::before,
@@ -21,13 +22,14 @@ html[data-tn-global-snow] body:not([data-profile-rank]):not([data-vip-surface]):
 html[data-tn-global-snow] body[data-profile-rank="0"],
 html[data-tn-global-snow] body[data-vip-surface="0"],
 html[data-tn-global-snow][data-game-view] body:not([data-vip-surface]),
-html[data-tn-global-snow][data-game-view] body[data-vip-surface="0"]{
-  background:radial-gradient(ellipse at 12% 0%,#8a5c242d,transparent 38%),radial-gradient(ellipse at 92% 15%,#d6a13b19,transparent 42%),linear-gradient(155deg,#101d2d,#090f1a 65%,#17160f)!important;
+html[data-tn-global-snow][data-game-view] body[data-vip-surface]{
+  background:var(--tn-ny-backdrop)!important;
+  min-height:100vh;
 }
 html[data-tn-global-snow] body:not([data-profile-rank]):not([data-vip-surface]) header,
 html[data-tn-global-snow] header[data-profile-rank="0"]{
   border-bottom-color:#b58c43!important;
-  background:linear-gradient(110deg,#131e2d,#211c16)!important;
+  background:radial-gradient(ellipse at 50% -70%,#bb8b3e70,transparent 65%),linear-gradient(140deg,#24253d,#131b2d 50%,#28213b)!important;
 }
 html[data-tn-global-snow] .tn-customer-header::after {
   content:""!important;display:block!important;flex:0 0 100%;height:2px!important;
@@ -51,7 +53,7 @@ html[data-tn-global-snow] main .grid>article.product {
   position:relative;
   background:var(--tn-ny-panel)!important;
   border:1px solid #bf974d!important;
-  box-shadow:0 5px 0 #0a0f18,0 10px 24px #0006,inset 0 1px 0 #fff1,inset 0 0 18px #f6be4010!important;
+  box-shadow:0 5px 0 #090c18,0 11px 24px #0007,inset 0 1px 0 #fff4,inset 0 -2px 0 #090c1877,inset 0 0 20px #e3b75615!important;
 }
 html[data-tn-global-snow] :is(#catalogo,#products,#passes) article::before,
 html[data-tn-global-snow] main .grid>article.product::before {
@@ -68,10 +70,15 @@ html[data-tn-global-snow] main .grid>article.product:hover {
 }
 html[data-tn-global-snow] #tn-game-home .tn-game-card{
   border-color:#bc974e!important;
-  background:radial-gradient(ellipse at 50% 0%,#c08c3d22,transparent 55%),linear-gradient(150deg,#1a2d43,#0f1929 80%)!important;
-  box-shadow:0 6px 0 #09111d,0 12px 26px #0007,inset 0 1px #ffe3a322!important;
+  background:radial-gradient(ellipse at 50% 0%,#dfa94742,transparent 50%),radial-gradient(ellipse at 90% 90%,#765bc637,transparent 65%),linear-gradient(150deg,#283650,#171e35 60%,#211c35)!important;
+  box-shadow:0 5px 0 #0a0b18,0 12px 25px #0007,inset 0 1px #ffe5a96b,inset 0 -2px #101021!important;
 }
 html[data-tn-global-snow] #tn-game-home .tn-game-card:hover{border-color:#ffdf85!important}
+html[data-tn-global-snow] #tn-game-home .tn-game-card .tn-game-cover{box-shadow:0 2px 0 #0b0e1d,0 5px 14px #0006;border:1px solid #fff0b13d}
+html[data-tn-global-snow] #tn-game-home .tn-games-intro h1{color:#fff1c9!important;text-shadow:0 2px 0 #8b602b,0 4px 0 #29223a,0 7px 18px #d9ac4c45!important}
+html[data-tn-global-snow] #tn-game-home .tn-game-cta{box-shadow:0 3px 0 #966823,0 5px 12px #0005,inset 0 1px #fff9!important}
+html[data-tn-global-snow] #tn-game-home .tn-newyear-hero{box-shadow:0 4px 0 #6b4b22,0 10px 24px #0007,0 0 21px #f8c45a30!important}
+
 html[data-tn-global-snow] :is(#catalogo,#products,#passes) article :is(.price,strong),
 html[data-tn-global-snow] .product .price{
   color:#ffe39a!important;text-shadow:0 2px 0 #6f4817,0 3px 12px #0008!important;
