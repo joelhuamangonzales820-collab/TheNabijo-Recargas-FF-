@@ -64,6 +64,41 @@ function catalogPage(data){
 }
 const exactFive=p=>/^5\s*(?:diamantes|diamonds)?$/i.test(String(p?.name||'').trim().replace(/^Mobile\s*Legends(?:\s*[:–-]?\s*Bang\s*Bang)?\s*[:–-]?\s*/i,''));
 
+// Payment pilot is stricter than account verification: one exact Global five-diamond
+// offer, with provider-confirmed stock, quantity and target schema. Never fall back to other packs.
+export function selectMobilePurchaseOffer(rows,id,zone){
+ if(!Array.isArray(rows)||!validMobileId(id)||!validMobileZone(zone))return null;
+ const exact=rows.filter(p=>exactFive(p));
+ const eligible=mobileVerificationOffers(exact,id,zone);
+ if(eligible.length!==1)return null;
+ const {productId:pid,target}=eligible[0];
+ const matching=exact.filter(p=>p?.product_id===pid);
+ if(matching.length!==1)return null;
+ const p=matching[0];
+ if(p.in_stock!==true||p.currency!=='USD'||p.min_quantity!==1||!Number.isSafeInteger(p.max_quantity)||p.max_quantity<1)return null;
+ return {pid,target,price:p.price,playerKey:Object.keys(target).find(k=>idFields.has(k)),zoneKey:Object.keys(target).find(k=>zoneFields.has(k))};
+}
+export async function readMobilePurchaseOffer(lookup,id,zone){
+ // A complete targeted response is necessary before accepting real money.
+ for(const base of [MOBILE_CATALOG_PATH,MOBILE_SEARCH_PATH]){
+  let cursor=null;const used=new Set(),rows=[];
+  for(let page=0;page<3;page++){
+   const response=await lookup(base+(cursor?'&cursor='+encodeURIComponent(cursor):''));
+   if(!response?.ok)break;
+   const parsed=catalogPage(response.data);
+   if(!parsed||parsed.incomplete)break;
+   rows.push(...parsed.items);
+   if(!parsed.next){
+    const offer=selectMobilePurchaseOffer(rows,id,zone);
+    if(offer)return offer;
+    break;
+   }
+   if(used.has(parsed.next))break;
+   used.add(parsed.next);cursor=parsed.next;
+  }
+ }
+ return null;
+}
 export function mobileValidationResult(data,pid){
  const fallback={status:'unverified',reason:'unexpected_response'};
  // HEXZ validators may omit success/product_id; the authenticated request itself binds the product.

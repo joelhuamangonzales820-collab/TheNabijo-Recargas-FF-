@@ -31,16 +31,17 @@ const configs=[
  ['#pagar','#pedido','#jugador','#precio','free-fire'],
  ['#rb-payment','#rb-verify','#rb-username','#rb-review-total','roblox'],
  ['#sus-payment','#verificar-id','#sus-player','#sus-order-price','super-sus'],
- ['#blood-payment','#blood-verify','#blood-id','#blood-order-price','blood-strike']
+ ['#blood-payment','#blood-verify','#blood-id','#blood-order-price','blood-strike'],
+ ['#ml-payment','#ml-verify','#ml-id','#ml-price','mobile-legends']
 ];
 async function make(config,{cents=1000,baseCent=cents,discountCent=0,campaign=null,clipboardFails=false}={}){
  const [payId,dialogId,playerId,priceId,game]=config;
- const pay=new Element('button'), dialog=new Element('dialog'), player=new Element('input'), price=new Element('strong'), section=new Element('section'), body=new Element('body'),head=new Element('head'),susProduct=new Element('input');
- dialog.open=true;dialog.dataset={productId:'2',quantity:'1',unitCents:String(baseCent),amount:'100'};player.value='123456';susProduct.value='128 Goldstar';section.id='yape';
- const selected=new Map([[payId,pay],[dialogId,dialog],[playerId,player],[priceId,price],['#yape',section],['#sus-product',susProduct]]);
+ const pay=new Element('button'), dialog=new Element('dialog'), player=new Element('input'), price=new Element('strong'), section=new Element('section'), body=new Element('body'),head=new Element('head'),susProduct=new Element('input'),zone=new Element('input');zone.value='0012';
+ dialog.open=true;dialog.dataset={productId:'2',quantity:'1',unitCents:String(baseCent),amount:'100'};player.value='123456';if(game==='mobile-legends')Object.assign(dialog.dataset,{productId:'940001',verifiedId:player.value,verifiedZone:zone.value,verifiedName:'Jugador de prueba'});susProduct.value='128 Goldstar';section.id='yape';
+ const selected=new Map([[payId,pay],[dialogId,dialog],[playerId,player],[priceId,price],['#yape',section],['#sus-product',susProduct],['#ml-zone',zone]]);
  const document={querySelector:s=>selected.get(s)||null,createElement:t=>new Element(t),head,body};
  let copied=null,called=[],session=null;
- const order={orderId:'00000000-0000-4000-8000-000000000001',product:'341 diamantes',cents,baseCent,discountCent,campaign,quantity:1,expires:Date.now()+900000,receiver:{name:'Joel Hua*',number:'999999999'},status:'awaiting'};
+ const order={...(game==='mobile-legends'?{game,playerId:player.value,zoneId:zone.value,playerName:'Jugador de prueba'}:{}),orderId:'00000000-0000-4000-8000-000000000001',product:'341 diamantes',cents,baseCent,discountCent,campaign,quantity:1,expires:Date.now()+900000,receiver:{name:'Joel Hua*',number:'999999999'},status:'awaiting'};
  const context={document,window:{},sessionStorage:{getItem:()=>session,setItem:(_,v)=>{session=v},removeItem:()=>{session=null}},navigator:{clipboard:{writeText:async x=>{if(clipboardFails)throw Error('copy');copied=x}}},confirm:()=>true,fetch:async(url,opts)=>{
   if(url.includes('wallet_balance'))return {ok:true,json:async()=>({balanceCent:0})};
   const req=JSON.parse(opts.body);called.push(req);
@@ -73,7 +74,7 @@ test('compact Yape payment card has QR left, exact amount, number, copy and reci
   assert.equal(byClass(details,'yp-copy').textContent,'COPIADO ✓');
   const actions=byClass(section,'yp-yape-actions');
   assert.ok(byText(actions,'YA PAGUÉ'));assert.ok(byText(actions,'CANCELAR PEDIDO'));
-  assert.equal(called.length,1);assert.equal(called[0].action,'start');
+  assert.equal(called.length,1);assert.equal(called[0].action,'start');if(config[4]==='mobile-legends'){assert.equal(called[0].game,'mobile-legends');assert.equal(called[0].zoneId,'0012');assert.equal(called[0].expectedName,'Jugador de prueba');assert.equal(called[0].productId,940001);}
  }
 });
 test('exact discounted amount, copy fallback, method switching and code verification stay intact',async()=>{

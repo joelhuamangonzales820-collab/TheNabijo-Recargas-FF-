@@ -1,8 +1,8 @@
 (()=>{
-const rb=!!document.querySelector('#rb-payment'),sus=!!document.querySelector('#sus-payment'),blood=!!document.querySelector('#blood-payment');
-const game=rb?'roblox':sus?'super-sus':blood?'blood-strike':'free-fire';
-const pay=document.querySelector(rb?'#rb-payment':sus?'#sus-payment':blood?'#blood-payment':'#pagar'),section=document.querySelector('#yape'),dialog=document.querySelector(rb?'#rb-verify':sus?'#verificar-id':blood?'#blood-verify':'#pedido');
-const player=document.querySelector(rb?'#rb-username':sus?'#sus-player':blood?'#blood-id':'#jugador'),price=document.querySelector(rb?'#rb-review-total':sus?'#sus-order-price':blood?'#blood-order-price':'#precio');
+const rb=!!document.querySelector('#rb-payment'),sus=!!document.querySelector('#sus-payment'),blood=!!document.querySelector('#blood-payment'),ml=!!document.querySelector('#ml-payment');
+const game=rb?'roblox':sus?'super-sus':blood?'blood-strike':ml?'mobile-legends':'free-fire';
+const pay=document.querySelector(rb?'#rb-payment':sus?'#sus-payment':blood?'#blood-payment':ml?'#ml-payment':'#pagar'),section=document.querySelector('#yape'),dialog=document.querySelector(rb?'#rb-verify':sus?'#verificar-id':blood?'#blood-verify':ml?'#ml-verify':'#pedido');
+const player=document.querySelector(rb?'#rb-username':sus?'#sus-player':blood?'#blood-id':ml?'#ml-id':'#jugador'),price=document.querySelector(rb?'#rb-review-total':sus?'#sus-order-price':blood?'#blood-order-price':ml?'#ml-price':'#precio');
 if(!pay||!section||!dialog||!player||!price)return;
 const storage='thenabijo-yape-pending';
 let epoch=0,busy=false,complete=false,countdown=null;
@@ -160,7 +160,7 @@ document.head.append(style);
 const modal=node('dialog');modal.id='yape-payment-dialog';modal.setAttribute('aria-labelledby','yp-title');
 const top=node('div',undefined,'yp-top'),brand=node('div',undefined,'yp-brand'),title=node('h2','Realice el pago con el siguiente monto','yp-title'),close=node('button','✕','yp-close');
 title.id='yp-title';close.type='button';close.setAttribute('aria-label','Cerrar ventana de pago');brand.append(title);top.append(brand,close);modal.append(top,section);document.body.append(modal);
-pay.textContent=blood?'CONTINUAR CON EL PAGO':'REALIZAR PAGO';
+pay.textContent=(blood||ml)?'CONTINUAR CON EL PAGO':'REALIZAR PAGO';
 function setBusy(value){busy=value;close.disabled=value}
 function stopCountdown(){if(countdown!==null){clearInterval(countdown);countdown=null}}
 function show(text){modal.classList.remove('yp-binance-compact','yp-yape-compact');stopCountdown();section.hidden=false;section.replaceChildren(node('p',text));if(!modal.open)modal.showModal()}
@@ -262,7 +262,7 @@ function walletOption(o,label='PAGAR CON SALDO DE MI BILLETERA'){
 function render(o){
   if(o.binancePilot===true){void renderBinancePreview(o);return;}
   show(o.walletOnly?'Compra con saldo de billetera. No realices transferencias por Yape.':'Selecciona tu método de pago.');
-  const summary=node('div',undefined,'yp-summary');const totalPrice=node('strong','S/ '+(o.cents/100).toFixed(2));if(!o.walletOnly&&window.TNPrice)TNPrice.set(totalPrice,o.cents);summary.append(node('p',o.product||document.querySelector('#producto')?.textContent||'Tu pedido'),node('p','Total a pagar'),totalPrice);if(o.discountCent>0)summary.append(node('p',(o.campaign||'Descuento')+' · Ahorro S/ '+(o.discountCent/100).toFixed(2)));section.append(summary);
+  const summary=node('div',undefined,'yp-summary');const totalPrice=node('strong','S/ '+(o.cents/100).toFixed(2));if(!o.walletOnly&&window.TNPrice)TNPrice.set(totalPrice,o.cents);summary.append(node('p',o.product||document.querySelector('#producto')?.textContent||'Tu pedido'));if(ml&&o.zoneId)summary.append(node('p','Cuenta: '+(o.playerName||'')+' · ID '+o.playerId+' · Zona '+o.zoneId,'yp-meta'));summary.append(node('p','Total a pagar'),totalPrice);if(o.discountCent>0)summary.append(node('p',(o.campaign||'Descuento')+' · Ahorro S/ '+(o.discountCent/100).toFixed(2)));section.append(summary);
   const timer=node('div',undefined,'yp-countdown'),clock=node('strong','15:00');timer.append(node('span','Tiempo para pagar'),clock);section.append(timer);
   if(o.walletOnly){walletOption(o,'PAGAR CON MI SALDO');cancelOrderOption(o);startCountdown(o,timer,clock);return;}
   const heading=node('h3','Método de pago','yp-choice-title'),methods=node('div',undefined,'yp-choice-grid');methods.setAttribute('role','group');methods.setAttribute('aria-label','Método de pago');
@@ -378,25 +378,27 @@ function renderYapeCode(o){
 pay.onclick=async()=>{
   if(busy||pay.disabled)return;
   const productId=Number(dialog.dataset.productId),quantity=Number(dialog.dataset.quantity||1),playerId=player.value.trim(),my=epoch;
-  const expectedBaseCents=Number(dialog.dataset.unitCents)*quantity;
+  const expectedBaseCents=Number(dialog.dataset.unitCents)*quantity,zoneId=ml?document.querySelector('#ml-zone')?.value.trim():null,expectedName=ml?dialog.dataset.verifiedName:null;
+  if(ml&&(!/^\d{1,10}$/.test(zoneId||'')||!expectedName||dialog.dataset.verifiedId!==playerId||dialog.dataset.verifiedZone!==zoneId)){show('Verifica nuevamente el ID, la zona y el nombre antes de continuar.');return;}
   if(!Number.isSafeInteger(productId)||!productId)return;
   if(!Number.isSafeInteger(expectedBaseCents)||expectedBaseCents<=0){show('No se pudo comprobar el precio exacto. Actualiza la tienda antes de pagar.');return;}
   complete=false;pay.disabled=true;
   const prior=stored();
   if(prior&&prior.expires>Date.now()){
-    if((prior.game||'free-fire')!==game||prior.productId!==productId||prior.playerId!==playerId||(prior.quantity||1)!==quantity){show('Tienes un pedido reciente. Si lo abriste por error y todavía no pagaste, puedes cancelarlo aquí. Si ya pagaste, contacta a soporte.');const summary=node('div',undefined,'yp-summary');summary.append(node('p',prior.product||'Pedido anterior'),node('strong','S/ '+(prior.cents/100).toFixed(2)));section.append(summary);if(prior.paidDeclared!==true&&!prior.binanceDeclared)cancelOrderOption(prior);return}
+    if((prior.game||'free-fire')!==game||prior.productId!==productId||prior.playerId!==playerId||(ml&&prior.zoneId!==zoneId)||(prior.quantity||1)!==quantity){show('Tienes un pedido reciente. Si lo abriste por error y todavía no pagaste, puedes cancelarlo aquí. Si ya pagaste, contacta a soporte.');const summary=node('div',undefined,'yp-summary');summary.append(node('p',prior.product||'Pedido anterior'),node('strong','S/ '+(prior.cents/100).toFixed(2)));section.append(summary);if(prior.paidDeclared!==true&&!prior.binanceDeclared)cancelOrderOption(prior);return}
     if(prior.paidDeclared!==true&&!prior.binancePilot&&!matchesBase(prior,expectedBaseCents)){priceConflict(prior,expectedBaseCents);return;}
     if(window.TNPrice)TNPrice.set(price,prior.cents,'S/ '+(prior.cents/100).toFixed(2));else price.textContent='S/ '+(prior.cents/100).toFixed(2);if(prior.paidDeclared===true)renderYapeCode(prior);else render(prior);return;
   }
   async function startCheckout(walletOnly=false){
   setBusy(true);show('Preparando pedido…');
   try{
-    const o=await call({action:'start',...(rb?{game:'roblox',amount:Number(dialog.dataset.amount),eligible:document.querySelector('#rb-eligible')?.checked===true}:sus?{game:'super-sus',product:document.querySelector('#sus-product').value}:blood?{game:'blood-strike'}:{}),productId,quantity,playerId,expectedBaseCents,coupon:document.querySelector('#tn-coupon-code')?.value.trim()||'',mailboxEmpty:document.querySelector('#mailbox-empty')?.checked===true,walletOnly});
+    const o=await call({action:'start',...(rb?{game:'roblox',amount:Number(dialog.dataset.amount),eligible:document.querySelector('#rb-eligible')?.checked===true}:sus?{game:'super-sus',product:document.querySelector('#sus-product').value}:blood?{game:'blood-strike'}:ml?{game:'mobile-legends',zoneId,expectedName}:{}),productId,quantity,playerId,expectedBaseCents,coupon:document.querySelector('#tn-coupon-code')?.value.trim()||'',mailboxEmpty:document.querySelector('#mailbox-empty')?.checked===true,walletOnly});
+    if(ml&&(o.game!=='mobile-legends'||o.playerId!==playerId||o.zoneId!==zoneId||o.playerName!==expectedName)){show('No se pudo confirmar el destinatario del pedido. No realices pagos; consulta Mis pedidos.');return;}
     o.game=game;o.productId=productId;o.playerId=playerId;o.quantity=quantity;remember(o);
     if(my!==epoch||!dialog.open)return;
     if(!matchesBase(o,expectedBaseCents)){priceConflict(o,expectedBaseCents);return;}
     if(window.TNPrice)TNPrice.set(price,o.cents,'S/ '+(o.cents/100).toFixed(2));else price.textContent='S/ '+(o.cents/100).toFixed(2);render(o);
-  }catch(e){if(my===epoch){show(e.message);if(blood&&e.httpStatus===401){const login=node('a','INICIAR SESIÓN CON GOOGLE','yp-primary');login.href='/api/auth/login';section.append(login)}else if(e.code==='SECURITY_LOCK'){const help=node('div');securityMessage(help,e);section.replaceChildren(help)}else if(e.code==='AMOUNT_BUSY'&&!walletOnly){const useWallet=node('button','COMPRAR CON MI SALDO SIN ESPERAR','yp-primary');useWallet.type='button';useWallet.onclick=()=>{if(!busy&&my===epoch){useWallet.disabled=true;void startCheckout(true)}};section.append(useWallet)}else if(e.code==='INSUFFICIENT_BALANCE'&&walletOnly){const link=node('a','Recargar mi billetera');link.href='/billetera.html?recargar=1';section.append(link)}pay.disabled=false}}
+  }catch(e){if(my===epoch){show(e.message);if((blood||ml)&&e.httpStatus===401){const login=node('a','INICIAR SESIÓN CON GOOGLE','yp-primary');login.href='/api/auth/login';section.append(login)}else if(e.code==='SECURITY_LOCK'){const help=node('div');securityMessage(help,e);section.replaceChildren(help)}else if(e.code==='AMOUNT_BUSY'&&!walletOnly){const useWallet=node('button','COMPRAR CON MI SALDO SIN ESPERAR','yp-primary');useWallet.type='button';useWallet.onclick=()=>{if(!busy&&my===epoch){useWallet.disabled=true;void startCheckout(true)}};section.append(useWallet)}else if(e.code==='INSUFFICIENT_BALANCE'&&walletOnly){const link=node('a','Recargar mi billetera');link.href='/billetera.html?recargar=1';section.append(link)}pay.disabled=false}}
   finally{if(my===epoch)setBusy(false)}
   }
   await startCheckout();

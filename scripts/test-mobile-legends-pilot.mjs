@@ -1,0 +1,59 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {ML_PILOT,mobileMode,mobileCheckoutInput,mobilePilotQuote,mobileSnapshotMatches,mobileCompletion} from '../functions/_lib/mobile-legends-checkout.js';
+import {MOBILE_CATALOG_PATH,MOBILE_SEARCH_PATH,selectMobilePurchaseOffer,readMobilePurchaseOffer} from '../functions/_lib/mobile-legends-player.js';
+const offer={product_id:'five-confirmed',name:'Mobile Legends 5 Diamantes',family_id:'mobile-legends',region:'GLOBAL',section:'recharge',requires_target:true,in_stock:true,currency:'USD',price:'0.1000',min_quantity:1,max_quantity:1,target_fields:['player_id','zone_id'],target_schema:[{key:'player_id',type:'text',format:'digits',min_length:4,max_length:20},{key:'zone_id',type:'text',format:'digits',max_length:10}]};
+const id='12345678',zone='0012',rate=34000;
+const env={YAPE_CHECKOUT_ENABLED:'true',YAPE_WEBHOOK_SECRET:'x'.repeat(32)};
+const body={game:'mobile-legends',productId:940001,quantity:1,expectedBaseCents:50,playerId:id,zoneId:zone,expectedName:'Jugador confirmado'};
+test('only owner five-diamond pilot at the approved price, never other packs, fail closed on configuration',()=>{
+ assert.equal(mobileMode(env,true,940001),true);
+ assert.equal(mobileMode(env,false,940001),false);
+ assert.equal(mobileMode(env,true,940002),false);
+ assert.equal(mobileMode({...env,MOBILE_LEGENDS_CHECKOUT_ENABLED:'false'},true,940001),false);
+ assert.equal(mobileMode({...env,YAPE_CHECKOUT_ENABLED:'false'},true,940001),false);
+ assert.equal(mobileMode({...env,YAPE_WEBHOOK_SECRET:''},true,940001),false);
+ assert.equal(mobileCheckoutInput(body),ML_PILOT);
+ for(const changed of [{productId:940002},{expectedBaseCents:49},{quantity:2},{zoneId:'x'},{zoneId:12},{playerId:'bad'},{expectedName:''},{game:'free-fire'}])assert.equal(mobileCheckoutInput({...body,...changed}),null);
+});
+test('purchase offer is exact, Global, in stock, unique, compatible with both fields',()=>{
+ assert.deepEqual(selectMobilePurchaseOffer([offer],id,zone),{pid:'five-confirmed',target:{player_id:id,zone_id:zone},price:'0.1000',playerKey:'player_id',zoneKey:'zone_id'});
+ for(const bad of [{name:'50 + 5 Diamonds'},{region:'LATAM'},{in_stock:false},{currency:'PEN'},{min_quantity:2},{max_quantity:0},{target_fields:['player_id','email']},{family_id:'free-fire'}])assert.equal(selectMobilePurchaseOffer([{...offer,...bad}],id,zone),null);
+ assert.equal(selectMobilePurchaseOffer([offer,{...offer,product_id:'other'}],id,zone),null);
+});
+test('buy quote requires complete catalogue, supplier balance, safe margin and exact verified recipient',async()=>{
+ const calls=[];const lookup=async(path,payload)=>{
+  calls.push([path,payload]);
+  if(path==='/api/v1/balance')return {ok:true,data:{currency:'USD',available_balance:'1.0000'}};
+  if(path===MOBILE_CATALOG_PATH)return {ok:true,data:{items:[offer]}};
+  assert.equal(path,'/api/v1/player/validate');assert.deepEqual(payload,{product_id:'five-confirmed',target_payload:{player_id:id,zone_id:zone}});
+  return {ok:true,data:{status:'valid',product_id:'five-confirmed',player:{name:'Jugador confirmado'}}};
+ };
+ const quote=await mobilePilotQuote(lookup,ML_PILOT,id,zone,rate);
+ assert.equal(quote.cost,34);assert.equal(quote.name,'Jugador confirmado');assert.equal(quote.target.zone_id,'0012');
+ assert.ok(!calls.some(([p])=>p.includes('/orders')));
+ const snap={product_id:940001,hexz_product_id:quote.pid,player_key:quote.playerKey,zone_key:quote.zoneKey,zone_id:zone,rate,quoted_cent:34};
+ assert.equal(mobileSnapshotMatches(snap,quote,ML_PILOT,id,zone),true);
+ assert.equal(mobileSnapshotMatches(snap,quote,ML_PILOT,id,'12'),false);
+ assert.equal(mobileSnapshotMatches(snap,{...quote,cost:35},ML_PILOT,id,zone),false);
+ assert.equal(mobileSnapshotMatches(snap,{...quote,pid:'other'},ML_PILOT,id,zone),false);
+ const incomplete=await readMobilePurchaseOffer(async()=>({ok:true,data:{items:[offer],pagination:{next_cursor:'same'}}}),id,zone);assert.equal(incomplete,null);
+ assert.equal(await mobilePilotQuote(async(path)=>path==='/api/v1/balance'?{ok:true,data:{currency:'USD',available_balance:'0.0001'}}:{ok:true,data:{items:[offer]}},ML_PILOT,id,zone,rate),null);
+ assert.equal(await mobilePilotQuote(async(path)=>path==='/api/v1/balance'?{ok:true,data:{currency:'USD',available_balance:'1.0000'}}:{ok:true,data:{items:[{...offer,price:'0.2000'}]}},ML_PILOT,id,zone,rate),null);
+});
+test('only exact completed remote item counts as delivered; mismatched zone, refunds and partial delivery are rejected',()=>{
+ const orderId='local',row={order_id:orderId,remote_id:'remote',reference:'hexz-'+orderId,provider_id:'hexz:five-confirmed',quantity:1},snap={hexz_product_id:'five-confirmed',player_key:'player_id',zone_key:'zone_id',zone_id:zone};
+ const line={product_id:'five-confirmed',quantity:1,status:'completed',delivered_quantity:1,target_payload:{player_id:id,zone_id:zone}};
+ const remote={id:'remote',idempotency_key:row.reference,status:'completed',items:[line]};
+ assert.equal(mobileCompletion(remote,row,snap,id),true);
+ for(const bad of [{target_payload:{player_id:id,zone_id:'12'}},{quantity:2},{delivered_quantity:0},{status:'processing'},{refund:{amount:'0.1000'}},{product_id:'other'},{partial_delivery:{}}])assert.equal(mobileCompletion({...remote,items:[{...line,...bad}]},row,snap,id),false);
+ assert.equal(mobileCompletion({...remote,id:'different'},row,snap,id),false);
+ assert.equal(mobileCompletion({...remote,status:'processing'},row,snap,id),false);
+});
+test('checkout and delivery branches use the private snapshot and atomic claim, with no public activation',()=>{
+ const orders=readFileSync(new URL('../functions/api/yape/orders.js',import.meta.url),'utf8'),delivery=readFileSync(new URL('../functions/_lib/mobile-legends-delivery.js',import.meta.url),'utf8'),ciru=readFileSync(new URL('../functions/api/ciru.js',import.meta.url),'utf8');
+ assert.match(orders,/body.game==='mobile-legends'/);assert.match(orders,/mobileMode\(env,owner,p.id\)/);assert.match(orders,/INSERT INTO mobile_legends_orders/);
+ assert.match(orders,/mobileSnapshotMatches\(snap,q,p,o.player_id,snap\?\.zone_id\)/);
+ assert.match(delivery,/INSERT OR IGNORE INTO ciru_dispatch/);assert.match(delivery,/\[snap.zone_key\]:snap.zone_id/);assert.match(delivery,/state='needs_review'/);assert.match(ciru,/dispatchMobile\(env,o\)/);assert.match(ciru,/syncMobile\(env,row,now\)/);
+});

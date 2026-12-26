@@ -1,16 +1,20 @@
 (()=>{
  'use strict';
  const dialog=document.querySelector('#ml-verify'),form=document.querySelector('#ml-form'),id=document.querySelector('#ml-id'),zone=document.querySelector('#ml-zone'),submit=document.querySelector('#ml-submit'),msg=document.querySelector('#ml-result'),result=document.querySelector('#ml-account'),name=document.querySelector('#ml-account-name'),accountIds=document.querySelector('#ml-account-ids'),product=document.querySelector('#ml-product'),price=document.querySelector('#ml-price'),art=document.querySelector('#ml-selected-art');
- const orderPreview=document.querySelector('#ml-order-preview'),orderSummary=document.querySelector('#ml-order-summary'),paymentPanel=document.querySelector('#ml-payment-panel');
+ const orderPreview=document.querySelector('#ml-order-preview'),orderSummary=document.querySelector('#ml-order-summary'),paymentInfo=document.querySelector('#ml-payment-info'),pay=document.querySelector('#ml-payment'),notice=document.querySelector('#ml-pilot-status');
  const formatValid=()=> /^\d{4,20}$/.test(id.value)&&/^\d{1,10}$/.test(zone.value);
  msg.dataset.build='5';
- let generation=0,active=null;
+ let generation=0,active=null,ownerPilot=false,selectedCard=null;
+ const pilotCard=()=>selectedCard?.dataset.kind==='diamonds'&&selectedCard.dataset.amount==='5'&&Number(selectedCard.dataset.priceCents)===50;
+ function updatePayment(){const active=ownerPilot&&pilotCard()&&msg.dataset.state==='valid'&&!!dialog.dataset.verifiedName;pay.hidden=!active;pay.disabled=!active;paymentInfo.textContent=active?'Prueba privada · confirma la cuenta y elige Yape, Binance USDT o tu saldo.':'Recargas en preparación. Todavía no realices pagos para este paquete.';}
+ fetch('/api/auth/me',{cache:'no-store',credentials:'same-origin'}).then(async r=>{if(!r.ok)return;const account=await r.json();ownerPilot=account.authenticated===true&&account.owner===true;if(ownerPilot){notice.textContent='Prueba privada del propietario: 5 diamantes por S/ 0.50. Verifica el ID y la zona. Los demás paquetes siguen en preparación.';const b=document.querySelector('.product[data-kind="diamonds"][data-amount="5"] .buy');if(b)b.textContent='COMPRAR · PRUEBA';updatePayment()}}).catch(()=>{});
  function reset(message='Ingresa ambos números tal como aparecen en tu perfil.'){
-  generation++;active?.abort();active=null;delete msg.dataset.http;delete msg.dataset.apiVersion;delete msg.dataset.responseState;delete msg.dataset.reason;result.hidden=true;orderPreview.hidden=true;paymentPanel.hidden=true;orderSummary.textContent='';name.textContent='';accountIds.textContent='';msg.dataset.state='idle';msg.textContent=message;submit.disabled=!formatValid();submit.textContent='Verificar cuenta';
+  generation++;active?.abort();active=null;window.resetYapeCheckout?.();delete dialog.dataset.verifiedId;delete dialog.dataset.verifiedZone;delete dialog.dataset.verifiedName;delete msg.dataset.http;delete msg.dataset.apiVersion;delete msg.dataset.responseState;delete msg.dataset.reason;result.hidden=true;orderPreview.hidden=true;pay.hidden=true;pay.disabled=true;orderSummary.textContent='';name.textContent='';accountIds.textContent='';msg.dataset.state='idle';msg.textContent=message;submit.disabled=!formatValid();submit.textContent='Verificar cuenta';
  }
  document.querySelectorAll('.product .buy').forEach(btn=>btn.addEventListener('click',()=>{
   const card=btn.closest('.product');
   if(!card||dialog.open)return;
+  selectedCard=card;dialog.dataset.productId=pilotCard()?'940001':'';dialog.dataset.unitCents=card.dataset.priceCents;dialog.dataset.quantity='1';
   product.textContent=card.querySelector('h3').textContent;
   const cents=Number(card.dataset.priceCents);
   price.textContent='S/ '+(cents/100).toFixed(2);
@@ -18,48 +22,8 @@
   art.src=card.querySelector('.product-art').getAttribute('src');
   form.reset();reset();dialog.showModal();id.focus();
  }));
- const checkout=document.querySelector('#ml-checkout'),methodView=document.querySelector('#ml-method-view'),paymentView=document.querySelector('#ml-payment-view'),methodNext=document.querySelector('#ml-method-next'),methodHint=document.querySelector('#ml-method-hint');
- let selectedMethod='',clockTimer=null,secondsLeft=900,walletLookup=0;
- const clock=document.querySelector('#ml-checkout-clock');
- function showClock(){clock.textContent=String(Math.floor(secondsLeft/60)).padStart(2,'0')+':'+String(secondsLeft%60).padStart(2,'0')}
- function stopClock(){if(clockTimer){clearInterval(clockTimer);clockTimer=null}}
- function startClock(){stopClock();secondsLeft=900;showClock();clockTimer=setInterval(()=>{secondsLeft=Math.max(0,secondsLeft-1);showClock();if(!secondsLeft){stopClock();document.querySelector('#ml-demo-result').textContent='La demostración terminó. No se creó ninguna orden ni se recibió dinero.';methodNext.disabled=true}},1000)}
- document.querySelector('#ml-continue').addEventListener('click',()=>{if(orderPreview.hidden)return;paymentPanel.hidden=false;selectedMethod='';methodNext.disabled=true;methodHint.textContent='Elige un método para continuar.';document.querySelectorAll('.method-card').forEach(b=>b.setAttribute('aria-pressed','false'));document.querySelector('#ml-checkout-product').textContent=product.textContent;document.querySelector('#ml-checkout-price').textContent=price.textContent;const cents=Number(document.querySelector('.product[data-price-cents]')?.dataset.priceCents);const activeCard=[...document.querySelectorAll('.product')].find(card=>card.querySelector('h3')?.textContent===product.textContent);const orderCents=Number(activeCard?.dataset.priceCents);window.TNPrice?.set(document.querySelector('#ml-binance-usdt'),orderCents);window.TNPrice?.set(document.querySelector('#ml-checkout-usdt'),orderCents);document.querySelector('#ml-demo-result').textContent='';methodView.hidden=false;paymentView.hidden=true;startClock();checkout.showModal()});
- async function readWalletBalance(){
-  const request=++walletLookup,balance=document.querySelector('#ml-wallet-balance'),state=document.querySelector('#ml-wallet-state');
-  balance.textContent='Consultando…';state.textContent='Verificando sesión';
-  try{
-   const auth=await fetch('/api/auth/me',{cache:'no-store',credentials:'same-origin'});
-   const account=await auth.json();
-   if(request!==walletLookup)return;
-   if(!auth.ok||account.authenticated!==true){balance.textContent='—';state.textContent='Inicia sesión para consultar';methodHint.textContent='Inicia sesión para consultar tu saldo.';return}
-   const response=await fetch('/api/yape/orders?view=wallet',{cache:'no-store',credentials:'same-origin'});
-   const data=await response.json();
-   if(request!==walletLookup)return;
-   if(!response.ok||!Number.isSafeInteger(data.balanceCent)||data.balanceCent<0)throw Error(data.error||'No se pudo consultar el saldo');
-   balance.textContent='S/ '+(data.balanceCent/100).toFixed(2);state.textContent='Saldo disponible';
-   methodHint.textContent='Saldo consultado desde tu billetera de TheNabijoStore. El pago con saldo aún no está habilitado para Mobile Legends.';
-  }catch(error){if(request!==walletLookup)return;balance.textContent='—';state.textContent='No disponible';methodHint.textContent='No se pudo consultar tu saldo. Intenta actualizar o inicia sesión nuevamente.'}
- }
- document.querySelectorAll('.method-card').forEach(btn=>btn.addEventListener('click',async()=>{
-  selectedMethod=btn.dataset.method;
-  document.querySelectorAll('.method-card').forEach(b=>b.setAttribute('aria-pressed',String(b===btn)));
-  if(selectedMethod==='Mi saldo'){methodNext.disabled=true;await readWalletBalance();return}
-  methodHint.textContent='Seleccionado: '+selectedMethod+' · vista previa.';methodNext.disabled=secondsLeft===0;
- }));
- methodNext.addEventListener('click',()=>{if(!selectedMethod||secondsLeft===0)return;methodView.hidden=true;paymentView.hidden=false;document.querySelector('#ml-payment-step').textContent=selectedMethod+' · Paso 1 de 2';document.querySelector('#ml-payment-method-name').textContent=selectedMethod;document.querySelector('#ml-payment-amount').textContent=price.textContent});
- document.querySelector('#ml-method-back').addEventListener('click',()=>{paymentView.hidden=true;methodView.hidden=false;document.querySelector('#ml-demo-result').textContent=''});
- document.querySelector('#ml-demo-confirm').addEventListener('click',()=>{document.querySelector('#ml-demo-result').textContent='Simulación finalizada: no se recibió ningún pago, no se creó una orden y no se enviaron diamantes.'});
- function closeCheckout(){walletLookup++;stopClock();checkout.close();methodView.hidden=false;paymentView.hidden=true;selectedMethod='';methodNext.disabled=true;document.querySelectorAll('.method-card').forEach(b=>b.setAttribute('aria-pressed','false'))}
- function cancelOrder(){closeCheckout();if(dialog.open)dialog.close()}
- document.querySelector('#ml-cancel-method').addEventListener('click',cancelOrder);
- document.querySelector('#ml-cancel-payment').addEventListener('click',cancelOrder);
- document.querySelector('#ml-checkout-close').addEventListener('click',closeCheckout);
- checkout.addEventListener('close',stopClock);
- checkout.addEventListener('click',e=>{if(e.target===checkout)closeCheckout()});
-
  document.querySelector('#ml-close').addEventListener('click',()=>dialog.close());
- dialog.addEventListener('close',()=>{form.reset();reset()});
+ dialog.addEventListener('close',()=>{form.reset();reset();selectedCard=null});
  form.addEventListener('input',()=>reset());
  form.addEventListener('submit',async e=>{
   e.preventDefault();
@@ -79,7 +43,7 @@
    msg.dataset.reason=code(data?.reason);
    if(response.ok&&data.status==='valid'&&typeof data.name==='string'&&data.name.trim()){
     name.textContent=data.name;accountIds.textContent='ID: '+playerId+' · Zona: '+zoneId;result.hidden=false;
-    msg.dataset.state='valid';msg.textContent='Cuenta confirmada. Revisa que el nombre y los números sean correctos.';orderSummary.textContent=product.textContent+' · '+price.textContent+' · '+name.textContent+' · ID '+playerId+' · Zona '+zoneId;orderPreview.hidden=false;
+    msg.dataset.state='valid';msg.textContent='Cuenta confirmada. Revisa que el nombre y los números sean correctos.';dialog.dataset.verifiedId=playerId;dialog.dataset.verifiedZone=zoneId;dialog.dataset.verifiedName=data.name.trim();orderSummary.textContent=product.textContent+' · '+price.textContent+' · '+name.textContent+' · ID '+playerId+' · Zona '+zoneId;orderPreview.hidden=false;updatePayment();
    }else if(response.ok&&data.status==='invalid'){
     msg.dataset.state='invalid';msg.textContent=data.reason==='wrong_region'?'Esta cuenta no corresponde a la región disponible.':data.reason==='player_not_found'?'No se encontró la cuenta. Comprueba ambos números.':'Comprueba el formato del ID y la zona.';
    }else{

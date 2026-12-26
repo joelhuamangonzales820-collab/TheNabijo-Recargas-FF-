@@ -5,6 +5,8 @@ import {hexzSettings,routesHexz,hexzMarket,hexzMarketCheck,hexzQuote,hexzDiamond
 import {settleReferralRewards} from '../_lib/referrals.js';
 import {isSusId,dispatchSus} from '../_lib/super-sus-delivery.js';
 import {isBloodId,dispatchBlood} from '../_lib/blood-strike-delivery.js';
+import {isMobileId} from '../_lib/mobile-legends-checkout.js';
+import {dispatchMobile,syncMobile} from '../_lib/mobile-legends-delivery.js';
 import {maintenanceEnabled} from '../_lib/maintenance.js';
 import {isOwner} from '../_lib/admin-access.js';
 import {catalog} from './catalog.js';
@@ -479,6 +481,7 @@ async function dispatchPaidOrderCore(env,orderId,backup=false){
   ]);
    const o=await env.DB.prepare("SELECT id,product_id,player_id,cents FROM yape_orders WHERE id=? AND status='paid' AND product_id>0 AND payment_id IS NOT NULL").bind(orderId).first();
    if(o&&isRobloxId(o.product_id)){if(await maintenanceEnabled(env.DB))return json({error:'Envíos suspendidos por mantenimiento.'},409);return await dispatchRoblox(env,o);}
+   if(o&&isMobileId(o.product_id)){if(await maintenanceEnabled(env.DB))return json({error:'Envíos suspendidos por mantenimiento.'},409);return await dispatchMobile(env,o);}
    if(o&&isBloodId(o.product_id)){if(await maintenanceEnabled(env.DB))return json({error:'Envíos suspendidos por mantenimiento.'},409);return await dispatchBlood(env,o);}
    if(o&&isSusId(o.product_id)){
     if(await maintenanceEnabled(env.DB))return json({error:'Envíos suspendidos por mantenimiento.'},409);
@@ -607,11 +610,13 @@ export async function syncDelivery(env,orderId){
  const row=await env.DB.prepare('SELECT * FROM ciru_dispatch WHERE order_id=?').bind(orderId).first();
  if(!row?.remote_id)return {state:row?.state||null,remoteState:row?.remote_state||null,checked:false};
  const result=()=>({state:row.state,remoteState:row.remote_state,checked:false});
- const rb=row.reference.startsWith('hexz-')&&isRobloxId((await env.DB.prepare('SELECT product_id FROM yape_orders WHERE id=?').bind(orderId).first())?.product_id);
+ const product=row.reference.startsWith('hexz-')?(await env.DB.prepare('SELECT product_id FROM yape_orders WHERE id=?').bind(orderId).first())?.product_id:null;
+ const rb=isRobloxId(product),ml=isMobileId(product);
  if((['delivered','failed','cancelled'].includes(row.state)&&!(rb&&row.state==='delivered'))||(!row.reference.startsWith('sixo-')&&!row.reference.startsWith('hexz-')&&!env.CIRU_API_KEY))return result();
  const now=Date.now();
  const lease=await env.DB.prepare('UPDATE ciru_dispatch SET updated=? WHERE order_id=? AND updated<=? AND state=? AND remote_id=?').bind(now,orderId,now-20000,row.state,row.remote_id).run();
  if(lease.meta.changes!==1)return result();
+ if(ml)return await syncMobile(env,row,now);
  if(rb)return await syncRoblox(env,row,now);
  if(row.reference.startsWith('hexz-'))return await syncHexzDiamond(env,row,now);
  if(row.reference.startsWith('sixo-'))return await sixoSave(env,row,await sixo(env,'/orders/'+encodeURIComponent(row.remote_id)));

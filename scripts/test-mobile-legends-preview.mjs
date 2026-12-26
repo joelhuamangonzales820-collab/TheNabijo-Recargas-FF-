@@ -8,24 +8,25 @@ test('Mobile Legends: los 11 montos y los 4 pases tienen los precios aprobados',
  const diamonds=[...page.matchAll(/data-kind="diamonds" data-amount="(\d+)" data-price-cents="(\d+)"/g)].map(m=>[+m[1],+m[2]]);
  assert.deepEqual(diamonds,[[5,50],[55,360],[172,990],[275,1590],[565,3300],[1222,6990],[1842,10500],[2453,13790],[2987,16800],[4910,27400],[6048,33900]]);
  assert.deepEqual([...page.matchAll(/data-kind="pass" data-pass="\d+" data-price-cents="(\d+)"/g)].map(m=>+m[1]),[650,350,1690,3400]);
- assert.equal((page.match(/class="buy" type="button">COMPRAR/g)||[]).length,15);
+ assert.equal((page.match(/class="buy" type="button">VERIFICAR CUENTA/g)||[]).length,15);
 });
-test('Mobile Legends: verificación de cuenta sin checkout',()=>{
+test('Mobile Legends: verificación pública con checkout restringido a piloto privado',()=>{
  const mobileCard=home.match(/<a href="\/mobile-legends\.html" class="tn-game-card tn-game-mobile-legends"[^>]*>[\s\S]*?<\/a>/)?.[0];
  assert.ok(mobileCard);
  assert.match(mobileCard,/<span class="tn-game-cta">Seleccionar juego/);
  assert.doesNotMatch(mobileCard,/Próximamente|Ver catálogo|tn-game-coming/);
  assert.match(home,/<div class="tn-game-card tn-game-coming tn-game-ea-fc">/);
- assert.match(page,/pagos aún no están habilitados/);
+ assert.match(page,/prueba de 5 diamantes reservada al propietario/);
  assert.match(page,/<form class="verify-form" id="ml-form">/);
  assert.match(page,/id="ml-id"[^>]+required/);
  assert.match(page,/id="ml-zone"[^>]+required/);
  assert.match(page,/id="ml-submit" disabled>Verificar cuenta/);
- assert.doesNotMatch(page,/\/api\/.*(?:orders|checkout|yape)|yape-checkout|class="availability"/i);
+ assert.match(page,/id="ml-payment" type="button" disabled hidden/);
+ assert.doesNotMatch(page,/SIMULAR CONFIRMACIÓN|Modo de demostración/);
  assert.match(page,/MOBA · 5 vs 5/);
- assert.deepEqual([...page.matchAll(/<script\b[^>]*src="([^"]+)"[^>]*>/g)].map(m=>m[1]),['/assets/usdt-prices.js?v=1','/assets/mobile-legends-player.js?v=7']);
- assert.equal((page.match(/<script\b/g)||[]).length,2);
- assert.equal((page.match(/<img\b/g)||[]).length,19);
+ assert.deepEqual([...page.matchAll(/<script\b[^>]*src="([^"]+)"[^>]*>/g)].map(m=>m[1]),['/assets/usdt-prices.js?v=1','/assets/mobile-legends-player.js?v=8-pilot','/assets/yape-checkout.js?v=20261226-ml-pilot']);
+ assert.equal((page.match(/<script\b/g)||[]).length,3);
+ assert.equal((page.match(/<img\b/g)||[]).length,17);
 });
 
 test('Mobile Legends: las ilustraciones PNG y los valores USDT corresponden a cada precio aprobado',()=>{
