@@ -25,8 +25,8 @@ test('Mobile Legends: verificación pública con checkout restringido a piloto p
  assert.doesNotMatch(page,/Resumen de la recarga|ml-order-preview|ml-order-summary|ml-payment-info/);
  assert.doesNotMatch(page,/SIMULAR CONFIRMACIÓN|Modo de demostración/);
  assert.match(page,/MOBA · 5 vs 5/);
- assert.deepEqual([...page.matchAll(/<script\b[^>]*src="([^"]+)"[^>]*>/g)].map(m=>m[1]),['/assets/usdt-prices.js?v=1','/assets/mobile-legends-player.js?v=10-pilot55','/assets/yape-checkout.js?v=20261226-ml-catalog-check']);
- assert.equal((page.match(/<script\b/g)||[]).length,3);
+ assert.deepEqual([...page.matchAll(/<script\b[^>]*src="([^"]+)"[^>]*>/g)].map(m=>m[1]),['/assets/usdt-prices.js?v=1','/assets/mobile-legends-player.js?v=10-pilot55','/assets/order-progress.js?v=20261226-progress','/assets/yape-checkout.js?v=20261226-newyear-progress']);
+ assert.equal((page.match(/<script\b/g)||[]).length,4);
  assert.equal((page.match(/<img\b/g)||[]).length,16);
 });
 

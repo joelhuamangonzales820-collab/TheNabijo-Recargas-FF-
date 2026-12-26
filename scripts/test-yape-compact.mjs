@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readFileSync} from 'node:fs';
+const progressScript=readFileSync(new URL('../assets/order-progress.js',import.meta.url),'utf8');
 const script=readFileSync(new URL('../assets/yape-checkout.js',import.meta.url),'utf8');
 
 // Exercise the actual shared checkout in a lightweight DOM with a fake order.
@@ -50,6 +51,7 @@ async function make(config,{cents=1000,baseCent=cents,discountCent=0,campaign=nu
   if(req.action==='submit')return {ok:true,json:async()=>({status:'delivered'})};
   throw Error('Unexpected request: '+req.action);
  },setInterval:()=>1,clearInterval:()=>{},setTimeout:()=>1,URLSearchParams,console};
+ vm.runInNewContext(progressScript,context);
  vm.runInNewContext(script,context);
  if(game==='mobile-legends')assert.equal(pay.textContent,'REALIZAR PAGO');
  await pay.onclick();
@@ -57,23 +59,23 @@ async function make(config,{cents=1000,baseCent=cents,discountCent=0,campaign=nu
  const modal=body.children.find(x=>x.id==='yape-payment-dialog');
  const pick=()=>{by(section,n=>n.getAttribute('aria-label')==='Pagar con Yape').onclick();byText(section,'CONTINUAR AL PAGO').onclick()};
  pick();
- return {modal,section,called,copyValue:()=>copied,session:()=>session,order,pick,game};
+ return {modal,section,called,copyValue:()=>copied,session:()=>session,order,pick,game,progress:context.window.TNOrderProgress};
 }
 test('compact Yape payment card has QR left, exact amount, number, copy and recipient right, and both actions together for all games',async()=>{
  for(const config of configs){
   const {modal,section,called,copyValue,order}=await make(config);
   assert.ok(modal.classList.contains('yp-yape-compact'));
   const transfer=byClass(section,'yp-yape-transfer');
-  assert.equal(transfer.children.length,2);
-  const [qrCol,details]=transfer.children;
+  assert.equal(transfer.children.length,3);
+  const [amountBox,qrCol,details]=transfer.children;
   assert.ok(qrCol.classList.contains('yp-yape-qr-col'));
   assert.equal(byClass(qrCol,'yp-qr').src,'/assets/yape-qr.png');
-  assert.equal(byClass(details,'yp-yape-amount').textContent,'S/ 10.00');
+  assert.equal(byClass(amountBox,'yp-yape-amount').textContent,'S/ 10.00');
   assert.equal(byClass(details,'yp-number').value,order.receiver.number);
   assert.equal(byClass(details,'yp-yape-recipient').textContent,'Joel Hua*');
   await byClass(details,'yp-copy').onclick();
   assert.equal(copyValue(),order.receiver.number);
-  assert.equal(byClass(details,'yp-copy').textContent,'COPIADO ✓');
+  assert.equal(byClass(details,'yp-copy').textContent,'✓');
   const actions=byClass(section,'yp-yape-actions');
   assert.ok(byText(actions,'YA PAGUÉ'));assert.ok(byText(actions,'CANCELAR PEDIDO'));
   assert.equal(called.length,1);assert.equal(called[0].action,'start');if(config[4]==='mobile-legends'){assert.equal(called[0].game,'mobile-legends');assert.equal(called[0].zoneId,'0012');assert.equal(called[0].expectedName,'Jugador de prueba');assert.equal(called[0].productId,940002);}
@@ -82,7 +84,7 @@ test('compact Yape payment card has QR left, exact amount, number, copy and reci
 test('exact discounted amount, copy fallback, method switching and code verification stay intact',async()=>{
  const {modal,section,called,session,pick}=await make(configs[0],{cents:1515,baseCent:1650,discountCent:135,campaign:'Oferta',clipboardFails:true});
  assert.equal(byClass(section,'yp-yape-amount').textContent,'S/ 15.15');
- assert.match(byClass(section,'yp-yape-details').textContent,/Ahorro S\/ 1.35/);
+ assert.match(byClass(section,'yp-yape-amount-head').textContent,/Ahorro S\/ 1.35/);
  await byClass(section,'yp-copy').onclick();
  assert.match(byClass(section,'yp-feedback').textContent,/Selecciona y copia/);
  byText(section,'CAMBIAR MÉTODO DE PAGO').onclick();
@@ -105,8 +107,22 @@ test('adaptive two-column card and side-by-side payment actions are present and 
  assert.match(script,/\.yp-yape-transfer\{display:grid;grid-template-columns:minmax\(0,0\.9fr\) minmax\(0,1\.15fr\)/);
  assert.match(script,/\.yp-yape-qr-col \.yp-qr\{display:block;width:min\(100%,144px\)/);
  assert.match(script,/\.yp-yape-actions\{display:grid;grid-template-columns:minmax\(0,1\.25fr\) minmax\(0,1fr\)/);
- for(const page of ['index.html','roblox.html','super-sus.html','blood-strike.html']){
-  assert.ok(readFileSync(new URL('../'+page,import.meta.url),'utf8').includes('yape-checkout.js?v=20261223-brand'));
+ for(const page of ['index.html','roblox.html','super-sus.html','blood-strike.html','mobile-legends.html']){
+  const html=readFileSync(new URL('../'+page,import.meta.url),'utf8'); assert.ok(html.includes('yape-checkout.js?v=20261226-newyear-progress')); assert.ok(html.indexOf('order-progress.js?v=20261226-progress')>=0&&html.indexOf('order-progress.js?v=20261226-progress')<html.indexOf('yape-checkout.js'));
  }
 });
 
+
+test('five stages reflect verified status and never turn delivery green before server confirmation',async()=>{
+ const {progress}=await make(configs[0]);
+ for(const [status,provider,remote,done,active] of [
+ ['awaiting',null,null,0,0],['review',null,null,1,1],['paid',null,null,3,3],['paid','submitted','processing',4,4],['paid','completed','delivered',4,4],['delivered',null,null,5,-1],['paid','needs_review',null,3,-1],['cancelled',null,null,1,-1]]){
+  const state=progress.describe(status,provider,remote);
+  assert.equal(state.done,done);assert.equal(state.active,active);
+  const panel=progress.create(status,provider,remote);
+  const steps=walk(panel).filter(n=>n.classList.contains('tn-prog-step'));
+  assert.equal(steps.length,5);assert.equal(steps.filter(n=>n.dataset.step==='done').length,done);
+  assert.equal(steps.filter(n=>n.dataset.step==='active').length,active===-1?0:1);
+  assert.equal(steps[4].dataset.step==='done',status==='delivered');
+ }
+});

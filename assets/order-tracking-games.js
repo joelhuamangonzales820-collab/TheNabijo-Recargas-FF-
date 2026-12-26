@@ -8,10 +8,9 @@ async function fetchJSON(params){const r=await fetch('/api/yape/orders?'+new URL
 function render(o,delivery){
  const card=el('article'),tag=el('span',labels[o.status]||'Consultar soporte','tag '+o.status);
  card.append(el('h2',o.product_name),tag,el('p','Nombre registrado: '+(o.nickname||'No disponible'),'tracking-nickname'),el('p',(o.product_id>=910001&&o.product_id<=910006?'Usuario Roblox: ':'ID de jugador: ')+o.player_id),el('p','Fecha y hora del pedido: '+formatter.format(o.created)+' (Perú)'),el('p','Importe: '+(o.payment_method==='Binance Pay'&&Number.isSafeInteger(o.binance_amount_minor)?(o.binance_amount_minor/100).toFixed(2)+' USDT':'S/ '+(o.cents/100).toFixed(2))),el('p','Referencia del pedido: '+o.id));if([940001,940002].includes(o.product_id)&&o.zone_id)card.append(el('p','Zona: '+o.zone_id));if(o.payment_method&&o.payment_method!=='Sin confirmar')card.append(el('p','Método: '+(o.payment_method==='Binance Pay'?'Binance USDT':o.payment_method)));
- const steps=el('ol',undefined,'tracking-steps'),progress={awaiting:1,review:2,paid:3,delivered:4,expired:1,cancelled:1}[o.status]||1;
- ['Pedido creado','Verificación del pago','Pago confirmado / envío en proceso','Entrega confirmada'].forEach((x,i)=>steps.append(el('li',x,i<progress?'reached':'')));card.append(steps);
+ card.append(window.TNOrderProgress.create(o.status,delivery?.providerState,delivery?.remoteState,{compact:true}));
  if(['expired','cancelled'].includes(o.status))card.append(el('p','Si ya pagaste, contacta a soporte. No repitas el pago.'));
- if(delivery&&['failed','cancelled','needs_review'].includes(delivery.providerState))card.append(el('p','La entrega necesita revisión. Contacta a soporte; no repitas el pago.'));
+ if(delivery&&['failed','cancelled','needs_review','needs_attention','partially_completed'].includes(delivery.providerState))card.append(el('p','La entrega necesita revisión. Contacta a soporte; no repitas el pago.'));
  const b=el('button','Actualizar seguimiento'),msg=el('p');b.type='button';msg.setAttribute('role','status');b.onclick=async()=>{if(b.disabled)return;b.disabled=true;msg.textContent='Consultando estado…';try{const fresh=(await fetchJSON({view:'track',orderId:o.id})).order;let d=null;if(fresh.status==='paid'){d=await fetchJSON({view:'delivery_status',orderId:o.id});if(d.status)fresh.status=d.status}card.replaceWith(render(fresh,d))}catch(e){msg.textContent=e.message;b.disabled=false}};card.append(b,msg);return card;
 }
 const loginLink=document.querySelector('#track-login');let busy=false,next=null,active='',activeGame='free-fire';
