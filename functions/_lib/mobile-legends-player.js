@@ -64,22 +64,30 @@ function catalogPage(data){
 }
 const exactFive=p=>/^5\s*(?:diamantes|diamonds)?$/i.test(String(p?.name||'').trim().replace(/^Mobile\s*Legends(?:\s*[:–-]?\s*Bang\s*Bang)?\s*[:–-]?\s*/i,''));
 
-// Payment pilot is stricter than account verification: one exact Global five-diamond
-// offer, with provider-confirmed stock, quantity and target schema. Never fall back to other packs.
-export function selectMobilePurchaseOffer(rows,id,zone){
- if(!Array.isArray(rows)||!validMobileId(id)||!validMobileZone(zone))return null;
+// A purchase must resolve a unique exact Global five-diamond product. Record only
+// a safe classification on failure, never raw provider responses or credentials.
+export function inspectMobilePurchaseOffer(rows,id,zone){
+ if(!Array.isArray(rows)||!validMobileId(id)||!validMobileZone(zone))return {error:'OFFER'};
  const exact=rows.filter(p=>exactFive(p));
  const eligible=mobileVerificationOffers(exact,id,zone);
- if(eligible.length!==1)return null;
+ if(!eligible.length)return {error:'OFFER'};
+ if(eligible.length!==1)return {error:'AMBIGUOUS'};
  const {productId:pid,target}=eligible[0];
  const matching=exact.filter(p=>p?.product_id===pid);
- if(matching.length!==1)return null;
+ if(matching.length!==1)return {error:'AMBIGUOUS'};
  const p=matching[0];
- if(p.in_stock!==true||p.currency!=='USD'||p.min_quantity!==1||!Number.isSafeInteger(p.max_quantity)||p.max_quantity<1)return null;
- return {pid,target,price:p.price,playerKey:Object.keys(target).find(k=>idFields.has(k)),zoneKey:Object.keys(target).find(k=>zoneFields.has(k))};
+ if(p.in_stock!==true)return {error:'STOCK'};
+ if(p.currency!=='USD')return {error:'PRICE'};
+ const quantity=v=>Number.isSafeInteger(v)?v:typeof v==='string'&&/^\d{1,9}$/.test(v)?Number(v):null;
+ const min=quantity(p.min_quantity),max=quantity(p.max_quantity);
+ if(min!==1||max===null||max<1)return {error:'QUANTITY'};
+ return {offer:{pid,target,price:p.price,playerKey:Object.keys(target).find(k=>idFields.has(k)),zoneKey:Object.keys(target).find(k=>zoneFields.has(k))}};
 }
-export async function readMobilePurchaseOffer(lookup,id,zone){
- // A complete targeted response is necessary before accepting real money.
+export function selectMobilePurchaseOffer(rows,id,zone){
+ return inspectMobilePurchaseOffer(rows,id,zone).offer??null;
+}
+export async function readMobilePurchaseCheck(lookup,id,zone){
+ let reason='CATALOG';
  for(const base of [MOBILE_CATALOG_PATH,MOBILE_SEARCH_PATH]){
   let cursor=null;const used=new Set(),rows=[];
   for(let page=0;page<3;page++){
@@ -89,15 +97,22 @@ export async function readMobilePurchaseOffer(lookup,id,zone){
    if(!parsed||parsed.incomplete)break;
    rows.push(...parsed.items);
    if(!parsed.next){
-    const offer=selectMobilePurchaseOffer(rows,id,zone);
-    if(offer)return offer;
+    const check=inspectMobilePurchaseOffer(rows,id,zone);
+    if(check.offer)return check;
+    // A definitive conflict, stock or quantity failure must not be hidden
+    // by attempting to substitute a different product through search.
+    if(check.error!=='OFFER')return check;
+    reason='OFFER';
     break;
    }
    if(used.has(parsed.next))break;
    used.add(parsed.next);cursor=parsed.next;
   }
  }
- return null;
+ return {error:reason};
+}
+export async function readMobilePurchaseOffer(lookup,id,zone){
+ return (await readMobilePurchaseCheck(lookup,id,zone)).offer??null;
 }
 export function mobileValidationResult(data,pid){
  const fallback={status:'unverified',reason:'unexpected_response'};
@@ -162,3 +177,4 @@ export async function verifyMobilePlayer(lookup,id,zone){
  }
  return {http:200,body:outcome};
 }
+

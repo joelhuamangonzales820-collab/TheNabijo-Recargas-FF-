@@ -8,8 +8,8 @@ import {purchaseReceipt} from '../../_lib/purchase-receipt.js';
 import {superSusYapeGate} from '../../_lib/super-sus-yape.js';
 import {susId,susProduct,isSusId,susSchema,susMode,susPreflight,susPreflightDetail} from '../../_lib/super-sus-delivery.js';
 import {isBloodId,bloodProduct,bloodOrderProduct,bloodMode,bloodCheckoutInput,bloodSchema,bloodPreflight} from '../../_lib/blood-strike-delivery.js';
-import {ML_PILOT,isMobileId,mobileProduct,mobileMode,mobileCheckoutInput,mobileSnapshotMatches} from '../../_lib/mobile-legends-checkout.js';
-import {mobileSchema,mobilePreflight} from '../../_lib/mobile-legends-delivery.js';
+import {ML_PILOT,isMobileId,mobileProduct,mobileMode,mobileCheckoutInput,mobileSnapshotMatches,mobileFailure} from '../../_lib/mobile-legends-checkout.js';
+import {mobileSchema,mobilePreflightCheck} from '../../_lib/mobile-legends-delivery.js';
 import {manualSalesPaused,emergencyPaused} from '../ciru.js';
 import {maintenanceEnabled} from '../../_lib/maintenance.js';
 import {settleReferralRewards} from '../../_lib/referrals.js';
@@ -619,8 +619,9 @@ export async function onRequest({request,env,waitUntil}){
        if(await manualSalesPaused(env.DB)||await emergencyPaused(env.DB)||await maintenanceEnabled(env.DB))return json({error:'Compras en mantenimiento. No se descontó saldo.'},409);
        await mobileSchema(env.DB);
        const snap=await env.DB.prepare('SELECT * FROM mobile_legends_orders WHERE order_id=? AND product_id=?').bind(id,o.product_id).first();
-       const q=snap&&p&&p.cents===o.cents?await mobilePreflight(env,p,o.player_id,snap.zone_id,snap.rate):null;
-       if(!mobileSnapshotMatches(snap,q,p,o.player_id,snap?.zone_id))return json({error:'Recarga no confirmada. No se descontó saldo.'},409);
+       const check=snap&&p&&p.cents===o.cents?await mobilePreflightCheck(env,p,o.player_id,snap.zone_id,snap.rate):{error:'SNAPSHOT'},q=check.quote;
+       if(!q)return json(mobileFailure(check),409);
+       if(!mobileSnapshotMatches(snap,q,p,o.player_id,snap?.zone_id))return json(mobileFailure({error:'SNAPSHOT'}),409);
        const debit=await env.DB.prepare("UPDATE OR IGNORE yape_orders SET status='paid',payment_id=? WHERE id=? AND user_id=? AND product_id=? AND cents=? AND status='awaiting' AND expires>=? AND payment_id IS NULL AND NOT "+binanceSelected('yape_orders')+" AND ("+accountBalanceSQL+")>=? AND "+unlockedSQL+" AND EXISTS(SELECT 1 FROM mobile_legends_orders m WHERE m.order_id=yape_orders.id AND m.product_id=yape_orders.product_id AND m.hexz_product_id=? AND m.zone_id=? AND m.player_key=? AND m.zone_key=?) AND NOT EXISTS(SELECT 1 FROM store_sales_pause WHERE id=1 AND paused=1) AND NOT EXISTS(SELECT 1 FROM ciru_emergency_pause WHERE id=1 AND paused=1) AND NOT EXISTS(SELECT 1 FROM store_maintenance WHERE id=1 AND enabled=1)").bind(tag,id,u.sub,o.product_id,o.cents,Date.now(),u.sub,u.sub,o.cents,u.sub,Date.now(),snap.hexz_product_id,snap.zone_id,snap.player_key,snap.zone_key).run();
        if(debit.meta.changes!==1){const current=await env.DB.prepare("SELECT status FROM yape_orders WHERE id=? AND user_id=? AND payment_id=?").bind(id,u.sub,tag).first();if(current)return json({ok:true,orderId:id,status:current.status,balanceCent:await balance(env.DB,u.sub)});return json({error:'Saldo insuficiente o pedido no disponible.',code:'INSUFFICIENT_BALANCE',balanceCent:await balance(env.DB,u.sub)},409);}
        const result=await (await approvedResult(env,id)).json();return json({...result,orderId:id,balanceCent:await balance(env.DB,u.sub)});
@@ -692,8 +693,9 @@ export async function onRequest({request,env,waitUntil}){
        if(await manualSalesPaused(env.DB)||await emergencyPaused(env.DB)||await maintenanceEnabled(env.DB))return json({error:'Compras en mantenimiento. No realices pagos.'},503);
        if((await catalog(env.DB)).some(x=>x.id===p.id))return json({error:'Conflicto de catálogo. Contacta a soporte.'},409);
        await mobileSchema(env.DB);
-       const q=await mobilePreflight(env,p,body.playerId,body.zoneId);
-       if(!q||q.name!==body.expectedName)return json({error:'No se pudo confirmar el jugador, la zona, el stock, saldo o costo de la prueba. Verifica nuevamente. No realices pagos.',code:'ML_PREFLIGHT'},409);
+       const check=await mobilePreflightCheck(env,p,body.playerId,body.zoneId),q=check.quote;
+       if(!q)return json(mobileFailure(check),409);
+       if(q.name!==body.expectedName)return json(mobileFailure({error:'NAME_MISMATCH'}),409);
        const total=p.cents,walletOnly=body.walletOnly===true;
        if(walletOnly&&await balance(env.DB,u.sub)<total)return json({error:'Saldo insuficiente',code:'INSUFFICIENT_BALANCE'},409);
        const id=crypto.randomUUID(),createdAt=Date.now(),expires=createdAt+TTL,productName='Mobile Legends · '+p.name;
@@ -844,3 +846,4 @@ export async function onRequest({request,env,waitUntil}){
     return json({error:'Acción inválida'},400);
   }catch(e){console.error('Yape order operation failed',e?.name);return json({error:'No se pudo procesar la solicitud. Contacta a soporte si ya pagaste.'},503)}
 }
+

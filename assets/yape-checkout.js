@@ -163,7 +163,7 @@ title.id='yp-title';close.type='button';close.setAttribute('aria-label','Cerrar 
 pay.textContent=blood?'CONTINUAR CON EL PAGO':'REALIZAR PAGO';
 function setBusy(value){busy=value;close.disabled=value}
 function stopCountdown(){if(countdown!==null){clearInterval(countdown);countdown=null}}
-function show(text){modal.classList.remove('yp-binance-compact','yp-yape-compact');stopCountdown();section.hidden=false;section.replaceChildren(node('p',text));if(!modal.open)modal.showModal()}
+function show(text,heading='Realice el pago con el siguiente monto'){title.textContent=heading;modal.classList.remove('yp-binance-compact','yp-yape-compact');stopCountdown();section.hidden=false;section.replaceChildren(node('p',text));if(!modal.open)modal.showModal()}
 function expire(o){show('El plazo de 15 minutos ha vencido. No realices otra transferencia. Si ya pagaste, contacta con soporte e indica el número de pedido. Si no pagaste, cierra esta ventana para iniciar un nuevo pedido.');section.append(node('p','Pedido: '+o.orderId,'yp-meta'));const link=node('a','Consultar Mis pedidos');link.href='/mis-pedidos.html';section.append(link)}
 function startCountdown(o,box,clock){
   const tick=()=>{const left=Math.max(0,Math.ceil((o.expires-Date.now())/1000));clock.textContent=String(Math.floor(left/60)).padStart(2,'0')+':'+String(left%60).padStart(2,'0');box.dataset.urgent=String(left<=60);if(left===0&&!busy)expire(o)};
@@ -398,7 +398,7 @@ pay.onclick=async()=>{
     if(my!==epoch||!dialog.open)return;
     if(!matchesBase(o,expectedBaseCents)){priceConflict(o,expectedBaseCents);return;}
     if(window.TNPrice)TNPrice.set(price,o.cents,'S/ '+(o.cents/100).toFixed(2));else price.textContent='S/ '+(o.cents/100).toFixed(2);render(o);
-  }catch(e){if(my===epoch){show(e.message);if((blood||ml)&&e.httpStatus===401){const login=node('a','INICIAR SESIÓN CON GOOGLE','yp-primary');login.href='/api/auth/login';section.append(login)}else if(e.code==='SECURITY_LOCK'){const help=node('div');securityMessage(help,e);section.replaceChildren(help)}else if(e.code==='AMOUNT_BUSY'&&!walletOnly){const useWallet=node('button','COMPRAR CON MI SALDO SIN ESPERAR','yp-primary');useWallet.type='button';useWallet.onclick=()=>{if(!busy&&my===epoch){useWallet.disabled=true;void startCheckout(true)}};section.append(useWallet)}else if(e.code==='INSUFFICIENT_BALANCE'&&walletOnly){const link=node('a','Recargar mi billetera');link.href='/billetera.html?recargar=1';section.append(link)}pay.disabled=false}}
+  }catch(e){if(my===epoch){show(e.message,ml&&String(e.code||'').startsWith('ML_')?'Recarga no disponible':undefined);if((blood||ml)&&e.httpStatus===401){const login=node('a','INICIAR SESIÓN CON GOOGLE','yp-primary');login.href='/api/auth/login';section.append(login)}else if(e.code==='SECURITY_LOCK'){const help=node('div');securityMessage(help,e);section.replaceChildren(help)}else if(e.code==='AMOUNT_BUSY'&&!walletOnly){const useWallet=node('button','COMPRAR CON MI SALDO SIN ESPERAR','yp-primary');useWallet.type='button';useWallet.onclick=()=>{if(!busy&&my===epoch){useWallet.disabled=true;void startCheckout(true)}};section.append(useWallet)}else if(e.code==='INSUFFICIENT_BALANCE'&&walletOnly){const link=node('a','Recargar mi billetera');link.href='/billetera.html?recargar=1';section.append(link)}pay.disabled=false}}
   finally{if(my===epoch)setBusy(false)}
   }
   await startCheckout();

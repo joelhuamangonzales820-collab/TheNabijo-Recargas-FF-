@@ -1,4 +1,4 @@
-import {validMobileId,validMobileZone,readMobilePurchaseOffer,mobileValidationResult} from './mobile-legends-player.js';
+import {validMobileId,validMobileZone,readMobilePurchaseCheck,mobileValidationResult} from './mobile-legends-player.js';
 
 // Owner-approved private pilot. Do not activate any other pack or public sales on this proof alone.
 export const ML_PILOT=Object.freeze({id:940001,name:'5 diamantes',amount:5,cents:50});
@@ -16,17 +16,50 @@ export function mobileCost(price,rate){
  if(!amount||!Number.isSafeInteger(rate)||rate<10000||rate>100000)return null;
  return Number((BigInt(amount)*BigInt(rate)+999999n)/1000000n);
 }
-export async function mobilePilotQuote(lookup,product,id,zone,rate,pause=ms=>new Promise(resolve=>setTimeout(resolve,ms))){
- if(product!==ML_PILOT||!validMobileId(id)||!validMobileZone(zone)||!Number.isSafeInteger(rate)||rate<10000||rate>100000)return null;
- const [offer,balance]=await Promise.all([readMobilePurchaseOffer(lookup,id,zone),lookup('/api/v1/balance')]);
+export async function mobilePilotCheck(lookup,product,id,zone,rate,pause=ms=>new Promise(resolve=>setTimeout(resolve,ms))){
+ if(product!==ML_PILOT||!validMobileId(id)||!validMobileZone(zone))return {error:'PLAYER_INVALID'};
+ if(!Number.isSafeInteger(rate)||rate<10000||rate>100000)return {error:'RATE'};
+ const [catalog,balance]=await Promise.all([readMobilePurchaseCheck(lookup,id,zone),lookup('/api/v1/balance')]);
+ const offer=catalog.offer;
+ if(!offer)return {error:catalog.error||'CATALOG'};
  const funds=balance?.ok&&balance.data?.currency==='USD'?units(balance.data.available_balance):null;
- const needed=units(offer?.price),cost=mobileCost(offer?.price,rate);
- // Keep at least the same 10% margin as Blood Strike; never sell an unknown cost or insufficient supplier funds.
- if(!offer||!needed||!Number.isSafeInteger(funds)||funds<needed||!cost||cost>Math.floor(product.cents*.9))return null;
+ if(!Number.isSafeInteger(funds))return {error:'BALANCE_CHECK'};
+ const needed=units(offer.price),cost=mobileCost(offer.price,rate);
+ if(!needed||!cost)return {error:'PRICE'};
+ if(funds<needed)return {error:'BALANCE'};
+ // Do not accept a loss or bypass the configured margin.
+ if(cost>Math.floor(product.cents*.9))return {error:'MARGIN',costCent:cost,suggestedCent:Math.ceil(cost*100/90)};
  async function validate(){const r=await lookup('/api/v1/player/validate',{product_id:offer.pid,target_payload:offer.target});return r?.ok?mobileValidationResult(r.data,offer.pid):null}
  let v=await validate();
- for(let i=0;i<2&&v?.status==='unverified'&&v.reason==='checking'&&v.retryAfter<=5;i++){await pause(Math.max(1,v.retryAfter)*1000);v=await validate()}
- return v?.status==='valid'?{...offer,rate,cost,name:v.name}:null;
+ for(let i=0;i<2&&v?.status==='unverified'&&['checking','busy_try_again'].includes(v.reason)&&v.retryAfter<=5;i++){await pause(Math.max(1,v.retryAfter)*1000);v=await validate()}
+ return v?.status==='valid'?{quote:{...offer,rate,cost,name:v.name}}:{error:v?.status==='invalid'?'PLAYER_INVALID':v?.reason==='busy_try_again'||v?.reason==='checking'?'PLAYER_BUSY':'PLAYER_UNCONFIRMED'};
+}
+export async function mobilePilotQuote(...args){return (await mobilePilotCheck(...args)).quote??null}
+export function mobileFailure(check){
+ const messages={
+  RATE:'El tipo de cambio de HEXZ no está configurado.',
+  CONNECTION:'La conexión de HEXZ no está disponible.',
+  CATALOG:'HEXZ no devolvió un catálogo completo. Intenta nuevamente.',
+  OFFER:'HEXZ no confirmó un paquete Global de exactamente 5 diamantes compatible con el ID y la zona.',
+  AMBIGUOUS:'HEXZ devolvió más de una oferta de 5 diamantes. Es necesario confirmar el producto exacto.',
+  STOCK:'Los 5 diamantes están sin stock en HEXZ.',
+  QUANTITY:'HEXZ no permite comprar una unidad del paquete de 5 diamantes.',
+  BALANCE_CHECK:'No se pudo comprobar el saldo de HEXZ.',
+  BALANCE:'El saldo disponible en HEXZ es insuficiente para esta prueba.',
+  PRICE:'HEXZ no confirmó el costo del paquete en USD.',
+  MARGIN:'El costo de HEXZ supera el margen mínimo de la prueba.',
+  PLAYER_INVALID:'HEXZ rechazó el ID o la zona para este paquete.',
+  PLAYER_BUSY:'HEXZ todavía está verificando la cuenta. Intenta nuevamente.',
+  PLAYER_UNCONFIRMED:'HEXZ no confirmó el jugador para el paquete exacto de 5 diamantes.',
+  NAME_MISMATCH:'El nombre verificado por HEXZ cambió. Verifica nuevamente.',
+  SNAPSHOT:'Cambió la cotización o el producto del pedido. Cancélalo si aún no has pagado y vuelve a verificar.'
+ };
+ const error=(messages[check?.error]||'Recarga temporalmente no disponible.');
+ // Only called after the owner-only pilot gate. Expose the quoted cost and
+ // suggested retail amount to the store owner, not to public visitors.
+ const amount=n=>'S/ '+(n/100).toFixed(2);
+ const extra=check?.error==='MARGIN'&&Number.isSafeInteger(check.costCent)&&Number.isSafeInteger(check.suggestedCent)?' Costo: '+amount(check.costCent)+'. Precio mínimo con 10% de margen: '+amount(check.suggestedCent)+'.':'';
+ return {error:error+extra+' No realices pagos.',code:'ML_'+(Object.hasOwn(messages,check?.error)?check.error:'PREFLIGHT')};
 }
 export function mobileSnapshotMatches(snap,q,product,id,zone){
  return !!(snap&&q&&product===ML_PILOT&&snap.product_id===product.id&&snap.hexz_product_id===q.pid&&snap.player_key===q.playerKey&&snap.zone_key===q.zoneKey&&snap.zone_id===zone&&q.target?.[q.playerKey]===id&&q.target?.[q.zoneKey]===zone&&q.rate===snap.rate&&Number.isSafeInteger(snap.quoted_cent)&&q.cost<=snap.quoted_cent);
@@ -39,3 +72,4 @@ export function mobileCompletion(remote,row,snap,playerId){
  const target=item.target_payload;
  return target==null||typeof target==='object'&&!Array.isArray(target)&&String(target[snap.player_key])===playerId&&String(target[snap.zone_key])===snap.zone_id;
 }
+

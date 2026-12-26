@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {ML_PILOT,mobileMode,mobileCheckoutInput,mobilePilotQuote,mobileSnapshotMatches,mobileCompletion} from '../functions/_lib/mobile-legends-checkout.js';
-import {MOBILE_CATALOG_PATH,MOBILE_SEARCH_PATH,selectMobilePurchaseOffer,readMobilePurchaseOffer} from '../functions/_lib/mobile-legends-player.js';
+import {ML_PILOT,mobileMode,mobileCheckoutInput,mobilePilotQuote,mobilePilotCheck,mobileFailure,mobileSnapshotMatches,mobileCompletion} from '../functions/_lib/mobile-legends-checkout.js';
+import {MOBILE_CATALOG_PATH,MOBILE_SEARCH_PATH,selectMobilePurchaseOffer,readMobilePurchaseOffer,inspectMobilePurchaseOffer} from '../functions/_lib/mobile-legends-player.js';
 const offer={product_id:'five-confirmed',name:'Mobile Legends 5 Diamantes',family_id:'mobile-legends',region:'GLOBAL',section:'recharge',requires_target:true,in_stock:true,currency:'USD',price:'0.1000',min_quantity:1,max_quantity:1,target_fields:['player_id','zone_id'],target_schema:[{key:'player_id',type:'text',format:'digits',min_length:4,max_length:20},{key:'zone_id',type:'text',format:'digits',max_length:10}]};
 const id='12345678',zone='0012',rate=34000;
 const env={YAPE_CHECKOUT_ENABLED:'true',YAPE_WEBHOOK_SECRET:'x'.repeat(32)};
@@ -56,4 +56,45 @@ test('checkout and delivery branches use the private snapshot and atomic claim, 
  assert.match(orders,/body.game==='mobile-legends'/);assert.match(orders,/mobileMode\(env,owner,p.id\)/);assert.match(orders,/INSERT INTO mobile_legends_orders/);
  assert.match(orders,/mobileSnapshotMatches\(snap,q,p,o.player_id,snap\?\.zone_id\)/);
  assert.match(delivery,/INSERT OR IGNORE INTO ciru_dispatch/);assert.match(delivery,/\[snap.zone_key\]:snap.zone_id/);assert.match(delivery,/state='needs_review'/);assert.match(ciru,/dispatchMobile\(env,o\)/);assert.match(ciru,/syncMobile\(env,row,now\)/);
+});
+
+
+test('owner pilot explains each safe failure without creating or charging an order',async()=>{
+ const get=({rows=[offer],balance='1.0000',balanceOk=true,catalogOk=true,validation={status:'valid',player:{name:'Jugador confirmado'}}}={})=>async(path,payload)=>{
+  assert.ok(!path.includes('/orders'));
+  if(path==='/api/v1/balance')return {ok:balanceOk,data:{currency:'USD',available_balance:balance}};
+  if(path==='/api/v1/player/validate')return {ok:true,data:validation};
+  return {ok:catalogOk,data:{items:rows}};
+ };
+ const check=opts=>mobilePilotCheck(get(opts),ML_PILOT,id,zone,rate,async()=>{});
+ const scenarios=[
+  [{catalogOk:false},'CATALOG'],
+  [{rows:[]},'OFFER'],
+  [{rows:[offer,{...offer,product_id:'other'}]},'AMBIGUOUS'],
+  [{rows:[{...offer,in_stock:false}]},'STOCK'],
+  [{rows:[{...offer,min_quantity:2}]},'QUANTITY'],
+  [{balanceOk:false},'BALANCE_CHECK'],
+  [{balance:'0.0001'},'BALANCE'],
+  [{rows:[{...offer,price:'unknown'}]},'PRICE'],
+  [{validation:{status:'invalid',reason:'wrong_region'}},'PLAYER_INVALID'],
+  [{validation:{status:'unverified',reason:'checking',retry_after:10}},'PLAYER_BUSY'],
+  [{validation:{status:'unverified',reason:'not_supported'}},'PLAYER_UNCONFIRMED']
+ ];
+ for(const [opts,expected] of scenarios){
+  const result=await check(opts);assert.equal(result.error,expected);assert.equal(result.quote,undefined);
+  assert.equal(mobileFailure(result).code,'ML_'+expected);
+  assert.match(mobileFailure(result).error,/No realices pagos/);
+ }
+ const margin=await check({rows:[{...offer,price:'0.1500'}]});
+ assert.deepEqual(margin,{error:'MARGIN',costCent:51,suggestedCent:57});
+ assert.match(mobileFailure(margin).error,/S\/ 0\.51.*S\/ 0\.57/);
+ assert.ok((await check({rows:[{...offer,min_quantity:'1',max_quantity:'1'}]})).quote);
+ assert.equal((await mobilePilotCheck(get(),ML_PILOT,id,zone,null)).error,'RATE');
+ let validations=0;const read=get();
+ const retry=await mobilePilotCheck(async(path,body)=>{
+  if(path==='/api/v1/player/validate'&&++validations===1)return {ok:true,data:{status:'unverified',reason:'busy_try_again',retry_after:1}};
+  return read(path,body);
+ },ML_PILOT,id,zone,rate,async()=>{});
+ assert.ok(retry.quote);assert.equal(validations,2);
+ assert.equal(inspectMobilePurchaseOffer([{...offer,name:'55 diamantes'}],id,zone).error,'OFFER');
 });

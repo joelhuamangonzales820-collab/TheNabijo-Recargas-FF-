@@ -2,7 +2,7 @@ import {credential,read} from '../api/hexz.js';
 import {hexzSettings,hexzCost} from './hexz-diamonds.js';
 import {settleReferralRewards} from './referrals.js';
 import {validMobileId,validMobileZone} from './mobile-legends-player.js';
-import {mobileProduct,mobilePilotQuote,mobileSnapshotMatches,mobileCompletion} from './mobile-legends-checkout.js';
+import {mobileProduct,mobilePilotCheck,mobileSnapshotMatches,mobileCompletion} from './mobile-legends-checkout.js';
 
 const reply=(body,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'no-store'}});
 export async function mobileSchema(db){
@@ -12,13 +12,14 @@ export async function mobileSchema(db){
   db.prepare("CREATE TABLE IF NOT EXISTS order_supplier_costs (order_id TEXT PRIMARY KEY,cost_cent INTEGER NOT NULL CHECK(cost_cent>0),recorded_at INTEGER NOT NULL)")
  ]);
 }
-export async function mobilePreflight(env,product,id,zone,rate=null){
+export async function mobilePreflightCheck(env,product,id,zone,rate=null){
  const key=credential(env.HEXZ_API_KEY);
- if(key?.mode!=='live')return null;
+ if(key?.mode!=='live')return {error:'CONNECTION'};
  const fx=rate??(await hexzSettings(env.DB)).rate;
- const q=await mobilePilotQuote((path,body)=>read(key,path,body),product,id,zone,fx);
- return q?{...q,key}:null;
+ const check=await mobilePilotCheck((path,body)=>read(key,path,body),product,id,zone,fx);
+ return check.quote?{quote:{...check.quote,key}}:check;
 }
+export async function mobilePreflight(...args){return (await mobilePreflightCheck(...args)).quote??null}
 export async function dispatchMobile(env,o){
  const db=env.DB,product=mobileProduct(o.product_id);
  await mobileSchema(db);
@@ -70,3 +71,4 @@ export async function syncMobile(env,row,leaseTime){
  if(next==='delivered'&&updated.meta.changes===1)await settleReferralRewards(db,row.order_id);
  return {state:next,remoteState:status,checked:updated.meta.changes===1};
 }
+
