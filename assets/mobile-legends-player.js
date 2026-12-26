@@ -18,7 +18,22 @@
   art.src=card.querySelector('.product-art').getAttribute('src');
   form.reset();reset();dialog.showModal();id.focus();
  }));
- document.querySelector('#ml-continue').addEventListener('click',()=>{if(!orderPreview.hidden)paymentPanel.hidden=false;});
+ const checkout=document.querySelector('#ml-checkout'),methodView=document.querySelector('#ml-method-view'),paymentView=document.querySelector('#ml-payment-view'),methodNext=document.querySelector('#ml-method-next'),methodHint=document.querySelector('#ml-method-hint');
+ let selectedMethod='',clockTimer=null,secondsLeft=900;
+ const clock=document.querySelector('#ml-checkout-clock');
+ function showClock(){clock.textContent=String(Math.floor(secondsLeft/60)).padStart(2,'0')+':'+String(secondsLeft%60).padStart(2,'0')}
+ function stopClock(){if(clockTimer){clearInterval(clockTimer);clockTimer=null}}
+ function startClock(){stopClock();secondsLeft=900;showClock();clockTimer=setInterval(()=>{secondsLeft=Math.max(0,secondsLeft-1);showClock();if(!secondsLeft){stopClock();document.querySelector('#ml-demo-result').textContent='La demostración terminó. No se creó ninguna orden ni se recibió dinero.';methodNext.disabled=true}},1000)}
+ document.querySelector('#ml-continue').addEventListener('click',()=>{if(orderPreview.hidden)return;paymentPanel.hidden=false;selectedMethod='';methodNext.disabled=true;methodHint.textContent='Elige un método para continuar.';document.querySelectorAll('.method-card').forEach(b=>b.setAttribute('aria-pressed','false'));document.querySelector('#ml-checkout-product').textContent=product.textContent;document.querySelector('#ml-checkout-price').textContent=price.textContent;document.querySelector('#ml-demo-result').textContent='';methodView.hidden=false;paymentView.hidden=true;startClock();checkout.showModal()});
+ document.querySelectorAll('.method-card').forEach(btn=>btn.addEventListener('click',()=>{selectedMethod=btn.dataset.method;document.querySelectorAll('.method-card').forEach(b=>b.setAttribute('aria-pressed',String(b===btn)));methodHint.textContent='Seleccionado: '+selectedMethod+' · demostración solamente.';methodNext.disabled=secondsLeft===0}));
+ methodNext.addEventListener('click',()=>{if(!selectedMethod||secondsLeft===0)return;methodView.hidden=true;paymentView.hidden=false;document.querySelector('#ml-payment-step').textContent=selectedMethod+' · Paso 1 de 2';document.querySelector('#ml-payment-method-name').textContent=selectedMethod;document.querySelector('#ml-payment-amount').textContent=price.textContent});
+ document.querySelector('#ml-method-back').addEventListener('click',()=>{paymentView.hidden=true;methodView.hidden=false;document.querySelector('#ml-demo-result').textContent=''});
+ document.querySelector('#ml-demo-confirm').addEventListener('click',()=>{document.querySelector('#ml-demo-result').textContent='Simulación finalizada: no se recibió ningún pago, no se creó una orden y no se enviaron diamantes.'});
+ function closeCheckout(){stopClock();checkout.close();methodView.hidden=false;paymentView.hidden=true;selectedMethod=''}
+ document.querySelector('#ml-checkout-close').addEventListener('click',closeCheckout);
+ checkout.addEventListener('close',stopClock);
+ checkout.addEventListener('click',e=>{if(e.target===checkout)closeCheckout()});
+
  document.querySelector('#ml-close').addEventListener('click',()=>dialog.close());
  dialog.addEventListener('close',()=>{form.reset();reset()});
  form.addEventListener('input',()=>reset());
