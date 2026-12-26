@@ -19,17 +19,41 @@
   form.reset();reset();dialog.showModal();id.focus();
  }));
  const checkout=document.querySelector('#ml-checkout'),methodView=document.querySelector('#ml-method-view'),paymentView=document.querySelector('#ml-payment-view'),methodNext=document.querySelector('#ml-method-next'),methodHint=document.querySelector('#ml-method-hint');
- let selectedMethod='',clockTimer=null,secondsLeft=900;
+ let selectedMethod='',clockTimer=null,secondsLeft=900,walletLookup=0;
  const clock=document.querySelector('#ml-checkout-clock');
  function showClock(){clock.textContent=String(Math.floor(secondsLeft/60)).padStart(2,'0')+':'+String(secondsLeft%60).padStart(2,'0')}
  function stopClock(){if(clockTimer){clearInterval(clockTimer);clockTimer=null}}
  function startClock(){stopClock();secondsLeft=900;showClock();clockTimer=setInterval(()=>{secondsLeft=Math.max(0,secondsLeft-1);showClock();if(!secondsLeft){stopClock();document.querySelector('#ml-demo-result').textContent='La demostración terminó. No se creó ninguna orden ni se recibió dinero.';methodNext.disabled=true}},1000)}
  document.querySelector('#ml-continue').addEventListener('click',()=>{if(orderPreview.hidden)return;paymentPanel.hidden=false;selectedMethod='';methodNext.disabled=true;methodHint.textContent='Elige un método para continuar.';document.querySelectorAll('.method-card').forEach(b=>b.setAttribute('aria-pressed','false'));document.querySelector('#ml-checkout-product').textContent=product.textContent;document.querySelector('#ml-checkout-price').textContent=price.textContent;document.querySelector('#ml-demo-result').textContent='';methodView.hidden=false;paymentView.hidden=true;startClock();checkout.showModal()});
- document.querySelectorAll('.method-card').forEach(btn=>btn.addEventListener('click',()=>{selectedMethod=btn.dataset.method;document.querySelectorAll('.method-card').forEach(b=>b.setAttribute('aria-pressed',String(b===btn)));methodHint.textContent='Seleccionado: '+selectedMethod+' · demostración solamente.';methodNext.disabled=secondsLeft===0}));
+ async function readWalletBalance(){
+  const request=++walletLookup,balance=document.querySelector('#ml-wallet-balance'),state=document.querySelector('#ml-wallet-state');
+  balance.textContent='Consultando…';state.textContent='Verificando sesión';
+  try{
+   const auth=await fetch('/api/auth/me',{cache:'no-store',credentials:'same-origin'});
+   const account=await auth.json();
+   if(request!==walletLookup)return;
+   if(!auth.ok||account.authenticated!==true){balance.textContent='—';state.textContent='Inicia sesión para consultar';methodHint.textContent='Inicia sesión para consultar tu saldo.';return}
+   const response=await fetch('/api/yape/orders?view=wallet',{cache:'no-store',credentials:'same-origin'});
+   const data=await response.json();
+   if(request!==walletLookup)return;
+   if(!response.ok||!Number.isSafeInteger(data.balanceCent)||data.balanceCent<0)throw Error(data.error||'No se pudo consultar el saldo');
+   balance.textContent='S/ '+(data.balanceCent/100).toFixed(2);state.textContent='Saldo disponible';
+   methodHint.textContent='Saldo consultado desde tu billetera de TheNabijoStore. El pago con saldo aún no está habilitado para Mobile Legends.';
+  }catch(error){if(request!==walletLookup)return;balance.textContent='—';state.textContent='No disponible';methodHint.textContent='No se pudo consultar tu saldo. Intenta actualizar o inicia sesión nuevamente.'}
+ }
+ document.querySelectorAll('.method-card').forEach(btn=>btn.addEventListener('click',async()=>{
+  selectedMethod=btn.dataset.method;
+  document.querySelectorAll('.method-card').forEach(b=>b.setAttribute('aria-pressed',String(b===btn)));
+  if(selectedMethod==='Mi saldo'){methodNext.disabled=true;await readWalletBalance();return}
+  methodHint.textContent='Seleccionado: '+selectedMethod+' · vista previa.';methodNext.disabled=secondsLeft===0;
+ }));
  methodNext.addEventListener('click',()=>{if(!selectedMethod||secondsLeft===0)return;methodView.hidden=true;paymentView.hidden=false;document.querySelector('#ml-payment-step').textContent=selectedMethod+' · Paso 1 de 2';document.querySelector('#ml-payment-method-name').textContent=selectedMethod;document.querySelector('#ml-payment-amount').textContent=price.textContent});
  document.querySelector('#ml-method-back').addEventListener('click',()=>{paymentView.hidden=true;methodView.hidden=false;document.querySelector('#ml-demo-result').textContent=''});
  document.querySelector('#ml-demo-confirm').addEventListener('click',()=>{document.querySelector('#ml-demo-result').textContent='Simulación finalizada: no se recibió ningún pago, no se creó una orden y no se enviaron diamantes.'});
- function closeCheckout(){stopClock();checkout.close();methodView.hidden=false;paymentView.hidden=true;selectedMethod=''}
+ function closeCheckout(){walletLookup++;stopClock();checkout.close();methodView.hidden=false;paymentView.hidden=true;selectedMethod='';methodNext.disabled=true;document.querySelectorAll('.method-card').forEach(b=>b.setAttribute('aria-pressed','false'))}
+ function cancelOrder(){closeCheckout();if(dialog.open)dialog.close()}
+ document.querySelector('#ml-cancel-method').addEventListener('click',cancelOrder);
+ document.querySelector('#ml-cancel-payment').addEventListener('click',cancelOrder);
  document.querySelector('#ml-checkout-close').addEventListener('click',closeCheckout);
  checkout.addEventListener('close',stopClock);
  checkout.addEventListener('click',e=>{if(e.target===checkout)closeCheckout()});
