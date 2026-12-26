@@ -298,7 +298,7 @@ export async function onRequest({request,env,waitUntil}){
         const player=(query.get('playerId')||'').trim(),cursor=query.get('before'),cursorId=query.get('beforeId');
         const game=query.get('game')||'free-fire';
         if(!['free-fire','roblox','super-sus','blood-strike','mobile-legends'].includes(game)||!(game==='roblox'?/^[A-Za-z0-9_]{3,20}$/.test(player):game==='super-sus'?/^\d{1,24}$/.test(player):(game==='blood-strike'||game==='mobile-legends')?/^\d{4,20}$/.test(player):/^\d{5,20}$/.test(player)))return json({error:'Usuario o ID de jugador inválido'},400);
-        const gameFilter=game==='roblox'?'o.product_id BETWEEN 910001 AND 910006':game==='super-sus'?'o.product_id BETWEEN 900001 AND 900012':game==='blood-strike'?'o.product_id BETWEEN 930001 AND 930008':game==='mobile-legends'?'o.product_id=940001':'o.product_id NOT BETWEEN 900001 AND 900012 AND o.product_id NOT BETWEEN 910001 AND 910006 AND o.product_id NOT BETWEEN 930001 AND 930008 AND o.product_id<>940001';
+        const gameFilter=game==='roblox'?'o.product_id BETWEEN 910001 AND 910006':game==='super-sus'?'o.product_id BETWEEN 900001 AND 900012':game==='blood-strike'?'o.product_id BETWEEN 930001 AND 930008':game==='mobile-legends'?'o.product_id BETWEEN 940001 AND 940002':'o.product_id NOT BETWEEN 900001 AND 900012 AND o.product_id NOT BETWEEN 910001 AND 910006 AND o.product_id NOT BETWEEN 930001 AND 930008 AND o.product_id NOT BETWEEN 940001 AND 940002';
         const playerFilter=game==='roblox'?'lower(o.player_id)=lower(?)':'o.player_id=?';
         const before=cursor===null?null:Number(cursor);
         if((cursor===null)!==(cursorId===null)||before!==null&&(!Number.isSafeInteger(before)||before<0||!(/^[a-f0-9-]{36}$/i.test(cursorId))))return json({error:'Paginación inválida'},400);
@@ -689,7 +689,7 @@ export async function onRequest({request,env,waitUntil}){
       if(body.game==='mobile-legends'){
        const p=mobileCheckoutInput(body);
        if(!p)return json({error:'Producto, ID o precio inválido. Actualiza la tienda.'},409);
-       if(!LIVE_PAYMENTS||!mobileMode(env,owner,p.id))return json({error:'Mobile Legends: prueba de 5 diamantes exclusiva del propietario. No realices transferencias.',code:'ML_PILOT_ONLY'},409);
+       if(!LIVE_PAYMENTS||!mobileMode(env,owner,p.id))return json({error:'Mobile Legends: prueba de 55 diamantes exclusiva del propietario. No realices transferencias.',code:'ML_PILOT_ONLY'},409);
        if(await manualSalesPaused(env.DB)||await emergencyPaused(env.DB)||await maintenanceEnabled(env.DB))return json({error:'Compras en mantenimiento. No realices pagos.'},503);
        if((await catalog(env.DB)).some(x=>x.id===p.id))return json({error:'Conflicto de catálogo. Contacta a soporte.'},409);
        await mobileSchema(env.DB);
@@ -700,7 +700,7 @@ export async function onRequest({request,env,waitUntil}){
        if(walletOnly&&await balance(env.DB,u.sub)<total)return json({error:'Saldo insuficiente',code:'INSUFFICIENT_BALANCE'},409);
        const id=crypto.randomUUID(),createdAt=Date.now(),expires=createdAt+TTL,productName='Mobile Legends · '+p.name;
        const statements=[
-        env.DB.prepare("INSERT INTO yape_orders(id,user_id,product_id,product_name,player_id,nickname,cents,created,expires) SELECT ?,?,?,?,?,?,?,?,? WHERE (SELECT COUNT(*) FROM yape_orders WHERE user_id=? AND created>?)<5 AND ("+amountFree+" OR ?=1) AND "+unlockedSQL+" AND NOT EXISTS(SELECT 1 FROM store_sales_pause WHERE id=1 AND paused=1) AND NOT EXISTS(SELECT 1 FROM ciru_emergency_pause WHERE id=1 AND paused=1) AND NOT EXISTS(SELECT 1 FROM store_maintenance WHERE id=1 AND enabled=1) AND NOT EXISTS(SELECT 1 FROM yape_orders WHERE user_id=? AND product_id=940001 AND (status IN ('paid','review','delivered') OR (status='awaiting' AND expires>=?)))").bind(id,u.sub,p.id,productName,body.playerId,q.name,total,createdAt,expires,u.sub,createdAt-TTL,total,createdAt,createdAt,walletOnly?1:0,u.sub,createdAt,u.sub,createdAt),
+        env.DB.prepare("INSERT INTO yape_orders(id,user_id,product_id,product_name,player_id,nickname,cents,created,expires) SELECT ?,?,?,?,?,?,?,?,? WHERE (SELECT COUNT(*) FROM yape_orders WHERE user_id=? AND created>?)<5 AND ("+amountFree+" OR ?=1) AND "+unlockedSQL+" AND NOT EXISTS(SELECT 1 FROM store_sales_pause WHERE id=1 AND paused=1) AND NOT EXISTS(SELECT 1 FROM ciru_emergency_pause WHERE id=1 AND paused=1) AND NOT EXISTS(SELECT 1 FROM store_maintenance WHERE id=1 AND enabled=1) AND NOT EXISTS(SELECT 1 FROM yape_orders WHERE user_id=? AND product_id=940002 AND (status IN ('paid','review','delivered') OR (status='awaiting' AND expires>=?)))").bind(id,u.sub,p.id,productName,body.playerId,q.name,total,createdAt,expires,u.sub,createdAt-TTL,total,createdAt,createdAt,walletOnly?1:0,u.sub,createdAt,u.sub,createdAt),
         env.DB.prepare("INSERT INTO mobile_legends_orders(order_id,product_id,hexz_product_id,zone_id,player_key,zone_key,rate,quoted_cent) SELECT id,?,?,?,?,?,?,? FROM yape_orders WHERE id=? AND changes()=1").bind(p.id,q.pid,body.zoneId,q.playerKey,q.zoneKey,q.rate,q.cost,id)
        ];
        if(walletOnly)statements.push(env.DB.prepare("INSERT INTO yape_closed_windows(order_id,closed_at) SELECT id,created-1 FROM yape_orders WHERE id=?").bind(id));

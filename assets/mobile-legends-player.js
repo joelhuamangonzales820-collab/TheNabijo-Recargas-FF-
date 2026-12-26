@@ -5,16 +5,16 @@
  const formatValid=()=> /^\d{4,20}$/.test(id.value)&&/^\d{1,10}$/.test(zone.value);
  msg.dataset.build='5';
  let generation=0,active=null,ownerPilot=false,selectedCard=null;
- const pilotCard=()=>selectedCard?.dataset.kind==='diamonds'&&selectedCard.dataset.amount==='5'&&Number(selectedCard.dataset.priceCents)===50;
+ const pilotCard=()=>selectedCard?.dataset.kind==='diamonds'&&selectedCard.dataset.amount==='55'&&Number(selectedCard.dataset.priceCents)===360;
  function updatePayment(){const active=ownerPilot&&pilotCard()&&msg.dataset.state==='valid'&&!!dialog.dataset.verifiedName;pay.hidden=!active;pay.disabled=!active;}
- fetch('/api/auth/me',{cache:'no-store',credentials:'same-origin'}).then(async r=>{if(!r.ok)return;const account=await r.json();ownerPilot=account.authenticated===true&&account.owner===true;if(ownerPilot){notice.textContent='Prueba privada del propietario: 5 diamantes por S/ 0.50. Verifica el ID y la zona. Los demás paquetes siguen en preparación.';const b=document.querySelector('.product[data-kind="diamonds"][data-amount="5"] .buy');if(b)b.textContent='COMPRAR · PRUEBA';updatePayment()}}).catch(()=>{});
+ fetch('/api/auth/me',{cache:'no-store',credentials:'same-origin'}).then(async r=>{if(!r.ok)return;const account=await r.json();ownerPilot=account.authenticated===true&&account.owner===true;if(ownerPilot){notice.textContent='Prueba privada del propietario: 55 diamantes por S/ 3.60. Verifica el ID y la zona. Los demás paquetes siguen en preparación.';const b=document.querySelector('.product[data-kind="diamonds"][data-amount="55"] .buy');if(b)b.textContent='COMPRAR · PRUEBA';updatePayment()}}).catch(()=>{});
  function reset(message='Ingresa ambos números tal como aparecen en tu perfil.'){
   generation++;active?.abort();active=null;window.resetYapeCheckout?.();delete dialog.dataset.verifiedId;delete dialog.dataset.verifiedZone;delete dialog.dataset.verifiedName;delete msg.dataset.http;delete msg.dataset.apiVersion;delete msg.dataset.responseState;delete msg.dataset.reason;result.hidden=true;pay.hidden=true;pay.disabled=true;name.textContent='';accountIds.textContent='';msg.dataset.state='idle';msg.textContent=message;submit.disabled=!formatValid();submit.textContent='Verificar cuenta';
  }
  document.querySelectorAll('.product .buy').forEach(btn=>btn.addEventListener('click',()=>{
   const card=btn.closest('.product');
   if(!card||dialog.open)return;
-  selectedCard=card;dialog.dataset.productId=pilotCard()?'940001':'';dialog.dataset.unitCents=card.dataset.priceCents;dialog.dataset.quantity='1';
+  selectedCard=card;dialog.dataset.productId=pilotCard()?'940002':'';dialog.dataset.unitCents=card.dataset.priceCents;dialog.dataset.quantity='1';
   product.textContent=card.querySelector('h3').textContent;
   const cents=Number(card.dataset.priceCents);
   price.textContent='S/ '+(cents/100).toFixed(2);

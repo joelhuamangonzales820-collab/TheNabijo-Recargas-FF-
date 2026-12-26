@@ -36,9 +36,8 @@ function mobileVerificationOffers(items,id,zone){
    if(!Array.isArray(p.target_schema)||p.target_schema.length!==2)continue;
    if(!schemaAccepts(p.target_schema.find(f=>keyOf(f)===idKey),id)||!schemaAccepts(p.target_schema.find(f=>keyOf(f)===zoneKey),zone))continue;
   }
-  const title=String(p.name||'').trim().replace(/^Mobile\s*Legends(?:\s*[:–-]?\s*Bang\s*Bang)?\s*[:–-]?\s*/i,'');
-  // Exact five-diamond Global offer confirmed in the owner's portal.
-  const priority=/^5\s*(?:diamantes|diamonds)?$/i.test(title)?2:/^(?:50\s*\+\s*5|55)\s*(?:diamantes|diamonds)?$/i.test(title)?1:0;
+  // Prefer the current 55-diamond (50 + 5 bonus) package for read-only verification.
+  const priority=exactAmount(p,55)?2:exactAmount(p,5)?1:0;
   candidates.push({productId:p.product_id,target:{[idKey]:id,[zoneKey]:zone},inStock:p.in_stock===true,priority});
  }
  // The provider can reuse any compatible direct recharge for account lookup; stock preference is not a sale.
@@ -62,13 +61,19 @@ function catalogPage(data){
  }
  return null;
 }
-const exactFive=p=>/^5\s*(?:diamantes|diamonds)?$/i.test(String(p?.name||'').trim().replace(/^Mobile\s*Legends(?:\s*[:–-]?\s*Bang\s*Bang)?\s*[:–-]?\s*/i,''));
+function exactAmount(p,amount){
+ const title=String(p?.name||'').trim().replace(/^Mobile\s*Legends(?:\s*[:–-]?\s*Bang\s*Bang)?\s*[:–-]?\s*/i,'').replace(/\s*(?:\(Global\)|[-–]\s*Global)$/i,'').trim();
+ if(amount===5)return /^5\s*(?:diamantes|diamonds)?$/i.test(title);
+ if(amount!==55)return false;
+ // Accept an explicit 55 total or 50 + 5. Never substitute an unbonused 50.
+ return /^(?:55\s*(?:diamantes|diamonds)?|50\s*(?:diamantes|diamonds)?\s*\+\s*5\s*(?:diamantes|diamonds)?\s*(?:bonus|bono|\(bonus\)|\(bono\))?)$/i.test(title);
+}
 
-// A purchase must resolve a unique exact Global five-diamond product. Record only
+// A purchase must resolve a unique exact Global product. Record only
 // a safe classification on failure, never raw provider responses or credentials.
-export function inspectMobilePurchaseOffer(rows,id,zone){
+export function inspectMobilePurchaseOffer(rows,id,zone,amount=55){
  if(!Array.isArray(rows)||!validMobileId(id)||!validMobileZone(zone))return {error:'OFFER'};
- const exact=rows.filter(p=>exactFive(p));
+ const exact=rows.filter(p=>exactAmount(p,amount));
  const eligible=mobileVerificationOffers(exact,id,zone);
  if(!eligible.length)return {error:'OFFER'};
  if(eligible.length!==1)return {error:'AMBIGUOUS'};
@@ -83,10 +88,10 @@ export function inspectMobilePurchaseOffer(rows,id,zone){
  if(min!==1||max===null||max<1)return {error:'QUANTITY'};
  return {offer:{pid,target,price:p.price,playerKey:Object.keys(target).find(k=>idFields.has(k)),zoneKey:Object.keys(target).find(k=>zoneFields.has(k))}};
 }
-export function selectMobilePurchaseOffer(rows,id,zone){
- return inspectMobilePurchaseOffer(rows,id,zone).offer??null;
+export function selectMobilePurchaseOffer(rows,id,zone,amount=55){
+ return inspectMobilePurchaseOffer(rows,id,zone,amount).offer??null;
 }
-export async function readMobilePurchaseCheck(lookup,id,zone){
+export async function readMobilePurchaseCheck(lookup,id,zone,amount=55){
  let reason='CATALOG';
  for(const base of [MOBILE_CATALOG_PATH,MOBILE_SEARCH_PATH]){
   let cursor=null;const used=new Set(),rows=[];
@@ -97,7 +102,7 @@ export async function readMobilePurchaseCheck(lookup,id,zone){
    if(!parsed||parsed.incomplete)break;
    rows.push(...parsed.items);
    if(!parsed.next){
-    const check=inspectMobilePurchaseOffer(rows,id,zone);
+    const check=inspectMobilePurchaseOffer(rows,id,zone,amount);
     if(check.offer)return check;
     // A definitive conflict, stock or quantity failure must not be hidden
     // by attempting to substitute a different product through search.
@@ -111,8 +116,8 @@ export async function readMobilePurchaseCheck(lookup,id,zone){
  }
  return {error:reason};
 }
-export async function readMobilePurchaseOffer(lookup,id,zone){
- return (await readMobilePurchaseCheck(lookup,id,zone)).offer??null;
+export async function readMobilePurchaseOffer(lookup,id,zone,amount=55){
+ return (await readMobilePurchaseCheck(lookup,id,zone,amount)).offer??null;
 }
 export function mobileValidationResult(data,pid){
  const fallback={status:'unverified',reason:'unexpected_response'};
@@ -150,13 +155,13 @@ export async function verifyMobilePlayer(lookup,id,zone){
    shapeFound=true;
    rows.push(...parsed.items);
    offers=mobileVerificationOffers(rows,id,zone);
-   const five=offers.find(offer=>rows.some(p=>p?.product_id===offer.productId&&exactFive(p)));
-   if(five){offers=[five,...offers.filter(p=>p.productId!==five.productId)];break;}
+   const current=offers.find(offer=>rows.some(p=>p?.product_id===offer.productId&&exactAmount(p,55)));
+   if(current){offers=[current,...offers.filter(p=>p.productId!==current.productId)];break;}
    if(!parsed.next){if(!parsed.incomplete)complete=true;break;}
    if(used.has(parsed.next))break;
    used.add(parsed.next);cursor=parsed.next;
   }
-  if(offers.some(offer=>rows.some(p=>p?.product_id===offer.productId&&exactFive(p))))break;
+  if(offers.some(offer=>rows.some(p=>p?.product_id===offer.productId&&exactAmount(p,55))))break;
   if(offers.length&&complete)break;
  }
  if(!offers.length){

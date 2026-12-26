@@ -4,11 +4,11 @@ import {readFileSync} from 'node:fs';
 import {MOBILE_CATALOG_PATH,MOBILE_SEARCH_PATH,validMobileId,validMobileZone,selectMobileVerificationOffer,mobileValidationResult,verifyMobilePlayer} from '../functions/_lib/mobile-legends-player.js';
 const page=readFileSync(new URL('../mobile-legends.html',import.meta.url),'utf8');
 const home=readFileSync(new URL('../index.html',import.meta.url),'utf8');
-test('Mobile Legends: los 11 montos y los 4 pases tienen los precios aprobados',()=>{
+test('Mobile Legends: los 10 montos y los 4 pases tienen los precios aprobados',()=>{
  const diamonds=[...page.matchAll(/data-kind="diamonds" data-amount="(\d+)" data-price-cents="(\d+)"/g)].map(m=>[+m[1],+m[2]]);
- assert.deepEqual(diamonds,[[5,50],[55,360],[172,990],[275,1590],[565,3300],[1222,6990],[1842,10500],[2453,13790],[2987,16800],[4910,27400],[6048,33900]]);
+ assert.deepEqual(diamonds,[[55,360],[172,990],[275,1590],[565,3300],[1222,6990],[1842,10500],[2453,13790],[2987,16800],[4910,27400],[6048,33900]]);
  assert.deepEqual([...page.matchAll(/data-kind="pass" data-pass="\d+" data-price-cents="(\d+)"/g)].map(m=>+m[1]),[650,350,1690,3400]);
- assert.equal((page.match(/class="buy" type="button">VERIFICAR CUENTA/g)||[]).length,15);
+ assert.equal((page.match(/class="buy" type="button">VERIFICAR CUENTA/g)||[]).length,14);
 });
 test('Mobile Legends: verificación pública con checkout restringido a piloto privado',()=>{
  const mobileCard=home.match(/<a href="\/mobile-legends\.html" class="tn-game-card tn-game-mobile-legends"[^>]*>[\s\S]*?<\/a>/)?.[0];
@@ -16,7 +16,7 @@ test('Mobile Legends: verificación pública con checkout restringido a piloto p
  assert.match(mobileCard,/<span class="tn-game-cta">Seleccionar juego/);
  assert.doesNotMatch(mobileCard,/Próximamente|Ver catálogo|tn-game-coming/);
  assert.match(home,/<div class="tn-game-card tn-game-coming tn-game-ea-fc">/);
- assert.match(page,/prueba de 5 diamantes reservada al propietario/);
+ assert.match(page,/prueba de 55 diamantes reservada al propietario/);
  assert.match(page,/<form class="verify-form" id="ml-form">/);
  assert.match(page,/id="ml-id"[^>]+required/);
  assert.match(page,/id="ml-zone"[^>]+required/);
@@ -25,15 +25,15 @@ test('Mobile Legends: verificación pública con checkout restringido a piloto p
  assert.doesNotMatch(page,/Resumen de la recarga|ml-order-preview|ml-order-summary|ml-payment-info/);
  assert.doesNotMatch(page,/SIMULAR CONFIRMACIÓN|Modo de demostración/);
  assert.match(page,/MOBA · 5 vs 5/);
- assert.deepEqual([...page.matchAll(/<script\b[^>]*src="([^"]+)"[^>]*>/g)].map(m=>m[1]),['/assets/usdt-prices.js?v=1','/assets/mobile-legends-player.js?v=9-direct-pay','/assets/yape-checkout.js?v=20261226-ml-diagnostic']);
+ assert.deepEqual([...page.matchAll(/<script\b[^>]*src="([^"]+)"[^>]*>/g)].map(m=>m[1]),['/assets/usdt-prices.js?v=1','/assets/mobile-legends-player.js?v=10-pilot55','/assets/yape-checkout.js?v=20261226-ml-pilot55']);
  assert.equal((page.match(/<script\b/g)||[]).length,3);
- assert.equal((page.match(/<img\b/g)||[]).length,17);
+ assert.equal((page.match(/<img\b/g)||[]).length,16);
 });
 
 test('Mobile Legends: las ilustraciones PNG y los valores USDT corresponden a cada precio aprobado',()=>{
  const cards=[...page.matchAll(/<article\b[^>]*data-kind="(diamonds|pass)" data-(?:amount|pass)="(\d+)" data-price-cents="(\d+)">([\s\S]*?)<\/article>/g)];
  const passNames=['pase-semanal','elite-semanal','elite-mensual','pase-crepuscular'];
- assert.equal(cards.length,15);
+ assert.equal(cards.length,14);
  for(const [,kind,n,cents,body] of cards){
    const name=kind==='diamonds'?'ML-'+n+'-diamantes.png':'ML-'+passNames[+n-1]+'.png';
    assert.ok(body.includes('src="/assets/ml-products/'+name+'"'));
@@ -94,11 +94,11 @@ test('Si una opción no admite verificación consulta una segunda oferta sin cre
  assert.deepEqual(response,{http:200,body:{status:'valid',name:'Jugador de prueba'}});
 });
 
-test('Prioriza exactamente cinco diamantes Global, verificado por el propietario, sin confundir otros montos',()=>{
+test('Prioriza exactamente 55 diamantes Global sin confundir otros montos',()=>{
  const five={...offer,product_id:'five',name:'Mobile Legends 5 Diamantes',in_stock:true};
  const wrong={...five,product_id:'wrong',region:'LATAM'};
  const more={...offer,product_id:'more',name:'Mobile Legends 500 + 5 Diamantes'};
- assert.equal(selectMobileVerificationOffer([wrong,offer,more,five],'12345678','0012').productId,'five');
+ assert.equal(selectMobileVerificationOffer([wrong,offer,more,five],'12345678','0012').productId,'ml-verifier');
 });
 test('Recurre a la búsqueda por nombre si la familia no devuelve ofertas compatibles',async()=>{
  const five={...offer,product_id:'five',name:'5 Diamantes'};
@@ -114,8 +114,8 @@ test('Recurre a la búsqueda por nombre si la familia no devuelve ofertas compat
  assert.equal(r.body.status,'valid');
 });
 
-test('Usa el producto de 5 diamantes aunque la página tenga un cursor posterior',async()=>{
- const five={...offer,name:'5 Diamantes',product_id:'five'};
+test('Usa el producto de 55 diamantes aunque la página tenga un cursor posterior',async()=>{
+ const five={...offer,name:'55 Diamantes',product_id:'five'};
  const paths=[];
  const r=await verifyMobilePlayer(async(path,body)=>{
   paths.push(path);
@@ -127,11 +127,11 @@ test('Usa el producto de 5 diamantes aunque la página tenga un cursor posterior
  assert.equal(r.body.status,'valid');
 });
 test('Lee el cursor cuando el producto confirmado se encuentra en una página posterior',async()=>{
- const five={...offer,name:'5 Diamantes',product_id:'five'};
+ const five={...offer,name:'55 Diamantes',product_id:'five'};
  const paths=[];
  const r=await verifyMobilePlayer(async(path,body)=>{
   paths.push(path);
-  if(path===MOBILE_CATALOG_PATH)return {ok:true,data:{items:[offer],pagination:{next_cursor:'abc-12+/='}}};
+  if(path===MOBILE_CATALOG_PATH)return {ok:true,data:{items:[{...offer,name:'172 Diamantes'}],pagination:{next_cursor:'abc-12+/='}}};
   if(path===MOBILE_CATALOG_PATH+'&cursor=abc-12%2B%2F%3D')return {ok:true,data:{items:[five]}};
   assert.equal(body.product_id,'five');
   return {ok:true,data:{status:'valid',player:{name:'Jugador de prueba'}}};
