@@ -1,4 +1,5 @@
 import {ffCard} from '../../_lib/ff-card-products.js';
+import {attachTrackingDelivery} from '../../_lib/order-tracking-snapshot.js';
 import {cardCheckout,cardSnapshotSchema,cardSnapshotMatches} from '../../_lib/hexz-ff-cards.js';
 import {binanceSchemaStatements,binanceSelected,binancePaymentFields} from '../../_lib/binance-state.js';
 import {externalDaily,mergeExternalDaily} from '../../_lib/external-sales.js';
@@ -305,6 +306,7 @@ export async function onRequest({request,env,waitUntil}){
         const rows=await env.DB.prepare("SELECT o.id,o.product_id,o.product_name,o.player_id,o.nickname,o.cents,o.created,o.expires,CASE WHEN o.status='awaiting' AND o.expires<? THEN 'expired' ELSE o.status END AS status,"+binancePaymentFields('o')+" FROM yape_orders o WHERE o.user_id=? AND "+playerFilter+" AND ("+gameFilter+") AND o.product_id>0 AND NOT EXISTS(SELECT 1 FROM royal_test_orders t WHERE t.order_id=o.id AND t.user_id=o.user_id) AND (? IS NULL OR o.created<? OR (o.created=? AND o.id<?)) ORDER BY o.created DESC,o.id DESC LIMIT 31").bind(Date.now(),u.sub,player,before,before,before,cursorId).all();
         const orders=rows.results.slice(0,30),last=orders[orders.length-1];
         if(game==='mobile-legends'){await mobileSchema(env.DB);for(const order of orders){const snap=await env.DB.prepare('SELECT zone_id FROM mobile_legends_orders WHERE order_id=?').bind(order.id).first();order.zone_id=snap?.zone_id??null;}}
+        await attachTrackingDelivery(env.DB,u.sub,orders);
         return json({orders,next:rows.results.length>30?{before:last.created,beforeId:last.id}:null});
       }
       if(query.get('view')==='track'){
@@ -313,6 +315,7 @@ export async function onRequest({request,env,waitUntil}){
         const order=await env.DB.prepare("SELECT id,product_id,product_name,player_id,nickname,cents,created,expires,CASE WHEN status='awaiting' AND expires<? THEN 'expired' ELSE status END AS status,"+binancePaymentFields('yape_orders')+" FROM yape_orders WHERE id=? AND user_id=? AND product_id>0 AND NOT EXISTS(SELECT 1 FROM royal_test_orders t WHERE t.order_id=yape_orders.id AND t.user_id=yape_orders.user_id)").bind(Date.now(),id,u.sub).first();
         if(!order)return json({error:'Pedido no encontrado en tu cuenta'},404);
         if(isMobileId(order.product_id)){await mobileSchema(env.DB);const snap=await env.DB.prepare('SELECT zone_id FROM mobile_legends_orders WHERE order_id=?').bind(order.id).first();order.zone_id=snap?.zone_id??null;}
+        await attachTrackingDelivery(env.DB,u.sub,[order]);
         return json({order});
       }
       if(query.get('view')==='wallet_movements'){
@@ -358,6 +361,7 @@ export async function onRequest({request,env,waitUntil}){
         const now=Date.now();
         const rows=await env.DB.prepare("SELECT id,product_id,product_name,player_id,nickname,cents,created,expires,submitted,(SELECT reason FROM yape_cancel_audit WHERE order_id=yape_orders.id) AS cancel_reason,CASE WHEN status='awaiting' AND expires<? THEN 'expired' ELSE status END AS status,(SELECT stars FROM order_ratings WHERE order_id=yape_orders.id) AS rating,(SELECT comment FROM order_ratings WHERE order_id=yape_orders.id) AS rating_comment,"+binancePaymentFields('yape_orders')+" FROM yape_orders WHERE user_id=? AND product_id>0 AND NOT EXISTS(SELECT 1 FROM royal_test_orders t WHERE t.order_id=yape_orders.id AND t.user_id=yape_orders.user_id) AND (?=0 OR NOT EXISTS(SELECT 1 FROM admin_hidden_orders h WHERE h.order_id=yape_orders.id AND h.user_id=yape_orders.user_id)) AND (? IS NULL OR created<? OR (created=? AND id<?)) ORDER BY created DESC,id DESC LIMIT 31").bind(now,u.sub,owner?1:0,before,before,before,cursorId).all();
         const items=rows.results.slice(0,30),last=items[items.length-1];
+        await attachTrackingDelivery(env.DB,u.sub,items);
         return json({orders:items,canHideOwnOrders:owner,next:rows.results.length>30?{before:last.created,beforeId:last.id}:null});
       }
       if(!admin)return json({error:'Acceso restringido'},403);
