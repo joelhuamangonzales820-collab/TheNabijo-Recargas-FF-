@@ -25,7 +25,7 @@ test('Mobile Legends: verificación de cuenta sin checkout',()=>{
  assert.match(page,/MOBA · 5 vs 5/);
  assert.deepEqual([...page.matchAll(/<script\b[^>]*src="([^"]+)"[^>]*>/g)].map(m=>m[1]),['/assets/usdt-prices.js?v=1','/assets/mobile-legends-player.js?v=6']);
  assert.equal((page.match(/<script\b/g)||[]).length,2);
- assert.equal((page.match(/<img\b/g)||[]).length,17);
+ assert.equal((page.match(/<img\b/g)||[]).length,19);
 });
 
 test('Mobile Legends: las ilustraciones PNG y los valores USDT corresponden a cada precio aprobado',()=>{
