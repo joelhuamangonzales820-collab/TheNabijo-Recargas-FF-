@@ -62,7 +62,7 @@ function catalogPage(data){
  return null;
 }
 function exactAmount(p,amount){
- const title=String(p?.name||'').trim().replace(/^Mobile\s*Legends(?:\s*[:–-]?\s*Bang\s*Bang)?\s*[:–-]?\s*/i,'').replace(/\s*(?:\(Global\)|[-–]\s*Global)$/i,'').trim();
+ const title=String(p?.name||'').trim().replace(/^(?:Mobile\s*Legends(?:\s*[:–-]?\s*Bang\s*Bang)?|MLBB)\s*[:–—·/ -]*\s*/i,'').replace(/^(?:\(Global\)|\[Global\]|Global\s*[:–—·/ -]+)\s*[:–—·/ -]*\s*/i,'').replace(/\s*(?:\(Global\)|\[Global\]|[-–—·/]\s*Global)$/i,'').trim();
  if(amount===5)return /^5\s*(?:diamantes|diamonds)?$/i.test(title);
  if(amount!==55)return false;
  // Accept an explicit 55 total or 50 + 5. Never substitute an unbonused 50.
@@ -93,7 +93,7 @@ export function selectMobilePurchaseOffer(rows,id,zone,amount=55){
 }
 export async function readMobilePurchaseCheck(lookup,id,zone,amount=55){
  let reason='CATALOG';
- for(const base of [MOBILE_CATALOG_PATH,MOBILE_SEARCH_PATH]){
+ for(const base of [MOBILE_CATALOG_PATH,MOBILE_SEARCH_PATH,'/api/v1/catalog?family=mobile-legends&region=GLOBAL&q='+encodeURIComponent(amount)+'&limit=200']){
   let cursor=null;const used=new Set(),rows=[];
   for(let page=0;page<3;page++){
    const response=await lookup(base+(cursor?'&cursor='+encodeURIComponent(cursor):''));
@@ -183,3 +183,50 @@ export async function verifyMobilePlayer(lookup,id,zone){
  return {http:200,body:outcome};
 }
 
+
+// Owner-only diagnostic: collect the actual supplier catalogue without validating
+// a player, creating an order, reserving credit, or exposing authentication data.
+export async function readMobileCatalogReport(lookup){
+ const paths=[
+  ['Familia Global',MOBILE_CATALOG_PATH],
+  ['Búsqueda Mobile Legends',MOBILE_SEARCH_PATH],
+  ['Búsqueda 55 Global','/api/v1/catalog?family=mobile-legends&region=GLOBAL&q=55&limit=200']
+ ];
+ const clean=(v,n=150)=>typeof v==='string'?v.replace(/[\x00-\x1f\x7f]/g,' ').trim().slice(0,n):typeof v==='number'&&Number.isFinite(v)?String(v):null;
+ const results=await Promise.all(paths.map(async([label,base])=>{
+  const rows=[],seen=new Set();let cursor=null,complete=false,status='Sin respuesta';
+  for(let page=0;page<3;page++){
+   const r=await lookup(base+(cursor?'&cursor='+encodeURIComponent(cursor):''));
+   if(!r?.ok){status='Error de catálogo'+(Number.isInteger(r?.http)?' HTTP '+r.http:'');break}
+   const parsed=catalogPage(r.data);
+   if(!parsed||parsed.incomplete){status='Formato de catálogo incompleto';break}
+   rows.push(...parsed.items);
+   if(!parsed.next){complete=true;status='Completo';break}
+   if(seen.has(parsed.next)){status='Cursor repetido';break}
+   seen.add(parsed.next);cursor=parsed.next;status='Más páginas disponibles';
+  }
+  return {label,complete,status,rows};
+ }));
+ const entries=new Map();
+ for(const source of results)for(const p of source.rows){
+  if(!p||typeof p!=='object')continue;
+  const family=clean(p.family_id,100),familyName=clean(p.family_name,100),name=clean(p.name),displayName=clean(p.display_name),title=clean(p.title),region=clean(p.region,60),section=clean(p.section,60);
+  // Include incomplete metadata from the two explicit family queries, too.
+  const isMobile=families.has(normal(family))||families.has(normal(familyName))||/mobile\s*legends|\bmlbb\b/i.test([name,displayName,title].filter(Boolean).join(' '));
+  if(!isMobile&&source.label==='Búsqueda Mobile Legends')continue;
+  if(!isMobile&&family&&familyName)continue;
+  const pid=clean(p.product_id,128),sku=clean(p.sku,100);
+  const fields=Array.isArray(p.target_fields)?p.target_fields.slice(0,8).map(f=>clean(keyOf(f),64)).filter(Boolean):[];
+  const schema=Array.isArray(p.target_schema)?p.target_schema.slice(0,8).map(f=>({key:clean(keyOf(f),64),type:clean(f?.type,40),format:clean(f?.format,40),minLength:clean(f?.min_length,12),maxLength:clean(f?.max_length,12)})):[];
+  const amountInfo={};
+  for(const key of ['amount','denomination','base_amount','bonus_amount','total_amount','diamonds','units','quantity']){const val=clean(p[key],40);if(val!==null)amountInfo[key]=val;}
+  const candidate=exactAmount(p,55),compatible=mobileVerificationOffers([p],'1234567890','1234').length===1;
+  const product={name,displayName,title,sku,productId:pid,family,familyName,region,section,stock:p.in_stock===true?'Disponible':p.in_stock===false?'Sin stock':'No informado',currency:clean(p.currency,10),price:clean(p.price,30),minQuantity:clean(p.min_quantity,16),maxQuantity:clean(p.max_quantity,16),requiresTarget:p.requires_target===true,fields,schema,amountInfo,candidate,compatible,sources:[source.label]};
+  const k=JSON.stringify([pid,sku,name,displayName,title,region,section,fields,schema]);
+  if(entries.has(k)){entries.get(k).sources.push(source.label);continue}
+  entries.set(k,product);
+ }
+ const near55=p=>/\b(?:55|56|50)\b/.test([p.name,p.displayName,p.title].join(' '));
+ const products=[...entries.values()].sort((a,b)=>Number(b.candidate)-Number(a.candidate)||Number(near55(b))-Number(near55(a))||Number(normal(b.region)==='global')-Number(normal(a.region)==='global')||(a.name||'').localeCompare(b.name||''));
+ return {sources:results.map(({label,complete,status,rows})=>({label,complete,status,count:rows.length})),total:products.length,products:products.slice(0,250)};
+}

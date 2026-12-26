@@ -42,7 +42,7 @@ export function mobileFailure(check){
   RATE:'El tipo de cambio de HEXZ no está configurado.',
   CONNECTION:'La conexión de HEXZ no está disponible.',
   CATALOG:'HEXZ no devolvió un catálogo completo. Intenta nuevamente.',
-  OFFER:'HEXZ no confirmó un paquete Global de exactamente 55 diamantes (50 + 5) compatible con el ID y la zona.',
+  OFFER:'HEXZ no confirmó un paquete Global de exactamente 55 diamantes compatible con el ID y la zona.',
   AMBIGUOUS:'HEXZ devolvió más de una oferta de 55 diamantes. Es necesario confirmar el producto exacto.',
   STOCK:'Los 55 diamantes están sin stock en HEXZ.',
   QUANTITY:'HEXZ no permite comprar una unidad del paquete de 55 diamantes.',

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {ML_PILOT,mobileProduct,isMobileId,mobileMode,mobileCheckoutInput,mobilePilotQuote,mobilePilotCheck,mobileFailure,mobileSnapshotMatches,mobileCompletion} from '../functions/_lib/mobile-legends-checkout.js';
-import {MOBILE_CATALOG_PATH,MOBILE_SEARCH_PATH,selectMobilePurchaseOffer,readMobilePurchaseOffer,inspectMobilePurchaseOffer} from '../functions/_lib/mobile-legends-player.js';
+import {MOBILE_CATALOG_PATH,MOBILE_SEARCH_PATH,selectMobilePurchaseOffer,readMobilePurchaseOffer,inspectMobilePurchaseOffer,readMobileCatalogReport} from '../functions/_lib/mobile-legends-player.js';
 const offer={product_id:'fiftyfive-confirmed',name:'Mobile Legends 50 + 5 Diamantes',family_id:'mobile-legends',region:'GLOBAL',section:'recharge',requires_target:true,in_stock:true,currency:'USD',price:'0.1000',min_quantity:1,max_quantity:1,target_fields:['player_id','zone_id'],target_schema:[{key:'player_id',type:'text',format:'digits',min_length:4,max_length:20},{key:'zone_id',type:'text',format:'digits',max_length:10}]};
 const id='12345678',zone='0012',rate=34000;
 const env={YAPE_CHECKOUT_ENABLED:'true',YAPE_WEBHOOK_SECRET:'x'.repeat(32)};
@@ -21,7 +21,7 @@ test('purchase offer is exact, Global, in stock, unique, compatible with both fi
  assert.deepEqual(selectMobilePurchaseOffer([offer],id,zone),{pid:'fiftyfive-confirmed',target:{player_id:id,zone_id:zone},price:'0.1000',playerKey:'player_id',zoneKey:'zone_id'});
  for(const bad of [{name:'50 Diamonds'},{region:'LATAM'},{in_stock:false},{currency:'PEN'},{min_quantity:2},{max_quantity:0},{target_fields:['player_id','email']},{family_id:'free-fire'}])assert.equal(selectMobilePurchaseOffer([{...offer,...bad}],id,zone),null);
  assert.equal(selectMobilePurchaseOffer([offer,{...offer,product_id:'other'}],id,zone),null);
- for(const name of ['55 Diamantes','50 + 5 Diamonds','50 Diamonds + 5 Bonus','Mobile Legends: Bang Bang 50 + 5 Diamonds (Global)'])assert.ok(selectMobilePurchaseOffer([{...offer,name}],id,zone),name);
+ for(const name of ['55 Diamantes','50 + 5 Diamonds','50 Diamonds + 5 Bonus','Mobile Legends: Bang Bang 50 + 5 Diamonds (Global)','Mobile Legends (Global) - 55 Diamantes','MLBB · 55 Diamonds [Global]'])assert.ok(selectMobilePurchaseOffer([{...offer,name}],id,zone),name);
  for(const name of ['5 Diamantes','50 Diamantes','50 + 50 Diamonds','500 + 5 Diamonds'])assert.equal(selectMobilePurchaseOffer([{...offer,name}],id,zone),null,name);
  assert.ok(isMobileId(940001));assert.equal(mobileProduct(940001).amount,5);assert.equal(mobileProduct(940002).amount,55);
 });
@@ -100,4 +100,14 @@ test('owner pilot explains each safe failure without creating or charging an ord
  },ML_PILOT,id,zone,rate,async()=>{});
  assert.ok(retry.quote);assert.equal(validations,2);
  assert.equal(inspectMobilePurchaseOffer([{...offer,name:'5 diamantes'}],id,zone).error,'OFFER');
+});
+
+test('catalogue diagnostic is read-only, prioritizes 55 and excludes arbitrary provider response fields',async()=>{
+ const calls=[],candidate={...offer,sku:'HX-TEST-FIFTYFIVE',name:'55 Diamantes',secret:'do not return this',rawPayload:{player_id:'private-player'}};
+ const report=await readMobileCatalogReport(async path=>{calls.push(path);return {ok:true,data:{items:[{...candidate,product_id:'other',name:'172 Diamantes'},candidate]}}});
+ assert.equal(calls.length,3);assert.ok(calls.every(path=>path.startsWith('/api/v1/catalog?')));
+ assert.equal(report.total,2);assert.equal(report.products[0].name,'55 Diamantes');assert.equal(report.products[0].sku,'HX-TEST-FIFTYFIVE');assert.equal(report.products[0].compatible,true);
+ assert.doesNotMatch(JSON.stringify(report),/do not return this|private-player|rawPayload/);
+ const api=readFileSync(new URL('../functions/api/mobile-legends-catalog.js',import.meta.url),'utf8');
+ assert.match(api,/await ownerSession\(request,env\)/);assert.match(api,/readMobileCatalogReport\(path=>read\(key,path\)\)/);
 });
