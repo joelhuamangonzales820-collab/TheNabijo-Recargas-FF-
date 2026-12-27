@@ -1,3 +1,4 @@
+import {extractBankNotification,recordBankObservation} from '../../_lib/bank-observations.js';
 import {autoSchema,tryAutoApprove,sweepUnmatchedReviews,sweepVerifiedPayments} from '../../_lib/yape-auto.js';
 import {processSupplierQueue} from '../ciru.js';
 import {collectCriticalAlerts} from '../../_lib/operations-alerts.js';
@@ -19,6 +20,11 @@ let raw='';if(request.body){
  catch{return reply({error:'Mensaje inválido'},400)}finally{reader.releaseLock()}
 }
 if(raw.length>4000)return reply({error:'Mensaje demasiado largo'},400);
+if(new URL(request.url).searchParams.get('mode')==='bank-observe'){
+ const observation=extractBankNotification(raw,request.headers.get('Content-Type')||'');
+ if(!observation)return reply({error:'Notificación sin código de seguridad no reconocida',code:'BANK_FORMAT'},422);
+ return reply(await recordBankObservation(env.DB,observation,hash));
+}
 const work=task=>waitUntil(task.catch(e=>console.error('Ciru queue operation failed',e?.name)));
 const reconcile=async()=>{
  const results=await Promise.allSettled([sweepVerifiedPayments(env,work),processSupplierQueue(env)]);

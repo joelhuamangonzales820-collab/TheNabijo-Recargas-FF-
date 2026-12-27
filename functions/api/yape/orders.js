@@ -1,3 +1,4 @@
+import {bankObservationSchema} from '../../_lib/bank-observations.js';
 import {bankClaimInput,submitBankClaim} from '../../_lib/bank-claims.js';
 import {ffCard} from '../../_lib/ff-card-products.js';
 import {attachTrackingDelivery} from '../../_lib/order-tracking-snapshot.js';
@@ -192,6 +193,12 @@ export async function onRequest({request,env,waitUntil}){
         const queue=await db.prepare("SELECT COUNT(*) AS total FROM ciru_recovery r JOIN yape_orders o ON o.id=r.order_id WHERE o.status='paid' AND NOT EXISTS(SELECT 1 FROM ciru_dispatch d WHERE d.order_id=o.id)").first();
         const uncertain=await db.prepare("SELECT COUNT(*) AS total FROM ciru_dispatch WHERE state IN ('sending','needs_review')").first();
         return json({ok:true,serverAutomationVersion:'heartbeat-v2',yapeAutomatic:env.YAPE_CHECKOUT_ENABLED==='true'&&env.YAPE_AUTO_ENABLED!=='false'&&typeof env.YAPE_WEBHOOK_SECRET==='string'&&env.YAPE_WEBHOOK_SECRET.length>=32,supplierDispatch:env.CIRU_DISPATCH_ENABLED==='true'&&!!env.CIRU_API_KEY,lastHeartbeat:heartbeat?.received??null,heartbeatRecent:!!heartbeat&&Date.now()-heartbeat.received<180000,lastPaymentNotification:last?.received??null,queued:queue?.total??0,uncertain:uncertain?.total??0,now:Date.now()});
+      }
+      if(query.get('view')==='bank_notifications'){
+        if(!admin)return json({error:'Acceso restringido'},403);
+        await bankObservationSchema(env.DB);
+        const rows=await env.DB.prepare("SELECT sender,cents,first_seen,last_seen,seen_count FROM bank_notification_observations WHERE last_seen>=? ORDER BY last_seen DESC LIMIT 30").bind(Date.now()-7*86400000).all();
+        return json({ok:true,mode:'diagnostic_only',notifications:rows.results});
       }
       if(query.get('view')==='webhook_diagnostics'){
         if(!admin)return json({error:'Acceso restringido'},403);
