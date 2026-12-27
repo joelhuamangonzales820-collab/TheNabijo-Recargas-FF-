@@ -1,7 +1,8 @@
 import {ownerSession} from './api/ciru.js';
 import {CHANNELS,GAME_NAMES,METHODS,localDateTime,validId,externalSchema,parseExternalSale,recordExternalSale,voidExternalSale,externalSummary} from './_lib/external-sales.js';
 import {externalCostChoices} from './_lib/external-costs.js';
-const headers={'Content-Type':'text/html; charset=utf-8','Cache-Control':'private, no-store, max-age=0','X-Content-Type-Options':'nosniff','X-Robots-Tag':'noindex, nofollow','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"};
+// Keep form POST Origin available on same-origin navigations without sending referrers to other sites.
+const headers={'Content-Type':'text/html; charset=utf-8','Cache-Control':'private, no-store, max-age=0','X-Content-Type-Options':'nosniff','X-Robots-Tag':'noindex, nofollow','Referrer-Policy':'same-origin','Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"};
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money=v=>(v<0?'−S/ ':'S/ ')+(Math.abs(v)/100).toFixed(2);
 function monthRange(month){
