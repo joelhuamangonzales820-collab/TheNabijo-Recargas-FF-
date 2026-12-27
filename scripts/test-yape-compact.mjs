@@ -59,7 +59,7 @@ async function make(config,{cents=1000,baseCent=cents,discountCent=0,campaign=nu
  if(game==='mobile-legends'){assert.ok(by(section,n=>n.getAttribute('aria-label')==='Pagar con Yape'));assert.ok(by(section,n=>n.getAttribute('aria-label')==='Pagar con Binance USDT'));assert.ok(byClass(section,'yp-wallet-card'));}
  const modal=body.children.find(x=>x.id==='yape-payment-dialog');
  const pick=()=>{by(section,n=>n.getAttribute('aria-label')==='Pagar con Yape').onclick();byText(section,'CONTINUAR AL PAGO').onclick()};
- const methods=byClass(section,'yp-choice-grid');assert.equal(methods.children.length,4);assert.equal(methods.children[0].getAttribute('aria-label'),'Pagar con Yape');assert.equal(methods.children[1].getAttribute('aria-label'),'Otros bancos a Yape');assert.equal(methods.children[2].getAttribute('aria-label'),'Pagar con Binance USDT');assert.ok(methods.children[3].textContent.includes('MI BILLETERA'));
+ const methods=byClass(section,'yp-choice-grid');assert.equal(methods.children.length,4);assert.equal(methods.children[0].getAttribute('aria-label'),'Pagar con Yape');assert.equal(methods.children[1].getAttribute('aria-label'),'Otros bancos a Yape');assert.equal(byClass(methods.children[1],'yp-bank-mosaic').src,'/assets/other-banks-yape.webp');assert.equal(methods.children[2].getAttribute('aria-label'),'Pagar con Binance USDT');assert.ok(methods.children[3].textContent.includes('MI BILLETERA'));
  if(bank){methods.children[1].onclick();byText(section,'CONTINUAR AL PAGO').onclick()}else pick();
  return {modal,section,called,copyValue:()=>copied,session:()=>session,order,pick,game,progress:context.window.TNOrderProgress};
 }
@@ -110,7 +110,7 @@ test('adaptive two-column card and side-by-side payment actions are present and 
  assert.match(script,/\.yp-yape-qr-col \.yp-qr\{display:block;width:min\(100%,144px\)/);
  assert.match(script,/\.yp-yape-actions\{display:grid;grid-template-columns:minmax\(0,1\.25fr\) minmax\(0,1fr\)/);
  for(const page of ['index.html','roblox.html','super-sus.html','blood-strike.html','mobile-legends.html']){
-  const html=readFileSync(new URL('../'+page,import.meta.url),'utf8'); assert.ok(html.includes('yape-checkout.js?v=20261227-bank-review')); assert.ok(html.indexOf('order-progress.js?v=20261226-progress')>=0&&html.indexOf('order-progress.js?v=20261226-progress')<html.indexOf('yape-checkout.js'));
+  const html=readFileSync(new URL('../'+page,import.meta.url),'utf8'); assert.ok(html.includes('yape-checkout.js?v=20261227-bank-logos')); assert.ok(html.indexOf('order-progress.js?v=20261226-progress')>=0&&html.indexOf('order-progress.js?v=20261226-progress')<html.indexOf('yape-checkout.js'));
  }
 });
 
