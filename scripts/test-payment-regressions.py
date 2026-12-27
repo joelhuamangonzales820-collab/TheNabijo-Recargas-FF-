@@ -153,3 +153,7 @@ CREATE INDEX yape_orders_amount_expiry ON yape_orders(cents,expires);
         w.execute("INSERT INTO yape_security_lock VALUES('buyer',?)",(now+100000,))
     assert buy(loser)==0, 'Security lock allowed debit'
 print('PASS: 16 concurrent wallet debits, account isolation, expiration, stock and security lock.')
+
+# Include the interbank claim invariants in the normal CI payment regression run.
+import runpy
+runpy.run_path(str(ROOT / 'scripts/test-bank-claims.py'), run_name='__main__')
