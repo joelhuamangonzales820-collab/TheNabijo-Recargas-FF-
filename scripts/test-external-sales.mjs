@@ -20,10 +20,10 @@ function fixture(){
 }
 const form=(overrides={})=>new URLSearchParams({id:randomUUID(),action:'record',channel:'whatsapp',game:'ff',method:'yape',occurred:date,quantity:'2',product:'572 diamantes <demo>',sale:'15.00',cost:'12,00',reference:'WH-01',note:'Prueba aislada',confirmed:'yes',...overrides});
 const secret='example-secret-test-at-least-32-characters';
-function req(path,body=null,email='owner@example.test',origin='https://thenabijo.pages.dev'){
+function req(path,body=null,email='owner@example.test',origin='https://thenabijo.pages.dev',targetOrigin='https://thenabijo.pages.dev'){
  const p=Buffer.from(JSON.stringify({email,sub:'fake-account',exp:Date.now()+60000})).toString('base64url');
  const sig=createHmac('sha256',secret).update(p).digest('base64url');
- return new Request('https://thenabijo.pages.dev'+path,{method:body?'POST':'GET',headers:{Cookie:'session='+p+'.'+sig,...(body?{Origin:origin,'Content-Type':'application/x-www-form-urlencoded'}:{})},...(body?{body:body.toString()}:{})});
+ return new Request(targetOrigin+path,{method:body?'POST':'GET',headers:{Cookie:'session='+p+'.'+sig,...(body?{Origin:origin,'Content-Type':'application/x-www-form-urlencoded'}:{})},...(body?{body:body.toString()}:{})});
 }
 test('validates total cents, quantity, date and delivered external payment',()=>{
  assert.equal(moneyCent('15,25'),1525);assert.equal(moneyCent('0',true),0);
@@ -56,13 +56,28 @@ test('only owner can register or view; private page, cross-site denial, monthly 
  assert.equal((await externalRoute({request:req(path,null,'other@example.test'),env})).status,403);
  const main=await externalRoute({request:req(path),env});assert.equal(main.status,200);assert.match(await main.text(),/Registrar venta externa/);
  assert.match(main.headers.get('Cache-Control'),/private, no-store/);
+ assert.equal(main.headers.get('Referrer-Policy'),'same-origin');
  const f=form();assert.equal((await externalRoute({request:req(path,f,'owner@example.test','https://evil.test'),env})).status,403);
+ assert.equal((await externalRoute({request:req(path,f,'owner@example.test','null'),env})).status,403);
+ const noOrigin=req(path,f);noOrigin.headers.delete('Origin');assert.equal((await externalRoute({request:noOrigin,env})).status,403);
  const save=await externalRoute({request:req(path,f),env});assert.equal(save.status,303);assert.match(save.headers.get('Location'),/notice=saved/);
  const list=await externalRoute({request:req(path),env});const html=await list.text();assert.match(html,/572 diamantes &lt;demo&gt;/);assert.doesNotMatch(html,/<demo>/);assert.match(html,/S\/ 3\.00/);
  const monthly=await statsRoute({request:req(stats),env});assert.equal(monthly.status,200);const report=await monthly.text();assert.match(report,/S\/ 18\.20/);assert.match(report,/Ventas externas incluidas/);assert.match(report,/S\/ 4\.20/);
  const voidForm=new URLSearchParams({action:'void',id:f.get('id'),reason:'Duplicado'});
  assert.equal((await externalRoute({request:req(path,voidForm),env})).status,303);
  assert.match(await (await externalRoute({request:req(path),env})).text(),/Anulada/);
+ sql.close();
+});
+
+test('custom domain permits same-origin sales and rejects the old domain as a POST origin',async()=>{
+ const {sql,db}=fixture(),env={DB:db,ADMIN_EMAIL:'owner@example.test',SESSION_SECRET:secret};
+ const domain='https://thenabijostore.com',path='/ventas-externas',email='owner@example.test',f=form();
+ const page=await externalRoute({request:req(path,null,email,domain,domain),env});
+ assert.equal(page.status,200);assert.equal(page.headers.get('Referrer-Policy'),'same-origin');
+ assert.equal((await externalRoute({request:req(path,f,email,'https://thenabijo.pages.dev',domain),env})).status,403);
+ const saved=await externalRoute({request:req(path,f,email,domain,domain),env});
+ assert.equal(saved.status,303);assert.ok(saved.headers.get('Location').startsWith(domain+'/ventas-externas?'));
+ assert.equal((await externalSummary(db,start,end)).orders,1);
  sql.close();
 });
 
