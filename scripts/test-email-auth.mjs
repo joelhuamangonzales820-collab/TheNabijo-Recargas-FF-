@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
-import {emailAuthRoute,ensureEmailAuth,resolveGoogleIdentity} from '../functions/_lib/email-auth.js';
+import {emailAuthRoute,ensureEmailAuth,resolveGoogleIdentity,needsGooglePassword} from '../functions/_lib/email-auth.js';
 import {registerAccount} from '../functions/_lib/customer-profile.js';
 import {validPasswordSession} from '../functions/_lib/account-closure.js';
 import {base32,totp,validSecondFactor,issueTwoStepLogin,finishTwoStepLogin,stampDisabledTwoStep} from '../functions/_lib/two-step.js';
@@ -125,4 +125,31 @@ test('authenticated password change rotates old sessions and TOTP is optional, r
  assert.equal(await validSecondFactor(env.DB,disabled.session),true);
  assert.equal(await issueTwoStepLogin(env,google),null);assert.equal(await validSecondFactor(env.DB,await stampDisabledTwoStep(env.DB,google)),true);
  assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM customer_accounts').get().n,1);
+}));
+
+test('Google password setup is mandatory, restricted, one-time and requires no second email',async()=>withMail(async mails=>{
+ const {env,sql}=fixture(),google={sub:'existing-google-required',email:'google-required@example.test',name:'Google client',authMethod:'google'};
+ await registerAccount(env.DB,google,true);await ensureEmailAuth(env.DB);
+ sql.prepare("UPDATE customer_accounts SET alias='Original Google',alias_key='original google' WHERE user_id=?").run(google.sub);
+ sql.exec("CREATE TABLE existing_orders(user_id TEXT,amount INTEGER)");sql.prepare("INSERT INTO existing_orders VALUES(?,?)").run(google.sub,1234);
+ assert.equal(await needsGooglePassword(env,google),true);
+ const admin={sub:'owner-test',email:'owner@example.test',authMethod:'google'};await registerAccount(env.DB,admin,true);
+ assert.equal(await needsGooglePassword(env,admin),false);
+ const session={...google,setupOnly:true};
+ const status=await call(env,'password-status',null,session);assert.equal(status.required,true);assert.equal(status.directSetup,true);assert.equal(status.configured,false);
+ assert.equal((await call(env,'google-password-setup',{password:'new secure password'},null)).status,401);
+ assert.equal((await call(env,'google-password-setup',{password:'new secure password'},google)).status,401);
+ assert.equal((await call(env,'password-change',{currentPassword:'new secure password',password:'different password'},session)).status,403);
+ assert.equal((await call(env,'google-password-setup',{password:'short'},session)).status,400);
+ assert.equal((await call(env,'google-password-setup',{password:'new secure password'},{...admin,setupOnly:true})).status,403);
+ const saved=await call(env,'google-password-setup',{password:'new secure password'},session);
+ assert.equal(saved.status,200,JSON.stringify(saved));assert.equal(saved.session.sub,google.sub);assert.equal(saved.session.setupOnly,undefined);assert.equal(saved.next,'/');
+ assert.equal(await needsGooglePassword(env,google),false);
+ assert.equal((await call(env,'google-password-setup',{password:'attempt overwrite'},session)).status,409);
+ assert.equal((await call(env,'password-login',{identifier:google.email,password:'new secure password'})).session.sub,google.sub);
+ assert.equal((await call(env,'password-login',{identifier:'Original Google',password:'new secure password'})).session.sub,google.sub);
+ assert.equal(mails.length,0);assert.equal(sql.prepare('SELECT amount FROM existing_orders WHERE user_id=?').get(google.sub).amount,1234);
+ const fresh={sub:'new-google-no-alias',email:'new-google@example.test',authMethod:'google'};await registerAccount(env.DB,fresh,true);
+ const created=await call(env,'google-password-setup',{password:'new secure password'},{...fresh,setupOnly:true});assert.equal(created.next,'/perfil.html?setup=1');
+ assert.equal(sql.prepare('SELECT COUNT(*) n FROM customer_accounts').get().n,3);
 }));

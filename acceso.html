@@ -5,10 +5,10 @@
 <meta name="robots" content="noindex,nofollow"><title>Acceso seguro · TheNabijoStore</title>
 <link rel="icon" type="image/webp" href="/assets/thenabijo-christmas-gamer.webp?v=1">
 <link rel="stylesheet" href="/assets/email-auth.css?v=1">
-<script defer src="/assets/email-auth.js?v=2"></script>
+<script defer src="/assets/email-auth.js?v=3"></script>
 </head>
 <body>
-<header class="auth-header"><a href="/" class="auth-brand"><img src="/assets/thenabijo-christmas-gamer.webp?v=1" alt="" width="44" height="44"><span>TheNabijoStore</span></a><a class="auth-back" href="/">‹ Volver a la tienda</a></header>
+<header class="auth-header"><a href="/" class="auth-brand"><img src="/assets/thenabijo-christmas-gamer.webp?v=1" alt="" width="44" height="44"><span>TheNabijoStore</span></a><a id="auth-back" class="auth-back" href="/">‹ Volver a la tienda</a></header>
 <main>
  <section class="auth-card" aria-labelledby="auth-title">
   <nav class="auth-tabs" aria-label="Acceso" id="auth-tabs">
@@ -43,7 +43,7 @@
     <div class="auth-inline"><button type="button" id="change-email">Cambiar correo</button><button type="button" id="resend-code" disabled>Reenviar código</button></div>
    </form>
    <form id="complete-form" hidden>
-    <p class="auth-verified"><span aria-hidden="true">✓</span> Correo verificado</p>
+    <p class="auth-verified"><span aria-hidden="true">✓</span> Correo verificado <span id="verified-email"></span></p>
     <div id="alias-wrap" hidden><label for="alias">Alias único</label><input id="alias" maxlength="60" autocomplete="nickname" spellcheck="false" placeholder="Tu nombre de usuario"></div>
     <label for="new-password">Contraseña</label><div class="password-wrap"><input id="new-password" type="password" minlength="8" maxlength="128" autocomplete="new-password" required placeholder="Mínimo 8 caracteres"><button type="button" class="reveal" data-password="new-password" aria-label="Mostrar contraseña">Mostrar</button></div>
     <label for="confirm-password">Confirmar contraseña</label><div class="password-wrap"><input id="confirm-password" type="password" minlength="8" maxlength="128" autocomplete="new-password" required placeholder="Repite tu contraseña"><button type="button" class="reveal" data-password="confirm-password" aria-label="Mostrar contraseña">Mostrar</button></div>
@@ -56,6 +56,7 @@
    <a href="/api/auth/login" class="google-button"><svg aria-hidden="true" viewBox="0 0 48 48"><path fill="#4285F4" d="M43.6 24.5c0-1.5-.1-2.9-.4-4.3H24v8.1h11a9.4 9.4 0 0 1-4.1 6.2v5.2h6.7c3.9-3.6 6-8.8 6-15.2Z"/><path fill="#34A853" d="M24 44c5.5 0 10.1-1.8 13.6-5.2l-6.7-5.2c-1.8 1.2-4.1 1.9-6.9 1.9-5.3 0-9.8-3.6-11.4-8.4H5.7v5.4A20 20 0 0 0 24 44Z"/><path fill="#FBBC05" d="M12.6 28a12 12 0 0 1 0-8v-5.4H5.7a20 20 0 0 0 0 18.8l6.9-5.4Z"/><path fill="#EA4335" d="M24 11.6c3 0 5.6 1 7.7 3l5.8-5.8A19.2 19.2 0 0 0 24 4 20 20 0 0 0 5.7 14.6l6.9 5.4c1.6-4.8 6.1-8.4 11.4-8.4Z"/></svg>Continuar con Google</a>
   </div>
   <p id="footer-link" class="auth-note auth-footer"></p>
+  <form id="setup-logout" action="/api/auth/logout" method="post" hidden><button type="submit" class="auth-secondary">Salir y usar otra cuenta</button></form>
  </section>
  <p class="auth-help">¿Necesitas ayuda? <a href="https://wa.me/51927806395?text=Hola%2C%20necesito%20ayuda%20con%20mi%20cuenta%20de%20TheNabijoStore." rel="noopener noreferrer">Contactar soporte</a></p>
 </main>

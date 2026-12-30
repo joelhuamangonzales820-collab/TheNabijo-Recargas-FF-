@@ -26,7 +26,7 @@ export async function onRequest(context){
  if((method==='GET'||method==='HEAD')&&path.startsWith('/assets/'))return next();
  // Preserve the login flow and authenticated payment notifications.
  if((method==='GET'&&['/api/auth/login','/api/auth/callback','/assets/thenabijo-christmas-icon.png'].includes(path))||(method==='POST'&&['/api/auth/logout','/api/yape/webhook','/api/ciru-sync'].includes(path)))return proceed();
- if(path.startsWith('/api/')&&!['/api/auth/delete-account','/api/auth/password-login','/api/auth/email-send','/api/auth/email-verify','/api/auth/email-complete','/api/auth/mfa-login'].includes(path)){
+ if(path.startsWith('/api/')&&!['/api/auth/delete-account','/api/auth/password-login','/api/auth/email-send','/api/auth/email-verify','/api/auth/email-complete','/api/auth/google-password-setup','/api/auth/mfa-login'].includes(path)){
   try{if(await closedSession(request,env))return Response.json(path==='/api/auth/me'?{authenticated:false}:{error:'Sesión no disponible. Inicia sesión nuevamente.'},{status:path==='/api/auth/me'?200:401,headers:{'Cache-Control':'no-store'}})}
   catch{return Response.json({error:'No se pudo comprobar la sesión.'},{status:503,headers:{'Cache-Control':'no-store'}})}
  }

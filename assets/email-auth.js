@@ -1,6 +1,6 @@
 (()=>{'use strict';
  const $=id=>document.getElementById(id),params=new URLSearchParams(location.search),mode=['login','register','reset','setup','second-step'].includes(params.get('mode'))?params.get('mode'):'login';
- let purpose=mode,email='',ticket='',busy=false,cooldownUntil=0,timer;
+ let purpose=mode,email='',ticket='',busy=false,cooldownUntil=0,timer,directSetup=false;
  const status=(message,error=false)=>{$('auth-status').textContent=message;$('auth-status').dataset.error=String(error)};
  const call=async(action,body)=>{
   const r=await fetch('/api/auth/'+action,{method:body?'POST':'GET',headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined,cache:'no-store',credentials:'same-origin'});
@@ -30,24 +30,31 @@
    $('alias-wrap').hidden=false;$('alias').required=true;footer('¿Ya tienes cuenta?','Inicia sesión','/acceso.html?mode=login');
   }else{
    $('auth-tabs').hidden=true;$('google-section').hidden=true;
-   header(mode==='setup'?'Protege tu cuenta':'Recuperar contraseña',mode==='setup'?'Crea una contraseña sin perder tus compras ni tu saldo.':'Recibe un código en el correo que vinculaste a tu cuenta.');
+   header(mode==='setup'?'Crea tu contraseña':'Recuperar contraseña',mode==='setup'?'Para continuar con tu cuenta de Google, crea una contraseña. Conservas tu alias, saldo, rango y pedidos.':'Recibe un código en el correo que vinculaste a tu cuenta.');
    $('send-code').textContent='Enviar código';$('complete-button').textContent='Guardar contraseña';
-   footer('','Volver',mode==='setup'?'/perfil.html':'/acceso.html?mode=login');
+   if(mode==='reset')footer('','Volver','/acceso.html?mode=login');
   }
   if(mode==='setup'){
-   $('send-code').disabled=true;$('email').readOnly=true;
+   $('send-code').disabled=true;$('email').readOnly=true;$('auth-back').hidden=true;$('setup-logout').hidden=false;
    call('password-status').then(j=>{
     if(!j.authenticated){location.replace('/acceso.html?mode=login');return}
-    if(!j.enabled){$('code-flow').hidden=true;status('Por seguridad, este cambio no está disponible para tu cuenta.',true);return}
-    if(j.configured){location.replace('/acceso.html?mode=reset');return}
-    $('email').value=j.email;$('send-code').disabled=false;
+    if(j.configured){location.replace(j.directSetup?'/acceso.html?mode=login':'/perfil.html');return}
+    if(!j.enabled){$('code-flow').hidden=true;status('No se pudo completar la configuración. Ingresa nuevamente con Google o contacta a soporte.',true);return}
+    $('email').value=j.email;
+    if(j.directSetup){
+     directSetup=true;email=j.email;$('verified-email').textContent=email;
+     $('restart-flow').hidden=true;
+     step(3);
+     status('');return;
+    }
+    $('send-code').disabled=false;
    }).catch(e=>status(e.message,true));
   }
  }
  $('password-login').onsubmit=e=>{e.preventDefault();handle(async()=>{
   status('Comprobando tus datos…');const j=await call('password-login',{identifier:$('identifier').value,password:$('login-password').value});$('login-password').value='';location.replace(j.twoStepRequired?'/acceso.html?mode=second-step':'/');
  })};
- $('second-step-form').onsubmit=e=>{e.preventDefault();handle(async()=>{status('Comprobando el código…');await call('mfa-login',{code:$('second-step-code').value});$('second-step-code').value='';location.replace('/')})};
+ $('second-step-form').onsubmit=e=>{e.preventDefault();handle(async()=>{status('Comprobando el código…');const j=await call('mfa-login',{code:$('second-step-code').value});$('second-step-code').value='';location.replace(j.passwordSetupRequired?'/acceso.html?mode=setup':'/')})};
  async function deliver(){
   status('Solicitando código…');const j=await call('email-send',{email,purpose});step(2);status(j.message);startCooldown();
  }
@@ -61,11 +68,11 @@
  $('complete-form').onsubmit=e=>{e.preventDefault();handle(async()=>{
   const password=$('new-password').value;
   if(password!==$('confirm-password').value){status('Las contraseñas no coinciden.',true);return}
-  status('Guardando tu cuenta…');await call('email-complete',{email,purpose,ticket,alias:$('alias').value.trim(),password});
+  status('Guardando tu cuenta…');const j=directSetup?await call('google-password-setup',{password}):await call('email-complete',{email,purpose,ticket,alias:$('alias').value.trim(),password});
   ticket='';$('new-password').value='';$('confirm-password').value='';
   if(purpose==='register'){location.replace('/perfil.html');return}
+  if(purpose==='setup'){location.replace(j.next==='/perfil.html?setup=1'?j.next:'/');return}
   $('complete-form').hidden=true;status('Contraseña guardada correctamente. Ya puedes iniciar sesión con tu alias o correo.');
   footer('','Ir a iniciar sesión','/acceso.html?mode=login');
-  if(purpose==='setup')footer('','Volver a mi perfil','/perfil.html');
  })};
 })();

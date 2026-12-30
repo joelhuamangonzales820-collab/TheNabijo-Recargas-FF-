@@ -1,5 +1,5 @@
 import {validSecondFactor,stampDisabledTwoStep,issueTwoStepLogin,finishTwoStepLogin} from '../../_lib/two-step.js';
-import {emailAuthActions,emailAuthRoute,resolveGoogleIdentity} from '../../_lib/email-auth.js';
+import {emailAuthActions,emailAuthRoute,resolveGoogleIdentity,needsGooglePassword} from '../../_lib/email-auth.js';
 import {validCountry,ensureCountryPreferences} from '../../_lib/international-prices.js';
 import {nabijoAI} from '../../_lib/nabijo-ai.js';
 import {customerCenter} from '../../_lib/customer-center.js';
@@ -37,12 +37,25 @@ async function authenticatedResponse(r,e,u,data={ok:true,authenticated:true}){
  const response=json(data);
  response.headers.append('Set-Cookie',cookie('session',await seal(e,{...u,exp:Date.now()+28800000}),28800));
  response.headers.append('Set-Cookie',cookie('tn_mfa_pending','',0));
+ response.headers.append('Set-Cookie',cookie('tn_password_setup','',0));
  response.headers.append('Set-Cookie',cookie('tn_ref_device',device,2592000));
  return response;
 }
 async function pendingCookie(e,u){
  const pending=await issueTwoStepLogin(e,u);
  return pending?cookie('tn_mfa_pending',await seal(e,pending),300):null;
+}
+async function passwordSetupCookie(e,u){
+ if(!await needsGooglePassword(e,u))return null;
+ // The nested identity is intentionally not a usable session cookie.
+ const proof={kind:'tn-google-password-setup',u,exp:Date.now()+900000};
+ return cookie('tn_password_setup',await seal(e,proof),900);
+}
+async function restrictedSetup(e,r){
+ const proof=await read(e,get(r,'tn_password_setup'));
+ if(proof?.kind!=='tn-google-password-setup'||proof.u?.authMethod!=='google'||!proof.u?.sub)return null;
+ if(await isClosed(e.DB,proof.u.sub)||!await validSecondFactor(e.DB,proof.u))return null;
+ return {...proof.u,setupOnly:true};
 }
 export async function onRequest({request:r,env:e,params}){
 const action=params.action; if(!e.SESSION_SECRET||e.SESSION_SECRET.length<32||!e.GOOGLE_CLIENT_ID||!e.GOOGLE_CLIENT_SECRET||!e.ADMIN_EMAIL)return json({error:'Configuración pendiente'},503);
@@ -58,22 +71,24 @@ if(action==='mfa-login'&&r.method==='POST'){
  if(!pending?.u||!await validPasswordSession(e.DB,pending.u)||await isClosed(e.DB,pending.u.sub))return json({error:'La sesión de verificación venció. Inicia sesión nuevamente.'},401);
  const u=await finishTwoStepLogin(e,pending,body?.code);
  if(!u||!await validSecondFactor(e.DB,u)||!await validPasswordSession(e.DB,u))return json({error:'Código incorrecto, usado o vencido. Comprueba la app o utiliza un código de recuperación.'},401);
+ const setup=await passwordSetupCookie(e,u);
+ if(setup){const response=json({ok:true,passwordSetupRequired:true});response.headers.append('Set-Cookie',setup);response.headers.append('Set-Cookie',cookie('session','',0));response.headers.append('Set-Cookie',cookie('tn_mfa_pending','',0));return response}
  return authenticatedResponse(r,e,u);
 }
 if(emailAuthActions.has(action)){
- const session=await read(e,get(r,'session'));
+ const session=action==='google-password-setup'?await restrictedSetup(e,r):(await read(e,get(r,'session'))||(action==='password-status'?await restrictedSetup(e,r):null));
  return await emailAuthRoute(r,e,action,session,{
   sessionResponse:async u=>{
    const pending=await pendingCookie(e,u);
-   if(pending){const response=json({ok:true,twoStepRequired:true});response.headers.append('Set-Cookie',pending);response.headers.append('Set-Cookie',cookie('session','',0));return response}
+   if(pending){const response=json({ok:true,twoStepRequired:true});response.headers.append('Set-Cookie',pending);response.headers.append('Set-Cookie',cookie('session','',0));response.headers.append('Set-Cookie',cookie('tn_password_setup','',0));return response}
    return authenticatedResponse(r,e,await stampDisabledTwoStep(e.DB,u));
   },
   refreshSession:(u,data)=>authenticatedResponse(r,e,u,data)
  });
 }
 if(action==='login'&&r.method==='GET'){const state=random(),verifier=random(),ref=new URL(r.url).searchParams.get('ref');if(ref!==null){const alias=new URL(r.url).searchParams.get('inviter');if(!validReferral(ref))return redirect('/referidos.html?inviteError=invalid');if(!await confirmReferralAlias(e.DB,ref,alias))return redirect('/referidos.html?ref='+encodeURIComponent(ref)+'&inviteError=alias');}const challenge=b64(new Uint8Array(await crypto.subtle.digest('SHA-256',enc.encode(verifier))));const u=new URL('https://accounts.google.com/o/oauth2/v2/auth');u.search=new URLSearchParams({client_id:e.GOOGLE_CLIENT_ID,redirect_uri:callback,response_type:'code',scope:'openid email profile',state,code_challenge:challenge,code_challenge_method:'S256',prompt:'select_account'});return redirect(u.toString(),[cookie('oauth_state',await seal(e,{state,verifier,ref:validReferral(ref)?ref:null,exp:Date.now()+600000}),600)])}
-if(action==='callback'&&r.method==='GET'){const q=new URL(r.url).searchParams,s=await read(e,get(r,'oauth_state'));if(!s||s.state!==q.get('state')||!q.get('code'))return json({error:'Inicio de sesión inválido. Regresa a la tienda.'},400);const t=await fetch('https://oauth2.googleapis.com/token',{method:'POST',body:new URLSearchParams({code:q.get('code'),client_id:e.GOOGLE_CLIENT_ID,client_secret:e.GOOGLE_CLIENT_SECRET,redirect_uri:callback,grant_type:'authorization_code',code_verifier:s.verifier})});if(!t.ok)return json({error:'Google rechazó la autenticación'},401);const token=await t.json();const p=await fetch('https://openidconnect.googleapis.com/v1/userinfo',{headers:{Authorization:'Bearer '+token.access_token}});if(!p.ok)return json({error:'No se pudo verificar la cuenta'},401);const google=await p.json();if(google.email_verified!==true||!google.sub||!google.email)return json({error:'Correo no verificado'},403);const uid=await resolveGoogleIdentity(e.DB,google);if(!uid)return json({error:'Esta dirección ya está vinculada a otra cuenta. Contacta a soporte.'},409);const u={...google,sub:uid};if(await isClosed(e.DB,u.sub))return new Response('Esta cuenta de TheNabijoStore fue eliminada. Contacta a soporte si necesitas ayuda con un pago anterior.',{status:403,headers:{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store','Set-Cookie':cookie('session','',0)}});if(!isOwner(e,u)){try{await revokePushDevice(e,get(r,'tn_push_device'))}catch(e){console.error('Push account switch cleanup failed',e?.name)}}const device=deviceToken(r),signal=await referralSignal(r,e,device);await registerReferralAccount(e.DB,u,s.ref,signal);const profile=await getProfile(e.DB,u.sub);const identity=await stampDisabledTwoStep(e.DB,{sub:u.sub,email:u.email,name:u.name||'',authMethod:'google'});const pending=await pendingCookie(e,identity);if(pending)return redirect('/acceso.html?mode=second-step',[pending,cookie('session','',0),cookie('oauth_state','',0),cookie('tn_ref_device',device,2592000)]);return redirect(profile?'/':'/perfil.html?setup=1',[cookie('session',await seal(e,{...identity,exp:Date.now()+28800000}),28800),cookie('oauth_state','',0),cookie('tn_ref_device',device,2592000)])}
-if(action==='logout'&&r.method==='POST'){if(r.headers.get('Origin')!==origin)return json({error:'Origen inválido'},403);try{await revokePushDevice(e,get(r,'tn_push_device'))}catch(e){console.error('Push logout cleanup failed',e?.name)}return redirect('/',[cookie('session','',0),cookie('tn_mfa_pending','',0)])}
+if(action==='callback'&&r.method==='GET'){const q=new URL(r.url).searchParams,s=await read(e,get(r,'oauth_state'));if(!s||s.state!==q.get('state')||!q.get('code'))return json({error:'Inicio de sesión inválido. Regresa a la tienda.'},400);const t=await fetch('https://oauth2.googleapis.com/token',{method:'POST',body:new URLSearchParams({code:q.get('code'),client_id:e.GOOGLE_CLIENT_ID,client_secret:e.GOOGLE_CLIENT_SECRET,redirect_uri:callback,grant_type:'authorization_code',code_verifier:s.verifier})});if(!t.ok)return json({error:'Google rechazó la autenticación'},401);const token=await t.json();const p=await fetch('https://openidconnect.googleapis.com/v1/userinfo',{headers:{Authorization:'Bearer '+token.access_token}});if(!p.ok)return json({error:'No se pudo verificar la cuenta'},401);const google=await p.json();if(google.email_verified!==true||!google.sub||!google.email)return json({error:'Correo no verificado'},403);const uid=await resolveGoogleIdentity(e.DB,google);if(!uid)return json({error:'Esta dirección ya está vinculada a otra cuenta. Contacta a soporte.'},409);const u={...google,sub:uid};if(await isClosed(e.DB,u.sub))return new Response('Esta cuenta de TheNabijoStore fue eliminada. Contacta a soporte si necesitas ayuda con un pago anterior.',{status:403,headers:{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store','Set-Cookie':cookie('session','',0)}});if(!isOwner(e,u)){try{await revokePushDevice(e,get(r,'tn_push_device'))}catch(e){console.error('Push account switch cleanup failed',e?.name)}}const device=deviceToken(r),signal=await referralSignal(r,e,device);await registerReferralAccount(e.DB,u,s.ref,signal);const profile=await getProfile(e.DB,u.sub);const identity=await stampDisabledTwoStep(e.DB,{sub:u.sub,email:u.email,name:u.name||'',authMethod:'google'});const pending=await pendingCookie(e,identity);if(pending)return redirect('/acceso.html?mode=second-step',[pending,cookie('session','',0),cookie('tn_password_setup','',0),cookie('oauth_state','',0),cookie('tn_ref_device',device,2592000)]);const passwordSetup=await passwordSetupCookie(e,identity);if(passwordSetup)return redirect('/acceso.html?mode=setup',[passwordSetup,cookie('session','',0),cookie('tn_mfa_pending','',0),cookie('oauth_state','',0),cookie('tn_ref_device',device,2592000)]);return redirect(profile?'/':'/perfil.html?setup=1',[cookie('session',await seal(e,{...identity,exp:Date.now()+28800000}),28800),cookie('tn_password_setup','',0),cookie('tn_mfa_pending','',0),cookie('oauth_state','',0),cookie('tn_ref_device',device,2592000)])}
+if(action==='logout'&&r.method==='POST'){if(r.headers.get('Origin')!==origin)return json({error:'Origen inválido'},403);try{await revokePushDevice(e,get(r,'tn_push_device'))}catch(e){console.error('Push logout cleanup failed',e?.name)}return redirect('/',[cookie('session','',0),cookie('tn_mfa_pending','',0),cookie('tn_password_setup','',0)])}
 if(action==='me'&&r.method==='GET'){const u=await read(e,get(r,'session'));if(!u||typeof u.sub!=='string'||typeof u.email!=='string')return json({authenticated:false});await registerAccount(e.DB,u);const profile=await getProfile(e.DB,u.sub);await ensureBirthdays(e.DB);const birthday=await e.DB.prepare('SELECT 1 AS registered FROM birthday_profiles WHERE user_id=?').bind(u.sub).first();const result=json({authenticated:true,name:u.name,email:u.email,alias:profile?.alias||null,birthdayRegistered:!!birthday,admin:await hasAdminAccess(e,u),owner:isOwner(e,u)});if(!get(r,'tn_ref_device')){try{const device=deviceToken(r);await recordReferralSignal(e.DB,u.sub,await referralSignal(r,e,device));result.headers.append('Set-Cookie',cookie('tn_ref_device',device,2592000))}catch(e){console.error('Referral login signal unavailable',e?.name)}}return result}
 // Country is a display preference, not a billing or game-region setting.
 if(action==='country'){
