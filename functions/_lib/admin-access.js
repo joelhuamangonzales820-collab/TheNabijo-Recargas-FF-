@@ -1,11 +1,12 @@
 // Administrative access is resolved from the verified session on every request.
 export function normalizeAdminEmail(value){return typeof value==='string'?value.trim().toLowerCase():'';}
-export function isOwner(env,u){const owner=normalizeAdminEmail(env.ADMIN_EMAIL);return !!owner&&typeof u?.sub==='string'&&!!u.sub&&normalizeAdminEmail(u.email)===owner;}
+export function isOwner(env,u){const owner=normalizeAdminEmail(env.ADMIN_EMAIL);return u?.authMethod!=='password'&&!!owner&&typeof u?.sub==='string'&&!!u.sub&&normalizeAdminEmail(u.email)===owner;}
 export async function ensureAdminRoles(db){await db.batch([
  db.prepare("CREATE TABLE IF NOT EXISTS store_admins (email TEXT PRIMARY KEY, granted_by TEXT NOT NULL, granted_at INTEGER NOT NULL)"),
  db.prepare("CREATE TABLE IF NOT EXISTS store_admin_audit (id INTEGER PRIMARY KEY AUTOINCREMENT,email TEXT NOT NULL, action TEXT NOT NULL, actor TEXT NOT NULL, created INTEGER NOT NULL)")
 ]);}
 export async function hasAdminAccess(env,u){
+ if(u?.authMethod==='password')return false;
  if(isOwner(env,u))return true;
  const email=normalizeAdminEmail(u?.email);
  if(!env.DB||!normalizeAdminEmail(env.ADMIN_EMAIL)||typeof u?.sub!=='string'||!u.sub||!email)return false;
@@ -32,3 +33,4 @@ export async function adminRolesRoute(request,env,u){
  const [result]=await env.DB.batch([change,env.DB.prepare('INSERT INTO store_admin_audit(email,action,actor,created) SELECT ?,?,?,? WHERE changes()=1').bind(email,b.action,u.sub,now)]);
  return json({ok:true,changed:result.meta.changes===1});
 }
+

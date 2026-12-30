@@ -1,3 +1,4 @@
+import {emailAuthActions,emailAuthRoute,resolveGoogleIdentity} from '../../_lib/email-auth.js';
 import {validCountry,ensureCountryPreferences} from '../../_lib/international-prices.js';
 import {nabijoAI} from '../../_lib/nabijo-ai.js';
 import {customerCenter} from '../../_lib/customer-center.js';
@@ -5,7 +6,7 @@ import {supportRoute} from '../../_lib/support-tickets.js';
 import {quickRoute} from '../../_lib/quick-shopping.js';
 import {referralSignal,recordReferralSignal} from '../../_lib/referral-risk.js';
 import {validReferral,confirmReferralAlias,registerReferralAccount,referralsRoute} from '../../_lib/referrals.js';
-import {isClosed,closeCustomer} from '../../_lib/account-closure.js';
+import {isClosed,closeCustomer,validPasswordSession} from '../../_lib/account-closure.js';
 import {readVipSettings,rankForSpend,isQueenEmail,ensureVipAdjustments} from '../../_lib/vip.js';
 import {hasAdminAccess,isOwner,adminRolesRoute} from '../../_lib/admin-access.js';
 import {onRequestPost as verifyPlayer} from '../player.js';
@@ -22,7 +23,7 @@ const deviceToken=r=>{const old=get(r,'tn_ref_device');return typeof old==='stri
 const get=(r,n)=>r.headers.get('Cookie')?.split(';').map(x=>x.trim()).find(x=>x.startsWith(n+'='))?.slice(n.length+1);
 const key=e=>crypto.subtle.importKey('raw',enc.encode(e.SESSION_SECRET),{name:'HMAC',hash:'SHA-256'},false,['sign','verify']);
 async function seal(e,o){const p=b64(enc.encode(JSON.stringify(o)));return p+'.'+b64(new Uint8Array(await crypto.subtle.sign('HMAC',await key(e),enc.encode(p))))}
-async function read(e,s){try{const [p,h,...rest]=s.split('.');if(rest.length||!await crypto.subtle.verify('HMAC',await key(e),un64(h),enc.encode(p)))return null;const o=JSON.parse(new TextDecoder().decode(un64(p)));return o.exp>Date.now()?o:null}catch{return null}}
+async function read(e,s){try{const [p,h,...rest]=s.split('.');if(rest.length||!await crypto.subtle.verify('HMAC',await key(e),un64(h),enc.encode(p)))return null;const o=JSON.parse(new TextDecoder().decode(un64(p)));return o.exp>Date.now()&&await validPasswordSession(e.DB,o)?o:null}catch{return null}}
 const json=(o,status=200)=>Response.json(o,{status,headers:{'Cache-Control':'no-store'}});
 const redirect=(url,cookies=[])=>{const h=new Headers({Location:url,'Cache-Control':'no-store'});for(const c of cookies)h.append('Set-Cookie',c);return new Response(null,{status:302,headers:h})};
 const allowedOrigins = new Set(['https://thenabijo.pages.dev', 'https://thenabijostore.com']);
@@ -34,14 +35,26 @@ const origin = new URL(r.url).origin;
 if (!allowedOrigins.has(origin)) return json({error:'Origen no autorizado'},403);
 const callback = origin + '/api/auth/callback';
 try{
+if(emailAuthActions.has(action)){
+ const session=await read(e,get(r,'session'));
+ return await emailAuthRoute(r,e,action,session,{sessionResponse:async u=>{
+  try{await revokePushDevice(e,get(r,'tn_push_device'))}catch{}
+  const device=deviceToken(r);
+  try{await recordReferralSignal(e.DB,u.sub,await referralSignal(r,e,device))}catch{}
+  const response=json({ok:true,authenticated:true});
+  response.headers.append('Set-Cookie',cookie('session',await seal(e,{...u,exp:Date.now()+28800000}),28800));
+  response.headers.append('Set-Cookie',cookie('tn_ref_device',device,2592000));
+  return response;
+ }});
+}
 if(action==='login'&&r.method==='GET'){const state=random(),verifier=random(),ref=new URL(r.url).searchParams.get('ref');if(ref!==null){const alias=new URL(r.url).searchParams.get('inviter');if(!validReferral(ref))return redirect('/referidos.html?inviteError=invalid');if(!await confirmReferralAlias(e.DB,ref,alias))return redirect('/referidos.html?ref='+encodeURIComponent(ref)+'&inviteError=alias');}const challenge=b64(new Uint8Array(await crypto.subtle.digest('SHA-256',enc.encode(verifier))));const u=new URL('https://accounts.google.com/o/oauth2/v2/auth');u.search=new URLSearchParams({client_id:e.GOOGLE_CLIENT_ID,redirect_uri:callback,response_type:'code',scope:'openid email profile',state,code_challenge:challenge,code_challenge_method:'S256',prompt:'select_account'});return redirect(u.toString(),[cookie('oauth_state',await seal(e,{state,verifier,ref:validReferral(ref)?ref:null,exp:Date.now()+600000}),600)])}
-if(action==='callback'&&r.method==='GET'){const q=new URL(r.url).searchParams,s=await read(e,get(r,'oauth_state'));if(!s||s.state!==q.get('state')||!q.get('code'))return json({error:'Inicio de sesión inválido. Regresa a la tienda.'},400);const t=await fetch('https://oauth2.googleapis.com/token',{method:'POST',body:new URLSearchParams({code:q.get('code'),client_id:e.GOOGLE_CLIENT_ID,client_secret:e.GOOGLE_CLIENT_SECRET,redirect_uri:callback,grant_type:'authorization_code',code_verifier:s.verifier})});if(!t.ok)return json({error:'Google rechazó la autenticación'},401);const token=await t.json();const p=await fetch('https://openidconnect.googleapis.com/v1/userinfo',{headers:{Authorization:'Bearer '+token.access_token}});if(!p.ok)return json({error:'No se pudo verificar la cuenta'},401);const u=await p.json();if(u.email_verified!==true||!u.sub||!u.email)return json({error:'Correo no verificado'},403);if(await isClosed(e.DB,u.sub))return new Response('Esta cuenta de TheNabijoStore fue eliminada. Contacta a soporte si necesitas ayuda con un pago anterior.',{status:403,headers:{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store','Set-Cookie':cookie('session','',0)}});if(!isOwner(e,u)){try{await revokePushDevice(e,get(r,'tn_push_device'))}catch(e){console.error('Push account switch cleanup failed',e?.name)}}const device=deviceToken(r),signal=await referralSignal(r,e,device);await registerReferralAccount(e.DB,u,s.ref,signal);const profile=await getProfile(e.DB,u.sub);return redirect(profile?'/':'/perfil.html?setup=1',[cookie('session',await seal(e,{sub:u.sub,email:u.email,name:u.name||'',exp:Date.now()+28800000}),28800),cookie('oauth_state','',0),cookie('tn_ref_device',device,2592000)])}
+if(action==='callback'&&r.method==='GET'){const q=new URL(r.url).searchParams,s=await read(e,get(r,'oauth_state'));if(!s||s.state!==q.get('state')||!q.get('code'))return json({error:'Inicio de sesión inválido. Regresa a la tienda.'},400);const t=await fetch('https://oauth2.googleapis.com/token',{method:'POST',body:new URLSearchParams({code:q.get('code'),client_id:e.GOOGLE_CLIENT_ID,client_secret:e.GOOGLE_CLIENT_SECRET,redirect_uri:callback,grant_type:'authorization_code',code_verifier:s.verifier})});if(!t.ok)return json({error:'Google rechazó la autenticación'},401);const token=await t.json();const p=await fetch('https://openidconnect.googleapis.com/v1/userinfo',{headers:{Authorization:'Bearer '+token.access_token}});if(!p.ok)return json({error:'No se pudo verificar la cuenta'},401);const google=await p.json();if(google.email_verified!==true||!google.sub||!google.email)return json({error:'Correo no verificado'},403);const uid=await resolveGoogleIdentity(e.DB,google);if(!uid)return json({error:'Esta dirección ya está vinculada a otra cuenta. Contacta a soporte.'},409);const u={...google,sub:uid};if(await isClosed(e.DB,u.sub))return new Response('Esta cuenta de TheNabijoStore fue eliminada. Contacta a soporte si necesitas ayuda con un pago anterior.',{status:403,headers:{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store','Set-Cookie':cookie('session','',0)}});if(!isOwner(e,u)){try{await revokePushDevice(e,get(r,'tn_push_device'))}catch(e){console.error('Push account switch cleanup failed',e?.name)}}const device=deviceToken(r),signal=await referralSignal(r,e,device);await registerReferralAccount(e.DB,u,s.ref,signal);const profile=await getProfile(e.DB,u.sub);return redirect(profile?'/':'/perfil.html?setup=1',[cookie('session',await seal(e,{sub:u.sub,email:u.email,name:u.name||'',authMethod:'google',exp:Date.now()+28800000}),28800),cookie('oauth_state','',0),cookie('tn_ref_device',device,2592000)])}
 if(action==='logout'&&r.method==='POST'){if(r.headers.get('Origin')!==origin)return json({error:'Origen inválido'},403);try{await revokePushDevice(e,get(r,'tn_push_device'))}catch(e){console.error('Push logout cleanup failed',e?.name)}return redirect('/',[cookie('session','',0)])}
 if(action==='me'&&r.method==='GET'){const u=await read(e,get(r,'session'));if(!u||typeof u.sub!=='string'||typeof u.email!=='string')return json({authenticated:false});await registerAccount(e.DB,u);const profile=await getProfile(e.DB,u.sub);await ensureBirthdays(e.DB);const birthday=await e.DB.prepare('SELECT 1 AS registered FROM birthday_profiles WHERE user_id=?').bind(u.sub).first();const result=json({authenticated:true,name:u.name,email:u.email,alias:profile?.alias||null,birthdayRegistered:!!birthday,admin:await hasAdminAccess(e,u),owner:isOwner(e,u)});if(!get(r,'tn_ref_device')){try{const device=deviceToken(r);await recordReferralSignal(e.DB,u.sub,await referralSignal(r,e,device));result.headers.append('Set-Cookie',cookie('tn_ref_device',device,2592000))}catch(e){console.error('Referral login signal unavailable',e?.name)}}return result}
 // Country is a display preference, not a billing or game-region setting.
 if(action==='country'){
  const u=await read(e,get(r,'session'));
- if(!u||typeof u.sub!=='string'||!u.sub||typeof u.email!=='string')return r.method==='GET'?json({authenticated:false,country:null}):json({error:'Inicia sesión con Google'},401);
+ if(!u||typeof u.sub!=='string'||!u.sub||typeof u.email!=='string')return r.method==='GET'?json({authenticated:false,country:null}):json({error:'Inicia sesión'},401);
  if(await isClosed(e.DB,u.sub))return json({error:'Cuenta eliminada'},401);
  if(!['GET','POST'].includes(r.method))return json({error:'Método no permitido'},405);
  if(r.method==='POST'&&r.headers.get('Origin')!==origin)return json({error:'Origen inválido'},403);
@@ -113,7 +126,7 @@ if((action==='customers'||action==='customer-avatar')&&r.method==='GET'){
  return json({customers,canManageWallet:owner,...(owner?{vipTiers:vip.tiers}:{}),total:totals.total,complete:totals.complete,next:rows.results.length>50?offset+50:null});
 }
 if(action==='profile-sex'){
- const u=await read(e,get(r,'session'));if(!u||typeof u.sub!=='string'||!u.sub||typeof u.email!=='string')return json({error:'Inicia sesión con Google'},401);
+ const u=await read(e,get(r,'session'));if(!u||typeof u.sub!=='string'||!u.sub||typeof u.email!=='string')return json({error:'Inicia sesión'},401);
  await ensureSexProfiles(e.DB);
  if(r.method==='GET'){const row=await e.DB.prepare('SELECT sex FROM customer_sex WHERE user_id=?').bind(u.sub).first();return json({sex:row?.sex??null})}
  if(r.method!=='POST')return json({error:'Método no permitido'},405);
@@ -126,7 +139,7 @@ if(action==='profile-sex'){
  return json({ok:true,sex:b.sex});
 }
 if(action==='game-id'){
- const u=await read(e,get(r,'session'));if(!u||typeof u.sub!=='string'||!u.sub||typeof u.email!=='string')return json({error:'Inicia sesión con Google'},401);
+ const u=await read(e,get(r,'session'));if(!u||typeof u.sub!=='string'||!u.sub||typeof u.email!=='string')return json({error:'Inicia sesión'},401);
  if(!await getProfile(e.DB,u.sub))return json({error:'Completa tu alias antes de guardar el ID'},403);
  await ensurePlayerProfiles(e.DB);
  if(r.method==='GET'){const player=await e.DB.prepare('SELECT player_id AS playerId,nickname,region,verified_at AS verifiedAt FROM customer_game_ids WHERE user_id=?').bind(u.sub).first();return json({player:player||null})}
@@ -146,20 +159,20 @@ if(action==='game-id'){
  return json({ok:true,player});
 }
 if(action==='nabijo-ai'){
- const u=await read(e,get(r,'session'));if(!u||typeof u.sub!=='string'||!u.sub||typeof u.email!=='string')return json({error:'Inicia sesión con Google'},401);
+ const u=await read(e,get(r,'session'));if(!u||typeof u.sub!=='string'||!u.sub||typeof u.email!=='string')return json({error:'Inicia sesión'},401);
  if(await isClosed(e.DB,u.sub))return json({error:'Esta cuenta fue eliminada.'},401);
  return await nabijoAI(r,e,u);
 }
 if(action==='customer-center'){
- const u=await read(e,get(r,'session'));if(!u||typeof u.sub!=='string'||!u.sub||typeof u.email!=='string')return json({error:'Inicia sesión con Google'},401);
+ const u=await read(e,get(r,'session'));if(!u||typeof u.sub!=='string'||!u.sub||typeof u.email!=='string')return json({error:'Inicia sesión'},401);
  return await customerCenter(r,e,u);
 }
 if(action==='support'||action==='quick-shopping'){
- const u=await read(e,get(r,'session'));if(!u||typeof u.sub!=='string'||!u.sub||typeof u.email!=='string')return json({error:'Inicia sesión con Google'},401);
+ const u=await read(e,get(r,'session'));if(!u||typeof u.sub!=='string'||!u.sub||typeof u.email!=='string')return json({error:'Inicia sesión'},401);
  return action==='support'?await supportRoute(r,e,u,isOwner(e,u)):await quickRoute(r,e,u);
 }
 if(action==='referrals'){
- const u=await read(e,get(r,'session'));if(!u||typeof u.sub!=='string'||!u.sub||typeof u.email!=='string')return json({error:'Inicia sesión con Google'},401);
+ const u=await read(e,get(r,'session'));if(!u||typeof u.sub!=='string'||!u.sub||typeof u.email!=='string')return json({error:'Inicia sesión'},401);
  return await referralsRoute(r,e,u);
 }
 if(action==='push'){
@@ -190,13 +203,13 @@ if(action==='birthday-correction'&&r.method==='POST'){
  return await correctBirthday(r,e.DB,u);
 }
 if(action==='birthday'||action==='birthday-admin'){
- const u=await read(e,get(r,'session'));if(!u||typeof u.sub!=='string'||!u.sub||typeof u.email!=='string')return json({error:'Inicia sesión con Google'},401);
+ const u=await read(e,get(r,'session'));if(!u||typeof u.sub!=='string'||!u.sub||typeof u.email!=='string')return json({error:'Inicia sesión'},401);
  if(r.method==='POST'&&r.headers.get('Origin')!==origin)return json({error:'Origen inválido'},403);
  if(action==='birthday-admin'&&!await hasAdminAccess(e,u))return json({error:'Acceso restringido'},403);
  return await birthdayRoute(r,e.DB,u,action==='birthday-admin');
 }
 if(action==='avatar'){
- const u=await read(e,get(r,'session'));if(!u||typeof u.sub!=='string'||!u.sub)return json({error:'Inicia sesión con Google'},401);
+ const u=await read(e,get(r,'session'));if(!u||typeof u.sub!=='string'||!u.sub)return json({error:'Inicia sesión'},401);
  if(!e.IMAGES)return json({error:'Almacenamiento de fotos no disponible'},503);
  const digest=await crypto.subtle.digest('SHA-256',enc.encode(u.sub));
  const path='profiles/'+Array.from(new Uint8Array(digest),x=>x.toString(16).padStart(2,'0')).join('')+'.jpg';
@@ -221,7 +234,7 @@ if(action==='avatar'){
 }
 if(action==='delete-account'&&r.method==='POST'){
  if(r.headers.get('Origin')!==origin)return json({error:'Origen inválido'},403);
- const u=await read(e,get(r,'session'));if(!u||typeof u.sub!=='string'||!u.sub||typeof u.email!=='string')return json({error:'Inicia sesión con Google'},401);
+ const u=await read(e,get(r,'session'));if(!u||typeof u.sub!=='string'||!u.sub||typeof u.email!=='string')return json({error:'Inicia sesión'},401);
  if(isOwner(e,u)||await hasAdminAccess(e,u))return json({error:'Las cuentas administrativas están protegidas. No se pueden eliminar.'},403);
  const raw=await r.text();if(raw.length>256)return json({error:'Solicitud inválida'},400);
  let b;try{b=JSON.parse(raw)}catch{return json({error:'Solicitud inválida'},400)}
@@ -235,7 +248,7 @@ if(action==='delete-account'&&r.method==='POST'){
 }
 if(action==='alias'&&r.method==='POST'){
  if(r.headers.get('Origin')!==origin)return json({error:'Origen inválido'},403);
- const u=await read(e,get(r,'session'));if(!u||typeof u.sub!=='string'||!u.sub||typeof u.email!=='string'||!u.email)return json({error:'Inicia sesión con Google'},401);
+ const u=await read(e,get(r,'session'));if(!u||typeof u.sub!=='string'||!u.sub||typeof u.email!=='string'||!u.email)return json({error:'Inicia sesión'},401);
  const raw=await r.text();if(raw.length>512)return json({error:'Solicitud demasiado larga'},400);
  let body;try{body=JSON.parse(raw)}catch{return json({error:'Solicitud inválida'},400)}
  const alias=normalizeAlias(body?.alias);
@@ -249,3 +262,4 @@ if(action==='alias'&&r.method==='POST'){
 return json({error:'Ruta no disponible'},404)
 }catch{return json({error:'No se pudo completar la autenticación'},500)}
 }
+

@@ -14,7 +14,7 @@ export async function onRequest(context){
  // Preserve the login flow and authenticated payment notifications.
  if((method==='GET'&&['/api/auth/login','/api/auth/callback','/assets/thenabijo-christmas-icon.png'].includes(path))||(method==='POST'&&['/api/auth/logout','/api/yape/webhook','/api/ciru-sync'].includes(path)))return next();
  if(path.startsWith('/api/')&&path!=='/api/auth/delete-account'){
-  try{if(await closedSession(request,env))return Response.json(path==='/api/auth/me'?{authenticated:false}:{error:'Esta cuenta fue eliminada.'},{status:path==='/api/auth/me'?200:401,headers:{'Cache-Control':'no-store'}})}
+  try{if(await closedSession(request,env))return Response.json(path==='/api/auth/me'?{authenticated:false}:{error:'Sesión no disponible. Inicia sesión nuevamente.'},{status:path==='/api/auth/me'?200:401,headers:{'Cache-Control':'no-store'}})}
   catch{return Response.json({error:'No se pudo comprobar la sesión.'},{status:503,headers:{'Cache-Control':'no-store'}})}
  }
  let active,unavailable=false;
@@ -30,3 +30,4 @@ export async function onRequest(context){
  const notice=unavailable?page.replace('TheNabijoStore | Mantenimiento','TheNabijoStore | Servicio no disponible').replace('Estamos en mantenimiento','Servicio temporalmente no disponible').replace('Vuelve más adelante.','No se pudo conectar con el servicio. No realices pagos por ahora.'):page;
  return withSiteSnow(request,new Response(method==='HEAD'?null:notice,{status:503,headers:{...headers,'Content-Type':'text/html; charset=utf-8'}}));
 }
+
