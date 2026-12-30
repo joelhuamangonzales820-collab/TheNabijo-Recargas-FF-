@@ -22,7 +22,7 @@ test('country table can be added to existing accounts, saved independently and e
 const html=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
 test('country UI included once on home, profile and each game; payment files untouched by new entrypoints',()=>{
  for(const p of ['index.html','perfil.html','blood-strike.html','super-sus.html','roblox.html','mobile-legends.html']){
-  const s=html(p);assert.equal(s.split('/assets/usdt-prices.js?v=2-international').length,2,p);assert.equal(s.split('/assets/usdt-prices.css?v=2-international').length,2,p);
+  const s=html(p);assert.equal(s.split('/assets/usdt-prices-v2.js?v=1').length,2,p);assert.equal(s.split('/assets/usdt-prices-v2.css?v=1').length,2,p);
  }
  assert.match(html('functions/api/auth/[action].js'),/action==='country'/);
  assert.match(html('functions/_lib/account-closure.js'),/'customer_countries','customer_accounts'/);
@@ -45,7 +45,7 @@ function setup({country='MX',authenticated=true,fail=false}={}){
   if(url==='/api/international-rates'){count++;return {ok:!fail,json:async()=>({base:'PEN',margin:.03,rates:{MXN:{rate:5,date},COP:{rate:1000,date},USD:{rate:.28,date}}})}}
   throw Error('unexpected fetch '+url);
  };
- vm.runInNewContext(html('assets/usdt-prices.js'),{window,document,fetch,sessionStorage:{getItem:k=>memory[k],setItem:(k,v)=>memory[k]=v},setInterval(){}});
+ vm.runInNewContext(html('assets/usdt-prices-v2.js'),{window,document,fetch,sessionStorage:{getItem:k=>memory[k],setItem:(k,v)=>memory[k]=v},setInterval(){}});
  const price=el();prices.push(price);window.TNPrice.set(price,1000,'S/ 10.00');hooks.DOMContentLoaded();
  return {main,price,window,writes,memory,selection:main.children[0].children[0].children[1],count:()=>count};
 }
