@@ -62,6 +62,12 @@ export const COUNTRIES = [
   "flag": "🇪🇸"
  },
  {
+  "code": "IT",
+  "name": "Italia",
+  "currency": "EUR",
+  "flag": "🇮🇹"
+ },
+ {
   "code": "BR",
   "name": "Brasil",
   "currency": "BRL",
