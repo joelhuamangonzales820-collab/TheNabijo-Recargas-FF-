@@ -38,7 +38,7 @@
  async function load(){
   cart?.sync([]);const cartRows=[];grid.replaceChildren();retry.hidden=true;status.textContent='Consultando catálogo…';
   try{
-   const r=await fetch('/api/game-catalog?game=roblox',{cache:'no-store'}),j=await r.json();
+   const r=await (window.TNFastCatalog?.fetch||fetch)('/api/game-catalog?game=roblox'),j=await r.json();
    if(!r.ok||!Array.isArray(j.products))throw Error();
    const rows=j.products.filter(p=>p.region==='GLOBAL'&&Number.isSafeInteger(p.amount)&&p.amount>0).sort((a,b)=>a.amount-b.amount);
    status.textContent=rows.length?rows.length+' paquetes de Robux'+(j.complete?'':' · catálogo parcial')+' · Compra sujeta a verificación y disponibilidad.':'Por ahora no hay paquetes confirmados. No realices pagos.';
