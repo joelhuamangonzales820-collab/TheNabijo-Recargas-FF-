@@ -2,6 +2,7 @@
    Never intercept authentication, player lookup, quotes, or payments. */
 (()=>{
  'use strict';
+ if(window.parent&&window.parent!==window){try{if(new URL(location.href).searchParams.get('tn_embed')==='1'&&window.parent.TNFastCatalog){window.TNFastCatalog=window.parent.TNFastCatalog;return}}catch{}}
  const endpoints=new Set(['/api/catalog','/api/game-catalog?game=super-sus','/api/game-catalog?game=roblox','/api/blood-strike-catalog']);
  const ttl=45_000, prefix='tn:public-catalog:v1:', pending=new Map(), memory=new Map();
  const now=()=>Date.now();

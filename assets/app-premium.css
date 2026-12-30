@@ -57,3 +57,33 @@ html[data-tn-app] .price,html[data-tn-app] #catalogo .price {font-variant-numeri
  html[data-tn-app] article.product,
  html[data-tn-app] button{transition:none!important;}
 }
+
+/* Persistent isolated game viewport. The home document is never rebuilt. */
+#tn-game-shell-host {
+ position:fixed;inset:0;z-index:2147483000;width:100%;height:100%;height:100dvh;
+ background:#101626;visibility:hidden;pointer-events:none;overflow:hidden;
+}
+#tn-game-shell-host.is-active {visibility:visible;pointer-events:auto}
+#tn-game-shell-host .tn-game-shell-frame {
+ position:absolute;inset:0;width:100%;height:100%;border:0;visibility:hidden;pointer-events:none;background:#101626
+}
+#tn-game-shell-host .tn-game-shell-frame.is-active {visibility:visible;pointer-events:auto}
+html[data-tn-shell-active],html[data-tn-shell-active] body {overflow:hidden!important;overscroll-behavior:none}
+.tn-game-shell-loading {
+ position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;
+ background:radial-gradient(ellipse at 50% 30%,#263a59,#121827 65%);color:#f8f4e8;text-align:center;font:500 15px system-ui;padding:24px
+}
+.tn-game-shell-loading[hidden]{display:none!important}
+.tn-game-shell-loading strong{font-size:28px;font-weight:850;color:#ffe4a0}
+.tn-game-shell-loading button,.tn-game-shell-loading a {
+ border:1px solid #b8985a;border-radius:14px;padding:10px 18px;color:#ffe3a2;background:#1a2840;font:600 13px system-ui;text-decoration:none;cursor:pointer
+}
+.tn-game-shell-spinner{width:36px;height:36px;border:3px solid #e8bf6840;border-top-color:#ffe2a2;border-radius:50%;animation:tn-shell-spin .7s linear infinite}
+@keyframes tn-shell-spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.tn-game-shell-spinner{animation:none}}
+html[data-tn-game-frame]:not([data-tn-frame-active]) #tn-newyear-confetti *,
+html[data-tn-game-frame]:not([data-tn-frame-active]) #tn-newyear-confetti::before,
+html[data-tn-game-frame]:not([data-tn-frame-active]) #tn-newyear-confetti::after,
+html[data-tn-shell-active] > body > #tn-newyear-confetti *,
+html[data-tn-shell-active] > body > #tn-newyear-confetti::before,
+html[data-tn-shell-active] > body > #tn-newyear-confetti::after {animation-play-state:paused!important}

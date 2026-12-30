@@ -288,7 +288,7 @@ function walletOption(o,label='PAGAR CON SALDO DE MI BILLETERA'){
       if(e.code==='INSUFFICIENT_BALANCE'&&Number.isSafeInteger(e.missingCent)&&e.missingCent>0){
         show('No tienes saldo suficiente para esta compra.');
         const box=node('div',undefined,'yp-summary');box.append(node('p','Saldo disponible: S/ '+(e.balanceCent/100).toFixed(2)),node('p','Te falta'),node('strong','S/ '+(e.missingCent/100).toFixed(2)));section.append(box);
-        const go=node('button','RECARGAR SALDO POR YAPE','yp-primary');go.type='button';go.onclick=()=>{location.href='/billetera.html?recargar=1&faltante='+encodeURIComponent(e.missingCent)};section.append(go,node('p','La recarga se acredita después de la revisión. Después podrás volver a la tienda y completar tu compra con saldo.'));
+        const go=node('button','RECARGAR SALDO POR YAPE','yp-primary');go.type='button';go.onclick=()=>{(window.TNGameFrame?.navigateTop||((url)=>{location.href=url}))('/billetera.html?recargar=1&faltante='+encodeURIComponent(e.missingCent))};section.append(go,node('p','La recarga se acredita después de la revisión. Después podrás volver a la tienda y completar tu compra con saldo.'));
         const back=node('button','VOLVER AL PAGO','yp-wallet');back.type='button';back.onclick=()=>{render(o)};section.append(back);cancelOrderOption(o);
       }else{msg.classList.remove('yp-wait-feedback');securityMessage(msg,e);button.disabled=false}
     }}
@@ -467,3 +467,4 @@ pay.onclick=async()=>{
   await startCheckout();
 };
 })();
+
