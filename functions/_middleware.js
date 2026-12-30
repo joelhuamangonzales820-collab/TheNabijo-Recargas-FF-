@@ -1,3 +1,4 @@
+import {prepareTransactionalMail,drainTransactionalMail} from './_lib/transactional-mail.js';
 import {withSiteSnow} from './_lib/site-snow.js';
 import {closedSession} from './_lib/account-closure.js';
 import {maintenanceEnabled} from './_lib/maintenance.js';
@@ -7,20 +8,32 @@ const page="<!doctype html><html lang=\"es\"><meta charset=\"utf-8\"><meta name=
 export async function onRequest(context){
  const {request,env,next}=context;
  const path=new URL(request.url).pathname,method=request.method;
+ // Only ledger/payment routes and the existing external monitor wake the mail
+ // queue. Ignore failures: receipts must never prevent a payment or delivery.
+ const notifyPaths=new Set(['/api/yape/orders','/api/yape/webhook','/api/binance','/api/ciru-sync','/api/ciru','/api/auth/me']);
+ const notify=notifyPaths.has(path)&&(method==='POST'||path==='/api/auth/me'||path==='/api/yape/orders');
+ const proceed=async()=>{
+  let ready=false;
+  if(notify)try{ready=await prepareTransactionalMail(env)}catch{}
+  const response=await next();
+  if(ready&&typeof context.waitUntil==='function')context.waitUntil(drainTransactionalMail(env).catch(()=>{}));
+  return response;
+ };
+
  // Reject cross-site browser mutations. External payment and cron webhooks use their own secrets.
  if(path.startsWith('/api/')&&!['GET','HEAD','OPTIONS'].includes(method)&&request.headers.get('Sec-Fetch-Site')==='cross-site'&&!['/api/yape/webhook','/api/ciru-sync'].includes(path))return Response.json({error:'Solicitud de otro sitio no autorizada'},{status:403,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
  // Public static assets do not need database checks; all HTML and transaction APIs remain gated.
  if((method==='GET'||method==='HEAD')&&path.startsWith('/assets/'))return next();
  // Preserve the login flow and authenticated payment notifications.
- if((method==='GET'&&['/api/auth/login','/api/auth/callback','/assets/thenabijo-christmas-icon.png'].includes(path))||(method==='POST'&&['/api/auth/logout','/api/yape/webhook','/api/ciru-sync'].includes(path)))return next();
- if(path.startsWith('/api/')&&path!=='/api/auth/delete-account'){
+ if((method==='GET'&&['/api/auth/login','/api/auth/callback','/assets/thenabijo-christmas-icon.png'].includes(path))||(method==='POST'&&['/api/auth/logout','/api/yape/webhook','/api/ciru-sync'].includes(path)))return proceed();
+ if(path.startsWith('/api/')&&!['/api/auth/delete-account','/api/auth/password-login','/api/auth/email-send','/api/auth/email-verify','/api/auth/email-complete','/api/auth/mfa-login'].includes(path)){
   try{if(await closedSession(request,env))return Response.json(path==='/api/auth/me'?{authenticated:false}:{error:'Sesión no disponible. Inicia sesión nuevamente.'},{status:path==='/api/auth/me'?200:401,headers:{'Cache-Control':'no-store'}})}
   catch{return Response.json({error:'No se pudo comprobar la sesión.'},{status:503,headers:{'Cache-Control':'no-store'}})}
  }
  let active,unavailable=false;
  try{active=await maintenanceEnabled(env.DB)}catch{active=true;unavailable=true;}
  if(!active||await ownerSession(request,env)){
-  const response=await next();
+  const response=await proceed();
   if(response.headers.get('Content-Type')?.includes('text/html')){
    const copy=new Response(response.body,response);copy.headers.set('Cache-Control','private, no-store, max-age=0');copy.headers.set('X-Frame-Options','DENY');copy.headers.set('X-Content-Type-Options','nosniff');if(path!=='/'&&path!=='/index.html')copy.headers.set('X-Robots-Tag','noindex, nofollow');if(!copy.headers.has('Referrer-Policy'))copy.headers.set('Referrer-Policy','strict-origin-when-cross-origin');return withSiteSnow(request,copy);
   }

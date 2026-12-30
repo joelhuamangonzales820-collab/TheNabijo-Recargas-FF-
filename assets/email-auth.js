@@ -1,5 +1,5 @@
 (()=>{'use strict';
- const $=id=>document.getElementById(id),params=new URLSearchParams(location.search),mode=['login','register','reset','setup'].includes(params.get('mode'))?params.get('mode'):'login';
+ const $=id=>document.getElementById(id),params=new URLSearchParams(location.search),mode=['login','register','reset','setup','second-step'].includes(params.get('mode'))?params.get('mode'):'login';
  let purpose=mode,email='',ticket='',busy=false,cooldownUntil=0,timer;
  const status=(message,error=false)=>{$('auth-status').textContent=message;$('auth-status').dataset.error=String(error)};
  const call=async(action,body)=>{
@@ -16,7 +16,11 @@
  const header=(title,description)=>{$('auth-title').textContent=title;$('auth-description').textContent=description};
  function footer(text,label,href){const target=$('footer-link');target.replaceChildren(document.createTextNode(text+' '));const a=document.createElement('a');a.textContent=label;a.href=href;target.append(a)}
  for(const b of document.querySelectorAll('[data-password]'))b.onclick=()=>{const input=$(b.dataset.password),visible=input.type==='text';input.type=visible?'password':'text';b.textContent=visible?'Mostrar':'Ocultar';b.setAttribute('aria-label',visible?'Mostrar contraseña':'Ocultar contraseña')};
- if(mode==='login'){
+ if(mode==='second-step'){
+  $('auth-tabs').hidden=true;$('google-section').hidden=true;$('second-step-form').hidden=false;
+  header('Verificación en dos pasos','Confirma tu identidad antes de acceder a tu cuenta.');
+  $('second-step-code').focus();
+ }else if(mode==='login'){
   $('tab-login').setAttribute('aria-current','page');$('password-login').hidden=false;
   footer('¿Todavía no tienes cuenta?','Regístrate','/acceso.html?mode=register');
  }else{
@@ -41,8 +45,9 @@
   }
  }
  $('password-login').onsubmit=e=>{e.preventDefault();handle(async()=>{
-  status('Comprobando tus datos…');await call('password-login',{identifier:$('identifier').value,password:$('login-password').value});$('login-password').value='';location.replace('/');
+  status('Comprobando tus datos…');const j=await call('password-login',{identifier:$('identifier').value,password:$('login-password').value});$('login-password').value='';location.replace(j.twoStepRequired?'/acceso.html?mode=second-step':'/');
  })};
+ $('second-step-form').onsubmit=e=>{e.preventDefault();handle(async()=>{status('Comprobando el código…');await call('mfa-login',{code:$('second-step-code').value});$('second-step-code').value='';location.replace('/')})};
  async function deliver(){
   status('Solicitando código…');const j=await call('email-send',{email,purpose});step(2);status(j.message);startCooldown();
  }

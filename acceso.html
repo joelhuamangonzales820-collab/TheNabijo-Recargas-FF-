@@ -5,7 +5,7 @@
 <meta name="robots" content="noindex,nofollow"><title>Acceso seguro · TheNabijoStore</title>
 <link rel="icon" type="image/webp" href="/assets/thenabijo-christmas-gamer.webp?v=1">
 <link rel="stylesheet" href="/assets/email-auth.css?v=1">
-<script defer src="/assets/email-auth.js?v=1"></script>
+<script defer src="/assets/email-auth.js?v=2"></script>
 </head>
 <body>
 <header class="auth-header"><a href="/" class="auth-brand"><img src="/assets/thenabijo-christmas-gamer.webp?v=1" alt="" width="44" height="44"><span>TheNabijoStore</span></a><a class="auth-back" href="/">‹ Volver a la tienda</a></header>
@@ -22,6 +22,12 @@
    <label for="login-password">Contraseña</label><div class="password-wrap"><input id="login-password" type="password" autocomplete="current-password" required maxlength="128" placeholder="Tu contraseña"><button type="button" class="reveal" data-password="login-password" aria-label="Mostrar contraseña">Mostrar</button></div>
    <a class="auth-text-link" href="/acceso.html?mode=reset">¿Olvidaste tu contraseña?</a>
    <button class="gold" type="submit">Iniciar sesión</button>
+  </form>
+  <form id="second-step-form" hidden>
+   <label for="second-step-code">Código de tu aplicación de autenticación</label><input id="second-step-code" autocomplete="one-time-code" maxlength="32" required placeholder="6 dígitos o código de recuperación">
+   <p class="auth-note">Abre tu aplicación de autenticación. Si perdiste el acceso, usa uno de tus códigos de recuperación guardados.</p>
+   <button type="submit" class="gold">Verificar e ingresar</button>
+   <a class="auth-text-link" href="/acceso.html?mode=login">Volver a iniciar sesión</a>
   </form>
   <div id="code-flow" hidden>
    <form id="send-form">

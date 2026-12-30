@@ -4,6 +4,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {emailAuthRoute,ensureEmailAuth,resolveGoogleIdentity} from '../functions/_lib/email-auth.js';
 import {registerAccount} from '../functions/_lib/customer-profile.js';
 import {validPasswordSession} from '../functions/_lib/account-closure.js';
+import {base32,totp,validSecondFactor,issueTwoStepLogin,finishTwoStepLogin,stampDisabledTwoStep} from '../functions/_lib/two-step.js';
 import {isOwner,hasAdminAccess} from '../functions/_lib/admin-access.js';
 function fixture(){
  const sql=new DatabaseSync(':memory:');
@@ -17,7 +18,7 @@ function fixture(){
 const domain='https://thenabijostore.com';
 async function call(env,action,b,session=null,origin=domain){
  const r=new Request(domain+'/api/auth/'+action,{method:b?'POST':'GET',headers:b?{'Content-Type':'application/json','Origin':origin,'CF-Connecting-IP':'192.0.2.10'}:{},body:b?JSON.stringify(b):undefined});
- const response=await emailAuthRoute(r,env,action,session,{sessionResponse:async u=>Response.json({ok:true,session:u})});
+ const response=await emailAuthRoute(r,env,action,session,{sessionResponse:async u=>Response.json({ok:true,session:u}),refreshSession:async (u,data)=>Response.json({...data,session:u})});
  return {status:response.status,...await response.json()};
 }
 async function withMail(fn){
@@ -87,4 +88,41 @@ test('expired codes, five attempts, wrong origin, unknown reset, sensitive admin
  const email3='third@example.test',ticket=await codeTicket(env,mails,email3,'register');
  assert.equal((await call(env,'email-complete',{email:email3,purpose:'register',alias:'taken',password:'secure pass 1234',ticket})).status,409);
  assert.equal((await call(env,'email-complete',{email:email3,purpose:'register',alias:'Different',password:'secure pass 1234',ticket})).status,200);
+}));
+
+test('authenticated password change rotates old sessions and TOTP is optional, replay resistant, recoverable, and preserves account identity',async()=>withMail(async mails=>{
+ const {env,sql}=fixture(),email='mfa@example.test',pass='strong original password',next='new strong password';
+ const ticket=await codeTicket(env,mails,email,'register');
+ const created=await call(env,'email-complete',{email,purpose:'register',ticket,alias:'Secure player',password:pass});
+ const old=created.session,uid=old.sub;
+ assert.equal((await call(env,'password-change',{currentPassword:'wrong password',password:next},old)).status,403);
+ assert.equal((await call(env,'password-change',{currentPassword:pass,password:next},null)).status,401);
+ const changed=await call(env,'password-change',{currentPassword:pass,password:next},old);
+ assert.equal(changed.status,200,JSON.stringify(changed));assert.equal(await validPasswordSession(env.DB,old),false);assert.equal(await validPasswordSession(env.DB,changed.session),true);
+ assert.equal((await call(env,'password-login',{identifier:email,password:pass})).status,401);
+ const session=changed.session;
+ assert.equal(await totp(base32(new TextEncoder().encode('12345678901234567890')),1),'287082');
+ assert.equal((await call(env,'mfa-begin',{currentPassword:'wrong password'},session)).status,403);
+ const setup=await call(env,'mfa-begin',{currentPassword:next},session);assert.equal(setup.status,200);assert.match(setup.secret,/^[A-Z2-7]{32}$/);
+ assert.ok(!sql.prepare('SELECT secret FROM auth_totp_pending').get().secret.includes(setup.secret));
+ const current=Math.floor(Date.now()/30000),code=await totp(setup.secret,current);
+ const enabled=await call(env,'mfa-enable',{currentPassword:next,nonce:setup.nonce,code},session);
+ assert.equal(enabled.status,200,JSON.stringify(enabled));assert.equal(enabled.recoveryCodes.length,8);
+ assert.equal(await validSecondFactor(env.DB,session),false);assert.equal(await validSecondFactor(env.DB,enabled.session),true);
+ const normal=await call(env,'password-login',{identifier:email,password:next});assert.equal(normal.session.sub,uid);assert.equal(await validSecondFactor(env.DB,normal.session),false);
+ const pending=await issueTwoStepLogin(env,normal.session);assert.ok(pending);
+ assert.equal(await finishTwoStepLogin(env,pending,code),null); // enrollment code cannot be replayed
+ const nextCode=await totp(setup.secret,current+1);
+ const signed=await finishTwoStepLogin(env,pending,nextCode);assert.equal(signed.sub,uid);assert.equal(await validSecondFactor(env.DB,signed),true);
+ assert.equal(await finishTwoStepLogin(env,pending,enabled.recoveryCodes[0]),null); // login ticket single-use
+ const google={sub:uid,email,authMethod:'google'},googlePending=await issueTwoStepLogin(env,google);
+ assert.equal(await validSecondFactor(env.DB,google),false);
+ const recovered=await finishTwoStepLogin(env,googlePending,enabled.recoveryCodes[0]);assert.equal(recovered.sub,uid);
+ const another=await issueTwoStepLogin(env,google);assert.equal(await finishTwoStepLogin(env,another,enabled.recoveryCodes[0]),null);
+ assert.ok(!JSON.stringify(sql.prepare('SELECT digest FROM auth_totp_recovery').all()).includes(enabled.recoveryCodes[1].replaceAll('-','')));
+ const disabled=await call(env,'mfa-disable',{currentPassword:next,code:enabled.recoveryCodes[1]},enabled.session);
+ assert.equal(disabled.status,200,JSON.stringify(disabled));assert.equal(await validSecondFactor(env.DB,enabled.session),false);assert.equal(await validSecondFactor(env.DB,session),false);
+ assert.equal(await validSecondFactor(env.DB,disabled.session),true);
+ assert.equal(await issueTwoStepLogin(env,google),null);assert.equal(await validSecondFactor(env.DB,await stampDisabledTwoStep(env.DB,google)),true);
+ assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM customer_accounts').get().n,1);
 }));

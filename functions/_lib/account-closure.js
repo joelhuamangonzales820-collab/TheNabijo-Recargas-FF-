@@ -1,3 +1,4 @@
+import {validSecondFactor} from './two-step.js';
 // Permanent account closure. Keep order/payment records for reconciliation.
 export async function isClosed(db,uid){
  if(!uid||!db)return false;
@@ -14,6 +15,7 @@ export async function closedSession(request,env){
  u=JSON.parse(new TextDecoder().decode(dec(p)));if(typeof u.sub!=='string'||u.exp<=Date.now())return false;
  }catch{return false}
  if(u.authMethod==='password'&&!await validPasswordSession(env.DB,u))return true;
+ if(!await validSecondFactor(env.DB,u))return true;
  return isClosed(env.DB,u.sub);
 }
 export async function closeCustomer(db,uid){
@@ -32,7 +34,7 @@ export async function closeCustomer(db,uid){
  // Prevent an old in-flight login from restoring the account and checkout from opening a new order.
  if(tables.has('customer_accounts'))writes.push(db.prepare("CREATE TRIGGER IF NOT EXISTS closed_customer_no_register BEFORE INSERT ON customer_accounts WHEN EXISTS(SELECT 1 FROM closed_customer_accounts c WHERE c.user_id=NEW.user_id) BEGIN SELECT RAISE(IGNORE); END"));
  if(orders)writes.push(db.prepare("CREATE TRIGGER IF NOT EXISTS closed_customer_no_order BEFORE INSERT ON yape_orders WHEN EXISTS(SELECT 1 FROM closed_customer_accounts c WHERE c.user_id=NEW.user_id) BEGIN SELECT RAISE(IGNORE); END"));
- for(const t of ['customer_emails','customer_profiles','customer_countries','customer_accounts','customer_sex','customer_game_ids','birthday_profiles','birthday_claims','customer_favorites','auth_passwords'])if(tables.has(t))writes.push(db.prepare("DELETE FROM "+t+" WHERE user_id=? AND EXISTS(SELECT 1 FROM closed_customer_accounts WHERE user_id=?)").bind(uid,uid));
+ for(const t of ['customer_emails','customer_profiles','customer_countries','customer_accounts','customer_sex','customer_game_ids','birthday_profiles','birthday_claims','customer_favorites','auth_passwords','auth_totp','auth_totp_pending','auth_totp_recovery','auth_totp_login','auth_totp_limits'])if(tables.has(t))writes.push(db.prepare("DELETE FROM "+t+" WHERE user_id=? AND EXISTS(SELECT 1 FROM closed_customer_accounts WHERE user_id=?)").bind(uid,uid));
  await db.batch(writes);
  return isClosed(db,uid);
 }
