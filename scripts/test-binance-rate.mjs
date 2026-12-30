@@ -20,7 +20,7 @@ test('rejects stale rates and wrong currency',()=>{
 test('every game uses the shared estimate; price display does not change integer cents or payment formula',()=>{
  for(const f of ['index.html','roblox.html','super-sus.html','blood-strike.html']){
   const html=readFileSync(new URL('../'+f,import.meta.url),'utf8');
-  assert.ok(html.includes('/assets/usdt-prices-v3.js?v=1'));assert.ok(html.includes('data-usdt-note'));
+  assert.ok(html.includes('/assets/usdt-prices-v3.js?v=20261230-shell'));assert.ok(html.includes('data-usdt-note'));
  }
  const checkoutUI=readFileSync(new URL('../assets/yape-checkout.js',import.meta.url),'utf8');
  assert.ok(checkoutUI.includes('TNPrice.set(totalPrice,o.cents)'));

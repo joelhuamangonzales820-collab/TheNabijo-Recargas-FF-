@@ -22,7 +22,7 @@ test('country table can be added to existing accounts, saved independently and e
 const html=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
 test('country UI included once on home, profile and each game; payment files untouched by new entrypoints',()=>{
  for(const p of ['index.html','perfil.html','blood-strike.html','super-sus.html','roblox.html','mobile-legends.html']){
-  const s=html(p);assert.equal(s.split('/assets/usdt-prices-v3.js?v=1').length,2,p);assert.equal(s.split('/assets/usdt-prices-v2.css?v=1').length,2,p);
+  const s=html(p);assert.equal(s.split('/assets/usdt-prices-v3.js?v='+(p==='perfil.html'?'1':'20261230-shell')).length,2,p);assert.equal(s.split('/assets/usdt-prices-v2.css?v=1').length,2,p);
  }
  assert.match(html('functions/api/auth/[action].js'),/action==='country'/);
  assert.match(html('functions/_lib/account-closure.js'),/'customer_countries','customer_accounts'/);
@@ -33,7 +33,7 @@ function setup({country='MX',authenticated=true,fail=false}={}){
   let text='',children=[];
   return {dataset:{},value:'',className:'',events:{},setAttribute(){},addEventListener(n,f){this.events[n]=f},querySelector(q){return children.find(c=>q.endsWith('.'+c.className))||null},append(...items){for(const x of items){children.push(x);x.remove=()=>{children=children.filter(c=>c!==x)}}},prepend(...items){children.unshift(...items)},get children(){return children},get textContent(){return text},set textContent(v){text=v;children=[]}};
  }
- const main=el(),window={},writes=[],memory={};
+ const events=[];const main=el(),window={dispatchEvent:e=>events.push(e.type)},writes=[],memory={};
  let count=0;
  const document={querySelectorAll(q){return q==='[data-usdt-cents]'?prices:[]},getElementById(){return null},querySelector(q){return q==='main'?main:null},createElement:el,addEventListener(n,f){hooks[n]=f}};
  const fetch=async(url,opt)=>{
@@ -45,9 +45,9 @@ function setup({country='MX',authenticated=true,fail=false}={}){
   if(url==='/api/international-rates'){count++;return {ok:!fail,json:async()=>({base:'PEN',margin:.03,rates:{MXN:{rate:5,date},COP:{rate:1000,date},USD:{rate:.28,date},EUR:{rate:.25,date}}})}}
   throw Error('unexpected fetch '+url);
  };
- vm.runInNewContext(html('assets/usdt-prices-v3.js'),{window,document,fetch,sessionStorage:{getItem:k=>memory[k],setItem:(k,v)=>memory[k]=v},setInterval(){}});
+ vm.runInNewContext(html('assets/usdt-prices-v3.js'),{window,document,fetch,Event,sessionStorage:{getItem:k=>memory[k],setItem:(k,v)=>memory[k]=v},setInterval(){}});
  const price=el();prices.push(price);window.TNPrice.set(price,1000,'S/ 10.00');hooks.DOMContentLoaded();
- return {main,price,window,writes,memory,selection:main.children[0].children[0].children[1],count:()=>count};
+ return {main,price,window,writes,memory,events,selection:main.children[0].children[0].children[1],count:()=>count};
 }
 const tick=()=>new Promise(r=>setImmediate(r));
 test('authenticated country persists, estimates update, soles and USDT remain unchanged',async()=>{
@@ -61,9 +61,9 @@ test('authenticated country persists, estimates update, soles and USDT remain un
  window.TNPrice.set(price,null,'No disponible');assert.equal(price.children.length,0);
 });
 test('guest preview never writes account; unavailable rates leave PEN and USDT intact',async()=>{
- const {price,selection,writes}=setup({authenticated:false,fail:true});await tick();
+ const {price,selection,writes,events}=setup({authenticated:false,fail:true});await tick();
  selection.value='MX';await selection.events.change();await tick();
- assert.deepEqual(writes,[]);assert.equal(price.querySelector('.tn-local-price'),null);assert.equal(price.textContent,'S/ 10.00');assert.match(price.querySelector('.tn-usdt-price').textContent,/USDT/);
+ assert.deepEqual(writes,[]);assert.deepEqual(events,['tn-country-changed']);assert.equal(price.querySelector('.tn-local-price'),null);assert.equal(price.textContent,'S/ 10.00');assert.match(price.querySelector('.tn-usdt-price').textContent,/USDT/);
 });
 
 test('Italy is saved and displays an estimated EUR amount without changing PEN',async()=>{

@@ -110,7 +110,7 @@ test('adaptive two-column card and side-by-side payment actions are present and 
  assert.match(script,/\.yp-yape-qr-col \.yp-qr\{display:block;width:min\(100%,144px\)/);
  assert.match(script,/\.yp-yape-actions\{display:grid;grid-template-columns:minmax\(0,1\.25fr\) minmax\(0,1fr\)/);
  for(const page of ['index.html','roblox.html','super-sus.html','blood-strike.html','mobile-legends.html']){
-  const html=readFileSync(new URL('../'+page,import.meta.url),'utf8'); assert.ok(html.includes('yape-checkout.js?v=20261227-bank-logos')); assert.ok(html.indexOf('order-progress.js?v=20261226-progress')>=0&&html.indexOf('order-progress.js?v=20261226-progress')<html.indexOf('yape-checkout.js'));
+  const html=readFileSync(new URL('../'+page,import.meta.url),'utf8'); assert.ok(html.includes('yape-checkout.js?v='+(page==='index.html'?'20261227-bank-logos':'20261230-shell'))); assert.ok(html.indexOf('order-progress.js?v=20261226-progress')>=0&&html.indexOf('order-progress.js?v=20261226-progress')<html.indexOf('yape-checkout.js'));
  }
 });
 
