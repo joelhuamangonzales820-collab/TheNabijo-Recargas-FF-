@@ -13,6 +13,7 @@ export async function closedSession(request,env){
  if(rest.length||!await crypto.subtle.verify('HMAC',key,dec(h),enc.encode(p)))return false;
  u=JSON.parse(new TextDecoder().decode(dec(p)));if(typeof u.sub!=='string'||u.exp<=Date.now())return false;
  }catch{return false}
+ if(u.authMethod==='password'&&!await validPasswordSession(env.DB,u))return true;
  return isClosed(env.DB,u.sub);
 }
 export async function closeCustomer(db,uid){
@@ -31,7 +32,16 @@ export async function closeCustomer(db,uid){
  // Prevent an old in-flight login from restoring the account and checkout from opening a new order.
  if(tables.has('customer_accounts'))writes.push(db.prepare("CREATE TRIGGER IF NOT EXISTS closed_customer_no_register BEFORE INSERT ON customer_accounts WHEN EXISTS(SELECT 1 FROM closed_customer_accounts c WHERE c.user_id=NEW.user_id) BEGIN SELECT RAISE(IGNORE); END"));
  if(orders)writes.push(db.prepare("CREATE TRIGGER IF NOT EXISTS closed_customer_no_order BEFORE INSERT ON yape_orders WHEN EXISTS(SELECT 1 FROM closed_customer_accounts c WHERE c.user_id=NEW.user_id) BEGIN SELECT RAISE(IGNORE); END"));
- for(const t of ['customer_emails','customer_profiles','customer_countries','customer_accounts','customer_sex','customer_game_ids','birthday_profiles','birthday_claims','customer_favorites'])if(tables.has(t))writes.push(db.prepare("DELETE FROM "+t+" WHERE user_id=? AND EXISTS(SELECT 1 FROM closed_customer_accounts WHERE user_id=?)").bind(uid,uid));
+ for(const t of ['customer_emails','customer_profiles','customer_countries','customer_accounts','customer_sex','customer_game_ids','birthday_profiles','birthday_claims','customer_favorites','auth_passwords'])if(tables.has(t))writes.push(db.prepare("DELETE FROM "+t+" WHERE user_id=? AND EXISTS(SELECT 1 FROM closed_customer_accounts WHERE user_id=?)").bind(uid,uid));
  await db.batch(writes);
  return isClosed(db,uid);
+}
+
+
+// A password reset rotates the credential version and invalidates older password sessions.
+export async function validPasswordSession(db,u){
+ if(u?.authMethod!=='password')return true;
+ if(typeof u.credentialVersion!=='string'||!u.sub||typeof u.email!=='string')return false;
+ const row=await db.prepare('SELECT p.version,p.email_key,em.email FROM auth_passwords p JOIN customer_emails em ON em.user_id=p.user_id WHERE p.user_id=?').bind(u.sub).first();
+ return !!row&&row.version===u.credentialVersion&&row.email_key===u.email.trim().toLowerCase()&&row.email_key===row.email.trim().toLowerCase();
 }

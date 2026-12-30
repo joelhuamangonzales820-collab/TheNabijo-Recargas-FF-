@@ -1,0 +1,48 @@
+:root{color-scheme:dark;font:15px system-ui,-apple-system,BlinkMacSystemFont,sans-serif;color:#f4f4f6;background:#090b10}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 15% 0,#3b2c1555,transparent 48%),radial-gradient(ellipse at 100% 20%,#223a5144,transparent 45%),#090b10}
+.auth-header{max-width:1120px;margin:auto;padding:20px 24px;display:flex;align-items:center;justify-content:space-between;gap:12px;border-bottom:1px solid #ffffff12}
+.auth-brand{display:flex;align-items:center;gap:10px;text-decoration:none;color:#f2ce73;font-weight:850;font-size:19px;white-space:nowrap}
+.auth-brand img{border-radius:12px;object-fit:cover;border:1px solid #d4b45c77}
+.auth-back{color:#d6dce6;text-decoration:none;font-weight:650;font-size:13px}
+main{max-width:490px;margin:auto;padding:30px 15px 40px}
+.auth-card{border-radius:25px;background:linear-gradient(155deg,#1b202a,#11151c);border:1px solid #b48d4855;padding:25px;box-shadow:0 24px 55px #0009,inset 0 1px 0 #ffffff11}
+.auth-tabs{display:flex;gap:4px;background:#0b0e15;padding:4px;border:1px solid #3a414e;border-radius:13px;margin-bottom:23px}
+.auth-tabs a{flex:1;text-align:center;padding:11px 5px;border-radius:9px;color:#c2ccda;font-size:14px;font-weight:750;text-decoration:none}
+.auth-tabs a[aria-current="page"]{background:#3b3120;color:#ffe19a;box-shadow:inset 0 1px 0 #d6b56155}
+h1{font-size:28px;letter-spacing:-.04em;color:#f8d87e;margin:0 0 7px}
+#auth-description{margin:0 0 21px;color:#c7ced9;line-height:1.5}
+form{display:grid;gap:10px}
+label{color:#e4e7ed;font-weight:700;margin-top:4px;font-size:14px}
+input{width:100%;min-height:48px;outline:0;border:1px solid #4c5565;background:#0e121a;color:#fff;border-radius:12px;padding:12px 13px;font:inherit}
+input:focus{border-color:#e9be61;box-shadow:0 0 0 3px #e9be612b}
+input::placeholder{color:#8f9aaa}
+button,a{touch-action:manipulation}
+button{font:700 14px system-ui;cursor:pointer}
+button:disabled{opacity:.50;cursor:not-allowed}
+.gold{width:100%;min-height:49px;padding:12px;border:1px solid #ffe6a4;background:linear-gradient(135deg,#ffebad,#e4b74a 60%,#b88025);border-radius:13px;color:#231908;box-shadow:0 3px 0 #835b16,0 8px 20px #0005;margin-top:7px}
+.gold:active{transform:translateY(2px);box-shadow:0 1px 0 #835b16}
+.password-wrap{position:relative}
+.password-wrap input{padding-right:80px}
+.reveal{position:absolute;right:9px;top:50%;transform:translateY(-50%);background:none;color:#eaca7f;border:0;font-size:12px;padding:7px}
+.auth-text-link{text-align:right;font-size:13px;color:#f4d382;text-decoration:none;margin:4px 0}
+.auth-note{font-size:13px;color:#aeb9c9;line-height:1.5;margin:2px 0}
+.auth-help{text-align:center;font-size:13px;color:#9caabd;line-height:1.6}
+.auth-help a,.auth-footer a{color:#f4d382;font-weight:700}
+#auth-status{min-height:0;margin:14px 0 0;color:#f4d382;font-size:14px;line-height:1.4;overflow-wrap:anywhere}
+#auth-status:empty{margin:0}
+#auth-status[data-error="true"]{color:#ffb8b8}
+#code{text-align:center;letter-spacing:8px;font-size:21px;font-weight:800}
+.auth-inline{display:flex;justify-content:space-between;gap:7px}
+.auth-inline button,.auth-secondary{background:none;border:0;color:#f3d281;padding:12px 3px}
+.auth-verified{border:1px solid #387b53;border-radius:12px;padding:11px;color:#a4efbc;background:#18372b;font-size:14px;font-weight:750}
+.auth-verified span{margin-right:6px}
+#alias-wrap{display:grid;gap:10px}
+.separator{display:flex;align-items:center;gap:13px;color:#9ba6b7;margin:20px 0 14px;font-size:12px}
+.separator::before,.separator::after{content:"";height:1px;background:#ffffff1c;flex:1}
+.google-button{display:flex;justify-content:center;align-items:center;gap:12px;min-height:48px;border-radius:12px;text-decoration:none;background:#f5f6f8;border:1px solid #fff;color:#182131;font-weight:750}
+.google-button svg{width:21px;height:21px}
+.auth-footer{text-align:center;margin-top:16px}
+a:focus-visible,button:focus-visible{outline:2px solid #f7d783;outline-offset:3px}
+@media(max-width:420px){.auth-header{padding:14px 12px}.auth-brand{font-size:16px;gap:7px}.auth-brand img{width:34px;height:34px}.auth-back{font-size:11px}main{padding-top:21px}.auth-card{padding:20px}}
