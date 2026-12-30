@@ -21,7 +21,7 @@
   if(valid(cents)){el.dataset.usdtCents=String(cents);el.dataset.usdtUnit=unit?'1':'0';redraw(el)}
   else{delete el.dataset.usdtCents;delete el.dataset.usdtUnit;el.querySelector(':scope > .tn-usdt-price')?.remove();el.querySelector(':scope > .tn-local-price')?.remove()}
  }
- window.TNPrice={set};
+ window.TNPrice={set,reloadCountry:()=>loadCountry()};
  async function refresh(){
   try{
    const r=await fetch('/api/binance-rate',{cache:'no-store'}),data=await r.json();
@@ -92,12 +92,12 @@
     const r=await fetch('/api/auth/country',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({country:code}),cache:'no-store'});
     const j=await r.json();
     if(!r.ok||j.country!==code)throw Error(j.error||'No se pudo guardar');
-    savedCountry=code;setCountry(code);saveStatus.textContent='País guardado en tu cuenta.';
+    savedCountry=code;setCountry(code);saveStatus.textContent='País guardado en tu cuenta.';window.dispatchEvent(new Event('tn-country-changed'));
    }catch{selection.value=savedCountry||'';saveStatus.textContent='No se pudo guardar. Inténtalo nuevamente.'}
    finally{selection.disabled=false}
   }else{
    try{sessionStorage.setItem('tn-country-preview',code)}catch{}
-   setCountry(code);saveStatus.textContent='Vista temporal. Inicia sesión para guardar tu país.';
+   setCountry(code);saveStatus.textContent='Vista temporal. Inicia sesión para guardar tu país.';window.dispatchEvent(new Event('tn-country-changed'));
   }
  }
  async function initCountry(){
@@ -117,6 +117,11 @@
   const anchor=profile?.querySelector('#sex-box');
   if(anchor)anchor.before(box);else main.prepend(box);
   selection.addEventListener('change',chooseCountry);
+  await loadCountry();
+ }
+ async function loadCountry(){
+  if(!selection||selection.disabled&&accountState!=='loading')return;
+  selection.disabled=true;
   try{
    const r=await fetch('/api/auth/country',{cache:'no-store'}),j=await r.json();
    if(!r.ok||typeof j.authenticated!=='boolean')throw Error('unavailable');
@@ -124,7 +129,7 @@
    savedCountry=countryByCode(j.country)?.[0]||null;
    selection.value=accountState==='authenticated'?(savedCountry||''):previewCountry();
    setCountry(selection.value||'PE');
-   if(accountState==='authenticated'&&!savedCountry)saveStatus.textContent='Elige tu país para guardar tus precios preferidos.';
+   saveStatus.textContent=accountState==='authenticated'&&!savedCountry?'Elige tu país para guardar tus precios preferidos.':'';
   }catch{
    accountState='unavailable';selection.value=previewCountry();setCountry(selection.value);
    saveStatus.textContent='No se pudo comprobar la cuenta. La selección será temporal.';
@@ -138,3 +143,4 @@
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()});
  }
 })();
+

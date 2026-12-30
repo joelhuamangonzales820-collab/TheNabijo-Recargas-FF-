@@ -92,14 +92,14 @@
    (p.kind==='recharge'?grid:passes).append(card);
   }
  }
- async function load(){
-  retry.hidden=true;grid.replaceChildren();passes.replaceChildren();status.textContent='Consultando catálogo Global…';passesStatus.textContent='Consultando pases…';
+ let catalogBusy=false;async function load(force=false){
+  if(catalogBusy)return;catalogBusy=true;retry.hidden=true;for(const b of [...grid.querySelectorAll('button'),...passes.querySelectorAll('button')])b.disabled=true;status.textContent=force===true?'Actualizando disponibilidad…':'Consultando catálogo Global…';passesStatus.textContent='Consultando pases…';
   try{
-   const r=await (window.TNFastCatalog?.fetch||fetch)('/api/blood-strike-catalog'),j=await r.json();
+   const r=await (window.TNFastCatalog?.fetch||fetch)('/api/blood-strike-catalog',{force:force===true,cache:'no-store'}),j=await r.json();
    if(!r.ok||j.game!=='blood-strike'||j.region!=='GLOBAL'||!Array.isArray(j.products)||j.checkoutEnabled!==false)throw Error('catalog');
    const complete=j.complete===true;render(j.products,complete,complete&&j.salesEnabled===true);
    if(!complete)retry.hidden=false;
-  }catch{status.textContent='Todavía no se pudo confirmar el catálogo Global. Inténtalo más tarde.';passesStatus.textContent='Pases no confirmados.';retry.hidden=false}
+  }catch{grid.replaceChildren();passes.replaceChildren();status.textContent='Todavía no se pudo confirmar el catálogo Global. Inténtalo más tarde.';passesStatus.textContent='Pases no confirmados.';retry.hidden=false}finally{catalogBusy=false}
  }
- retry.addEventListener('click',load);load();
+ window.TNGameRefresh=()=>load(true);retry.addEventListener('click',()=>load(true));load();
 })();

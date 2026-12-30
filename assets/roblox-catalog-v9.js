@@ -35,11 +35,11 @@
  avatar.addEventListener('error',()=>{if(!avatar.src.endsWith('/assets/roblox-icon.svg'))avatar.src='/assets/roblox-icon.svg'});
  const node=(tag,t)=>{const e=document.createElement(tag);if(t!==undefined)e.textContent=t;return e};
  const cart=window.TNGameCart?.create('roblox',grid);
- async function load(){
-  cart?.sync([]);const cartRows=[];grid.replaceChildren();retry.hidden=true;status.textContent='Consultando catálogo…';
+ let catalogBusy=false;async function load(force=false){
+  if(catalogBusy)return;catalogBusy=true;cart?.sync([]);const cartRows=[];for(const b of grid.querySelectorAll('button'))b.disabled=true;retry.hidden=true;status.textContent=force===true?'Actualizando disponibilidad…':'Consultando catálogo…';
   try{
-   const r=await (window.TNFastCatalog?.fetch||fetch)('/api/game-catalog?game=roblox'),j=await r.json();
-   if(!r.ok||!Array.isArray(j.products))throw Error();
+   const r=await (window.TNFastCatalog?.fetch||fetch)('/api/game-catalog?game=roblox',{force:force===true,cache:'no-store'}),j=await r.json();
+   if(!r.ok||!Array.isArray(j.products))throw Error();grid.replaceChildren();
    const rows=j.products.filter(p=>p.region==='GLOBAL'&&Number.isSafeInteger(p.amount)&&p.amount>0).sort((a,b)=>a.amount-b.amount);
    status.textContent=rows.length?rows.length+' paquetes de Robux'+(j.complete?'':' · catálogo parcial')+' · Compra sujeta a verificación y disponibilidad.':'Por ahora no hay paquetes confirmados. No realices pagos.';
    retry.hidden=j.complete&&rows.length>0;
@@ -49,7 +49,7 @@
     const price=node('strong',Number.isSafeInteger(p.cents)&&p.cents>0?'S/ '+(p.cents/100).toFixed(2):'Precio por confirmar');TNPrice.set(price,p.cents);card.append(img,node('h3',p.amount.toLocaleString('en-US')+' Robux'),node('p',p.confirmed===false?'Disponibilidad pendiente':p.available?'Disponible en catálogo':'Disponibilidad pendiente'),price,b);grid.append(card);cartRows.push({id:p.amount,name:p.name||p.amount+' Robux',cents:p.cents,button:b,card});
    }
    cart?.sync(cartRows);
-  }catch{status.textContent='Catálogo temporalmente no disponible. No realices pagos.';retry.hidden=false}
+  }catch{grid.replaceChildren();status.textContent='Catálogo temporalmente no disponible. No realices pagos.';retry.hidden=false}finally{catalogBusy=false}
  }
- retry.onclick=load;load();
+ window.TNGameRefresh=()=>load(true);retry.onclick=()=>load(true);load();
 })();
