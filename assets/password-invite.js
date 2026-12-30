@@ -6,12 +6,7 @@
   try{
    const r=await fetch('/api/auth/password-status',{cache:'no-store'}),j=await r.json();
    if(!r.ok||!j.authenticated||!j.enabled)return;
-   if(profile){
-    profile.hidden=false;
-    const link=document.getElementById('tn-profile-password');
-    link.textContent=j.configured?'Cambiar contraseña':'Crear contraseña';
-    link.href=j.configured?'/acceso.html?mode=reset':'/acceso.html?mode=setup';
-   }
+   if(profile)return; // dedicated security panel handles the authenticated profile
    if(dialog&&!j.configured&&sessionStorage.getItem('tn-password-prompt')!=='dismissed'){
     const later=()=>{sessionStorage.setItem('tn-password-prompt','dismissed');if(dialog.open)dialog.close()};
     document.getElementById('tn-password-later').onclick=later;

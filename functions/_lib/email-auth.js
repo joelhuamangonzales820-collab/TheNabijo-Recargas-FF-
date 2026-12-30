@@ -1,6 +1,7 @@
 import {ensureProfiles,aliasKey,normalizeAlias,validAlias} from './customer-profile.js';
 import {isClosed} from './account-closure.js';
 import {hasAdminAccess} from './admin-access.js';
+import {twoStepState,stampDisabledTwoStep,beginTwoStep,confirmTwoStep,disableTwoStep} from './two-step.js';
 
 const enc=new TextEncoder();
 const hex=b=>Array.from(new Uint8Array(b),x=>x.toString(16).padStart(2,'0')).join('');
@@ -95,9 +96,9 @@ async function send(r,env,b,session){
  const now=Date.now(),id=crypto.randomUUID(),code=randomCode(),digest=await mac(env,'otp\0'+id+'\0'+code);
  const inserted=await db.prepare("INSERT INTO auth_email_challenges(email_key,purpose,id,user_id,code_hash,created_at,expires_at,attempts) VALUES(?,?,?,?,?,?,?,0) ON CONFLICT(email_key,purpose) DO UPDATE SET id=excluded.id,user_id=excluded.user_id,code_hash=excluded.code_hash,created_at=excluded.created_at,expires_at=excluded.expires_at,attempts=0,ticket_hash=NULL,ticket_expires_at=NULL,consumed_nonce=NULL WHERE auth_email_challenges.created_at<=?").bind(email,purpose,id,row.user_id??null,digest,now,now+CODE_MS,now-COOLDOWN).run();
  if(!inserted.meta.changes)return json({error:'Espera un minuto antes de reenviar el código.'},429);
- // Leave a reserve for support and future security notifications on the free plan.
+ // Share the daily mail budget with transaction notices; keep a reserve for the free plan.
  const day=Math.floor(now/86400000);
- if(!await rate(db,'mail:global:'+day,(day+1)*86400000,80)){
+ if(!await rate(db,'mail:global:'+day,(day+1)*86400000,95)){
   await db.prepare("DELETE FROM auth_email_challenges WHERE id=?").bind(id).run();
   return json({error:'Límite diario de correos alcanzado. Inténtalo mañana.'},429);
  }
@@ -190,7 +191,42 @@ export async function resolveGoogleIdentity(db,u){
  const changed=await db.prepare("UPDATE auth_email_identities SET google_sub=? WHERE email_key=? AND google_sub IS NULL AND user_id=? AND EXISTS(SELECT 1 FROM customer_emails WHERE user_id=? AND lower(trim(email))=?)").bind(sub,email,identity.user_id,identity.user_id,email).run();
  return changed.meta.changes===1?identity.user_id:null;
 }
-export const emailAuthActions=new Set(['email-send','email-verify','email-complete','password-login','password-status']);
+async function currentCredential(r,env,session,password){
+ if(!session?.sub||!validPassword(password))return null;
+ const row=await identityByUser(env.DB,session.sub);
+ if(!row||normalizedEmail(row.email)!==normalizedEmail(session.email)||await isClosed(env.DB,row.user_id)||await isPrivileged(env,row))return null;
+ if(!await checkRate(env.DB,r,env,'account-security:'+session.sub,'login'))return null;
+ const cred=await env.DB.prepare('SELECT * FROM auth_passwords WHERE user_id=?').bind(session.sub).first();
+ if(!cred||cred.email_key!==normalizedEmail(row.email)||!same(cred.hash,await passwordHash(env,password,cred.salt)))return null;
+ return cred;
+}
+async function securityRoute(r,env,action,session,b,hooks){
+ if(!session?.sub)return json({error:'Inicia sesión nuevamente.'},401);
+ const credential=await currentCredential(r,env,session,b.currentPassword);
+ if(!credential)return json({error:'Contraseña actual incorrecta o demasiados intentos.'},403);
+ if(action==='password-change'){
+  if(!validPassword(b.password)||b.password===b.currentPassword)return json({error:'Elige una contraseña nueva de al menos 8 caracteres, diferente de la anterior.'},400);
+  const salt=randomHex(24),hash=await passwordHash(env,b.password,salt),version=crypto.randomUUID();
+  const changed=await env.DB.prepare('UPDATE auth_passwords SET salt=?,hash=?,version=?,updated_at=? WHERE user_id=? AND version=?').bind(salt,hash,version,Date.now(),session.sub,credential.version).run();
+  if(changed.meta.changes!==1)return json({error:'La contraseña cambió. Vuelve a iniciar sesión.'},409);
+  return hooks.refreshSession({...session,...(session.authMethod==='password'?{credentialVersion:version}:{})},{ok:true});
+ }
+ if(action==='mfa-begin'){
+  const enrollment=await beginTwoStep(env,session.sub);
+  return enrollment?json({ok:true,...enrollment}):json({error:'No se pudo iniciar la configuración. Comprueba el estado o espera una hora.'},409);
+ }
+ if(action==='mfa-enable'){
+  const result=await confirmTwoStep(env,session.sub,b.nonce,b.code);
+  if(!result)return json({error:'Código incorrecto, vencido o configuración no disponible.'},400);
+  return hooks.refreshSession({...session,mfaVersion:result.version},{ok:true,recoveryCodes:result.recoveryCodes});
+ }
+ if(action==='mfa-disable'){
+  if(!session.mfaVersion||!await disableTwoStep(env,session.sub,session.mfaVersion,b.code))return json({error:'Código incorrecto o demasiados intentos.'},400);
+  return hooks.refreshSession(await stampDisabledTwoStep(env.DB,session),{ok:true});
+ }
+ return json({error:'Ruta no disponible'},404);
+}
+export const emailAuthActions=new Set(['email-send','email-verify','email-complete','password-login','password-status','password-change','mfa-begin','mfa-enable','mfa-disable']);
 export async function emailAuthRoute(r,env,action,session,hooks){
  if(!env.DB)return json({error:'Servicio no disponible'},503);
  await ensureEmailAuth(env.DB);
@@ -199,7 +235,7 @@ export async function emailAuthRoute(r,env,action,session,hooks){
   const row=await identityByUser(env.DB,session.sub);
   const privileged=await isPrivileged(env,row);
   const password=await env.DB.prepare('SELECT email_key FROM auth_passwords WHERE user_id=?').bind(session.sub).first();
-  return json({authenticated:true,enabled:!!env.RESEND_API_KEY&&!privileged,configured:!!row&&password?.email_key===normalizedEmail(row.email),email:row?.email||session.email});
+  return json({authenticated:true,enabled:!!env.RESEND_API_KEY&&!privileged,configured:!!row&&password?.email_key===normalizedEmail(row.email),twoStep:!!await twoStepState(env.DB,session.sub),email:row?.email||session.email});
  }
  if(r.method!=='POST'||r.headers.get('Origin')!==new URL(r.url).origin)return json({error:'Solicitud no autorizada'},403);
  if(!r.headers.get('Content-Type')?.toLowerCase().startsWith('application/json'))return json({error:'Solicitud inválida'},415);
@@ -208,5 +244,6 @@ export async function emailAuthRoute(r,env,action,session,hooks){
  if(action==='email-verify')return verify(r,env,b,session);
  if(action==='email-complete')return complete(env,b,session,hooks);
  if(action==='password-login')return login(r,env,b,hooks);
+ if(['password-change','mfa-begin','mfa-enable','mfa-disable'].includes(action))return securityRoute(r,env,action,session,b,hooks);
  return json({error:'Ruta no disponible'},404);
 }
