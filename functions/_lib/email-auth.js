@@ -155,7 +155,7 @@ async function complete(env,b,session,hooks){
   consume,
   db.prepare("INSERT INTO auth_passwords(user_id,email_key,salt,hash,version,updated_at) SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM auth_email_challenges WHERE id=? AND consumed_nonce=?) AND EXISTS(SELECT 1 FROM customer_emails WHERE user_id=? AND lower(trim(email))=?) ON CONFLICT(user_id) DO UPDATE SET email_key=excluded.email_key,salt=excluded.salt,hash=excluded.hash,version=excluded.version,updated_at=excluded.updated_at").bind(uid,email,salt,hash,version,now,row.id,nonce,uid,email)
  ]);
- return res[1].meta.changes===1?json({ok:true}):badCode();
+ return res[1].meta.changes===1?json({ok:true,...(purpose==='setup'?{next:eligibleRow.alias?'/':'/perfil.html?setup=1'}:{})}):badCode();
 }
 async function login(r,env,b,hooks){
  const id=typeof b.identifier==='string'?b.identifier.trim():'',password=b.password;
@@ -190,6 +190,27 @@ export async function resolveGoogleIdentity(db,u){
  if(identity.google_sub!==null||!identity.user_id.startsWith('local:')||await isClosed(db,identity.user_id))return null;
  const changed=await db.prepare("UPDATE auth_email_identities SET google_sub=? WHERE email_key=? AND google_sub IS NULL AND user_id=? AND EXISTS(SELECT 1 FROM customer_emails WHERE user_id=? AND lower(trim(email))=?)").bind(sub,email,identity.user_id,identity.user_id,email).run();
  return changed.meta.changes===1?identity.user_id:null;
+}
+// Google has already verified the email. A short-lived, restricted OAuth
+// session can create the first password, but cannot access wallet or orders.
+export async function needsGooglePassword(env,u){
+ if(!u?.sub||u.authMethod==='password')return false;
+ const row=await identityByUser(env.DB,u.sub);
+ if(await isPrivileged(env,row||{user_id:u.sub,email:u.email}))return false;
+ if(!row||normalizedEmail(row.email)!==normalizedEmail(u.email))return true;
+ const password=await env.DB.prepare('SELECT email_key FROM auth_passwords WHERE user_id=?').bind(u.sub).first();
+ return password?.email_key!==normalizedEmail(row.email);
+}
+async function setupGooglePassword(env,b,session,hooks){
+ if(!session?.setupOnly||session.authMethod!=='google'||!session.sub)return json({error:'Vuelve a ingresar con Google para completar la configuración.'},401);
+ const row=await identityByUser(env.DB,session.sub),email=normalizedEmail(session.email);
+ if(!row||!validEmail(email)||normalizedEmail(row.email)!==email||await isClosed(env.DB,session.sub)||await isPrivileged(env,row))return json({error:'No se puede configurar esta cuenta. Vuelve a ingresar.'},403);
+ if(!validPassword(b.password))return json({error:'La contraseña debe tener entre 8 y 128 caracteres.'},400);
+ const salt=randomHex(24),hash=await passwordHash(env,b.password,salt),version=crypto.randomUUID();
+ const result=await env.DB.prepare("INSERT INTO auth_passwords(user_id,email_key,salt,hash,version,updated_at) SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM customer_emails WHERE user_id=? AND lower(trim(email))=?) ON CONFLICT(user_id) DO UPDATE SET email_key=excluded.email_key,salt=excluded.salt,hash=excluded.hash,version=excluded.version,updated_at=excluded.updated_at WHERE auth_passwords.email_key<>excluded.email_key").bind(row.user_id,email,salt,hash,version,Date.now(),row.user_id,email).run();
+ if(result.meta.changes!==1)return json({error:'Ya existe una contraseña. Inicia sesión nuevamente con Google o con tu contraseña.'},409);
+ const {setupOnly,...identity}=session;
+ return hooks.refreshSession(identity,{ok:true,next:row.alias?'/':'/perfil.html?setup=1'});
 }
 async function currentCredential(r,env,session,password){
  if(!session?.sub||!validPassword(password))return null;
@@ -226,7 +247,7 @@ async function securityRoute(r,env,action,session,b,hooks){
  }
  return json({error:'Ruta no disponible'},404);
 }
-export const emailAuthActions=new Set(['email-send','email-verify','email-complete','password-login','password-status','password-change','mfa-begin','mfa-enable','mfa-disable']);
+export const emailAuthActions=new Set(['email-send','email-verify','email-complete','password-login','password-status','password-change','mfa-begin','mfa-enable','mfa-disable','google-password-setup']);
 export async function emailAuthRoute(r,env,action,session,hooks){
  if(!env.DB)return json({error:'Servicio no disponible'},503);
  await ensureEmailAuth(env.DB);
@@ -235,11 +256,15 @@ export async function emailAuthRoute(r,env,action,session,hooks){
   const row=await identityByUser(env.DB,session.sub);
   const privileged=await isPrivileged(env,row);
   const password=await env.DB.prepare('SELECT email_key FROM auth_passwords WHERE user_id=?').bind(session.sub).first();
-  return json({authenticated:true,enabled:!!env.RESEND_API_KEY&&!privileged,configured:!!row&&password?.email_key===normalizedEmail(row.email),twoStep:!!await twoStepState(env.DB,session.sub),email:row?.email||session.email});
+  const configured=!!row&&password?.email_key===normalizedEmail(row.email);
+  const required=!privileged&&session.authMethod!=='password'&&!configured;
+  return json({authenticated:true,enabled:!privileged&&(!!env.RESEND_API_KEY||session.setupOnly===true),configured,required,directSetup:session.setupOnly===true,twoStep:!!await twoStepState(env.DB,session.sub),email:row?.email||session.email});
  }
  if(r.method!=='POST'||r.headers.get('Origin')!==new URL(r.url).origin)return json({error:'Solicitud no autorizada'},403);
  if(!r.headers.get('Content-Type')?.toLowerCase().startsWith('application/json'))return json({error:'Solicitud inválida'},415);
  let b;try{const raw=await r.text();if(raw.length>4096)throw Error();b=JSON.parse(raw);if(!b||typeof b!=='object')throw Error()}catch{return json({error:'Solicitud inválida'},400)}
+ if(action==='google-password-setup')return setupGooglePassword(env,b,session,hooks);
+ if(session?.setupOnly)return json({error:'Crea tu contraseña para continuar.'},403);
  if(action==='email-send')return send(r,env,b,session);
  if(action==='email-verify')return verify(r,env,b,session);
  if(action==='email-complete')return complete(env,b,session,hooks);
