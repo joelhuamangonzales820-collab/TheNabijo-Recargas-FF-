@@ -20,7 +20,7 @@ test('rejects stale rates and wrong currency',()=>{
 test('every game uses the shared estimate; price display does not change integer cents or payment formula',()=>{
  for(const f of ['index.html','roblox.html','super-sus.html','blood-strike.html']){
   const html=readFileSync(new URL('../'+f,import.meta.url),'utf8');
-  assert.ok(html.includes('/assets/usdt-prices.js?v=1'));assert.ok(html.includes('data-usdt-note'));
+  assert.ok(html.includes('/assets/usdt-prices.js?v=2-international'));assert.ok(html.includes('data-usdt-note'));
  }
  const checkoutUI=readFileSync(new URL('../assets/yape-checkout.js',import.meta.url),'utf8');
  assert.ok(checkoutUI.includes('TNPrice.set(totalPrice,o.cents)'));
@@ -30,7 +30,7 @@ test('every game uses the shared estimate; price display does not change integer
  assert.ok(checkout.includes('binanceMinor(order.cents,fx.rate)'));
  const code=readFileSync(new URL('../assets/usdt-prices.js',import.meta.url),'utf8');
  const nodes=[];
- function element(){let text='',child=null;return {dataset:{},querySelector(){return child},append(x){child=x;x.remove=()=>{child=null}},get child(){return child},get textContent(){return text},set textContent(v){text=v;child=null}}}
+ function element(){let text='',children=[];return {dataset:{},querySelector(q){return children.find(c=>q.endsWith('.'+c.className))||null},append(x){children.push(x);x.remove=()=>{children=children.filter(c=>c!==x)}},get child(){return children[0]||null},get textContent(){return text},set textContent(v){text=v;children=[]}}}
  const window={},document={querySelectorAll(q){return q==='[data-usdt-cents]'?nodes:[]},createElement:element,addEventListener(){},hidden:false};
  vm.runInNewContext(code,{window,document,fetch:async()=>({ok:true,json:async()=>({rate:3.48,multiplier:1.02})}),setInterval(){}});
  const price=element();nodes.push(price);window.TNPrice.set(price,180,'S/ 1.80');
