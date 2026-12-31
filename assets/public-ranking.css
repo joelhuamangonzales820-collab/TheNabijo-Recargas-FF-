@@ -75,3 +75,41 @@
 #tn-public-ranking-dialog .tn-rank-spend small{display:block;margin:3px 0 0;line-height:1.2}
 #tn-public-ranking-dialog .tn-rank-hero{padding-top:9px;padding-bottom:7px}
 #tn-public-ranking-dialog .tn-rank-top{padding-bottom:5px}
+
+/* Detailed monthly recharge cards: game identity, quick amounts and currency-specific accents. */
+#tn-public-ranking-dialog button.tn-rank-detail-button{justify-content:flex-start;gap:7px;min-height:36px;padding:4px 7px!important;margin:4px 0 0!important;border:1px solid #c6d8ef1a;border-radius:10px;background:linear-gradient(160deg,#ffffff08,#080f1c4d);box-shadow:inset 0 1px #ffffff0a!important;transition:background .18s,border-color .18s,transform .18s}
+#tn-public-ranking-dialog button.tn-rank-detail-button:active{transform:scale(.985)}
+#tn-public-ranking-dialog button.tn-rank-detail-button[aria-expanded="true"]{background:#0c1726ba;border-color:#6589b047}
+#tn-public-ranking-dialog .tn-rank-action-label{flex:1;min-width:0;text-align:left;font-size:11px;font-weight:700;line-height:1.15}
+#tn-public-ranking-dialog .tn-rank-detail-button::after{width:6px;height:6px;margin-right:1px;flex:0 0 6px}
+#tn-public-ranking-dialog .tn-rank-preview-amount,#tn-public-ranking-dialog .tn-rank-preview-games{display:inline-flex;align-items:center;justify-content:flex-end;gap:3px;white-space:nowrap;flex:none;font-size:11px;font-weight:800;font-variant-numeric:tabular-nums;letter-spacing:-.02em;color:#dbeeff}
+#tn-public-ranking-dialog .tn-rank-preview-amount[data-currency="diamond"]{color:#aee6ff}
+#tn-public-ranking-dialog .tn-rank-preview-amount[data-currency="goldstar"],#tn-public-ranking-dialog .tn-rank-preview-amount[data-currency="gold"]{color:#ffe0a1}
+#tn-public-ranking-dialog .tn-rank-preview-amount .tn-rank-unit-symbol{font-size:15px;width:15px;height:15px}
+#tn-public-ranking-dialog .tn-rank-approx{font-size:10px;color:#c5d4e8}
+#tn-public-ranking-dialog .tn-rank-detail{gap:7px;margin-top:8px;padding-top:7px;border-top:1px solid #b4cce025}
+#tn-public-ranking-dialog .tn-rank-currency{--currency-accent:#80d7ff;--currency-wash:#0a75b52b;display:grid;grid-template-columns:38px minmax(0,1fr) auto;gap:6px 9px;align-items:center;padding:10px 9px;border:1px solid #41678975;border-radius:13px;overflow:hidden;background:radial-gradient(ellipse at 100% 0,var(--currency-wash),transparent 75%),linear-gradient(135deg,#1a2b42,#0b1626);box-shadow:inset 0 1px #ffffff13,0 3px 6px #0002}
+#tn-public-ranking-dialog .tn-rank-currency[data-currency="goldstar"],#tn-public-ranking-dialog .tn-rank-currency[data-currency="gold"]{--currency-accent:#ffcf72;--currency-wash:#ba803130;border-color:#82683868}
+#tn-public-ranking-dialog .tn-rank-currency[data-currency="robux"]{--currency-accent:#e4efff;--currency-wash:#91aac82b}
+#tn-public-ranking-dialog .tn-rank-game-tile{display:grid;place-items:center;width:38px;height:38px;overflow:hidden;flex:none;border:1px solid #86b7de54;border-radius:10px;background:linear-gradient(145deg,#365b7c,#122239);box-shadow:0 3px 5px #0006,inset 0 1px #fff3}
+#tn-public-ranking-dialog .tn-rank-game-tile>img{display:block;width:100%;height:100%;object-fit:cover;border-radius:8px}
+#tn-public-ranking-dialog .tn-rank-game-info{display:grid;min-width:0;gap:3px}
+#tn-public-ranking-dialog .tn-rank-game-name{font-size:13px;font-weight:800;line-height:1.2;letter-spacing:-.015em;color:#eff7ff;overflow-wrap:anywhere}
+#tn-public-ranking-dialog .tn-rank-unit-label{display:block;color:#adc3da;font-size:10px;line-height:1.2;letter-spacing:0}
+#tn-public-ranking-dialog .tn-rank-unit-amount{display:flex!important;align-items:center;justify-content:flex-end;gap:5px;color:var(--currency-accent);font-size:clamp(15px,4.5vw,21px);font-weight:850;letter-spacing:-.04em;line-height:1.15;white-space:nowrap;text-shadow:0 0 12px var(--currency-wash);font-variant-numeric:tabular-nums}
+#tn-public-ranking-dialog .tn-rank-unit-symbol{display:inline-grid;place-items:center;flex:none;width:24px;height:24px;font:normal 22px/1 system-ui,sans-serif;filter:drop-shadow(0 2px 2px #0005);letter-spacing:0;vertical-align:middle}
+#tn-public-ranking-dialog img.tn-rank-unit-symbol{object-fit:contain;border-radius:5px}
+#tn-public-ranking-dialog .tn-rank-estimate{border-color:#b995546e;background:radial-gradient(ellipse at top right,#1265a333,transparent 80%),linear-gradient(145deg,#303445,#101f34)}
+#tn-public-ranking-dialog .tn-rank-estimate .tn-rank-unit-label{color:#f2cf90}
+#tn-public-ranking-dialog .tn-rank-estimate-note{grid-column:1/-1;display:block;padding:6px 0 0;border-top:1px solid #e1c59023;color:#bdc8da;font-size:10px;line-height:1.35}
+@media(max-width:370px){
+ #tn-public-ranking-dialog .tn-rank-detail-button{gap:5px}
+ #tn-public-ranking-dialog .tn-rank-preview-amount{font-size:10px}
+ #tn-public-ranking-dialog .tn-rank-currency{grid-template-columns:32px minmax(0,1fr) auto;gap:6px;padding:9px 7px}
+ #tn-public-ranking-dialog .tn-rank-game-tile{width:32px;height:32px;border-radius:8px}
+ #tn-public-ranking-dialog .tn-rank-unit-amount{gap:3px;font-size:clamp(14px,4.4vw,17px)}
+ #tn-public-ranking-dialog .tn-rank-unit-symbol{width:20px;height:20px;font-size:19px}
+ #tn-public-ranking-dialog .tn-rank-preview-amount .tn-rank-unit-symbol{width:14px;height:14px;font-size:14px}
+ #tn-public-ranking-dialog .tn-rank-game-name{font-size:12px}
+}
+@media(prefers-reduced-motion:reduce){#tn-public-ranking-dialog button.tn-rank-detail-button{transition:none}}
