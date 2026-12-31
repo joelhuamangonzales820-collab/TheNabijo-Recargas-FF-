@@ -83,9 +83,9 @@ export async function onRequest({request,env}){
     if(typeof value==='string'){let sample=typeof value==='string'&&value.length<250?value:'[long string]';if(/^https?:/i.test(sample)){try{const u=new URL(sample);sample=u.origin+u.pathname}catch{sample='[url]'}}fields.push({path,type:'string',sample});}else fields.push({path,type:typeof value,sample:value});
    }
    inspect(v.data);
-   const extra=profile.playerExtras(v.data);
+   const extra=profile.playerExtras(v.data);const helper=await profile.hexzVerifyProfile(env,{id:3,category:'diamonds',name:'572 diamantes'},playerId);
    let cached=null;try{const row=await env.DB.prepare('SELECT data FROM player_cache WHERE id=?').bind(playerId).first();if(row){const x=JSON.parse(row.data);cached={source:x.source,region:x.region,avatarCount:x.avatarUrls?.length,bannerCount:x.bannerUrls?.length}}}catch{}
-   return json({ok:v.ok,error:v.error,fields,normalized:{avatarCount:extra.avatarUrls.length,bannerCount:extra.bannerUrls.length},cached});
+   return json({ok:v.ok,error:v.error,helperStatus:helper.status,paginated:!!cat.data?.pagination?.next_cursor,fields,normalized:{avatarCount:extra.avatarUrls.length,bannerCount:extra.bannerUrls.length},cached});
   }
 
   if(request.method==='POST'&&url.searchParams.get('settings')==='1'){

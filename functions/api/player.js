@@ -69,7 +69,7 @@ export async function hexzVerifyProfile(env,local,playerId,reader=read){
  const sku=DIAMOND_PORTAL_SKUS.find(x=>x[0]===amount)?.[1];
  if(!sku)return {status:'unavailable'};
  const catalog=await reader(key,'/api/v1/catalog?family=free-fire&region=LATAM&limit=200');
- if(!catalog.ok||!Array.isArray(catalog.data?.items)||catalog.data.pagination?.next_cursor)return {status:'unavailable'};
+ if(!catalog.ok||!Array.isArray(catalog.data?.items))return {status:'unavailable'};
  const matches=catalog.data.items.filter(p=>p.sku===sku&&p.family_id==='free-fire'&&p.region==='LATAM'&&p.section==='recharge'&&p.min_quantity===1&&p.max_quantity===1&&typeof p.product_id==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(p.product_id));
  if(matches.length!==1)return {status:'unavailable'};
  const pid=matches[0].product_id,check=await reader(key,'/api/v1/player/validate',{product_id:pid,target_payload:{player_id:playerId}});
@@ -84,8 +84,8 @@ export async function hexzVerifyProfile(env,local,playerId,reader=read){
  if(!nickname||nickname.toLowerCase()==='sandbox player')return {status:'unavailable'};
  const declared=player.player_id??player.uid??player.user_id;
  if(declared!=null&&String(declared)!==playerId)return {status:'unavailable'};
- const level=player.level??player.nivel??data.level??null,region=player.region??data.region??'';
- return {status:'valid',data:{ok:true,valido:true,nickname,nivel:typeof level==='number'||typeof level==='string'?level:null,region:typeof region==='string'?region:'',...playerExtras(data),source:'hexz'}};
+ const level=player.level??player.nivel??data.level??null,region=player.region??data.region??'',clan=typeof player.clan==='string'?player.clan:typeof player.clan?.name==='string'?player.clan.name:null;
+ return {status:'valid',data:{ok:true,valido:true,nickname,nivel:typeof level==='number'||typeof level==='string'?level:null,region:typeof region==='string'?region:'',clan:clan?.slice(0,120)||null,...playerExtras(data),source:'hexz'}};
 }
 export async function onRequestPost({request,env}){return verifyPlayer(request,env)}
 export async function verifyPlayer(request,env,reader=read){
@@ -139,7 +139,7 @@ if(cached){try{const data=JSON.parse(cached.data);if(data.valido===true&&data.av
 stage='conexión con el servicio de verificación';const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),30000);const r=await fetch('https://cirustore-api.cirustore-api.workers.dev/v1/jugador',{method:'POST',headers:{'Content-Type':'application/json','X-API-Key':env.CIRU_API_KEY},body:JSON.stringify({playerId}),redirect:'manual',signal:controller.signal});
 clearTimeout(timer);if(r.status>=300&&r.status<400)return reply({error:'el servicio de verificación devolvió una redirección HTTP '+r.status},502);if(r.status===401||r.status===403)return reply({error:'El servicio de verificación rechazó la autenticación. Contacta al administrador.'},502);if(r.status===429)return reply({error:'el servicio de verificación limita las consultas. Intenta más tarde.'},429);stage='respuesta de el servicio de verificación';const j=await r.json();if(!r.ok||!j.ok)return reply({error:'El servicio de verificación rechazó la consulta (HTTP '+r.status+').'},502);
 if(j.valido!==true)return reply({ok:true,valido:false});
-const data={ok:true,valido:true,nickname:String(j.nickname||''),nivel:j.nivel,region:String(j.region||''),...playerExtras(j)};
+const data={ok:true,valido:true,nickname:String(j.nickname||''),nivel:j.nivel,region:String(j.region||''),...playerExtras(j),source:'ciru'};
 try{await env.DB.prepare('INSERT INTO player_cache VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data,expires=excluded.expires').bind(playerId,JSON.stringify(data),Date.now()+300000).run();await env.DB.prepare('DELETE FROM player_cache WHERE expires<=?').bind(Date.now()).run()}catch{}
 return reply(data);
 }catch(e){console.error('Player verification failed at '+stage, e?.name);return reply({error:e?.name==='AbortError'?'el servicio de verificación no respondió en 30 segundos.':'Error en '+stage+' ('+(e?.name||'Error')+'). Contacta al administrador.'},503)}

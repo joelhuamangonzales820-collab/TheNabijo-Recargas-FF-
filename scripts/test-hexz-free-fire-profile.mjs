@@ -8,7 +8,7 @@ const item={sku:'HX-5HU3ZF5N',family_id:'free-fire',region:'LATAM',section:'rech
 const player={name:'BOT PLAYER',uid:'15578127110',level:54,region:'SUR',icon_url:'https://cdn.example.com/icon.png',profile_banner:{image_url:'https://cdn.example.com/banner.webp'},likes:123};
 test('uses selected exact FF LATAM SKU and returns only actual player info and both distinct images',async()=>{
  const calls=[];
- const reader=async(key,path,body)=>{calls.push({path,body});return path.includes('/catalog')?{ok:true,data:{items:[item]}}:{ok:true,data:{status:'valid',product_id:item.product_id,player}}};
+ const reader=async(key,path,body)=>{calls.push({path,body});return path.includes('/catalog')?{ok:true,data:{items:[item],pagination:{next_cursor:'another-page'}}}:{ok:true,data:{status:'valid',product_id:item.product_id,player}}};
  const r=await hexzVerifyProfile(env,product,'15578127110',reader);
  assert.equal(r.status,'valid');assert.equal(r.data.nickname,player.name);assert.equal(r.data.nivel,54);assert.equal(r.data.region,'SUR');assert.equal(r.data.foto,player.icon_url);assert.equal(r.data.bannerUrl,player.profile_banner.image_url);
  assert.deepEqual(calls[1].body,{product_id:'exact-live-product',target_payload:{player_id:'15578127110'}});assert.equal(calls.length,2);
