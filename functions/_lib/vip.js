@@ -1,3 +1,4 @@
+import {promoOrderTableSQL} from './newyear-diamond-promo.js';
 // VIP: amounts in cents, rates in basis points (100 bp = 1%).
 const defaults=[{name:'Bronce',minCent:0,bps:0},{name:'Plata',minCent:25000,bps:10},{name:'Oro',minCent:100000,bps:50},{name:'Diamante',minCent:500000,bps:80},{name:'Leyenda',minCent:1000000,bps:100}];
 export async function ensureVipAdjustments(db){
@@ -10,6 +11,10 @@ export async function vipSchema(db){
   db.prepare("CREATE TABLE IF NOT EXISTS vip_settings (id INTEGER PRIMARY KEY CHECK(id=1), enabled INTEGER NOT NULL CHECK(enabled IN (0,1)), silver_min INTEGER NOT NULL, gold_min INTEGER NOT NULL, diamond_min INTEGER NOT NULL, legend_min INTEGER NOT NULL, silver_bps INTEGER NOT NULL, gold_bps INTEGER NOT NULL, diamond_bps INTEGER NOT NULL, legend_bps INTEGER NOT NULL)"),
   db.prepare("INSERT OR IGNORE INTO vip_settings VALUES(1,0,25000,100000,500000,1000000,10,50,80,100)"),
   db.prepare("CREATE INDEX IF NOT EXISTS yape_orders_vip_spend ON yape_orders(user_id,status,product_id)"),
+  db.prepare(promoOrderTableSQL),
+  db.prepare(`CREATE TRIGGER IF NOT EXISTS vip_skip_newyear_diamond_promo BEFORE INSERT ON wallet_adjustments
+   WHEN NEW.admin_id='system:vip' AND EXISTS(SELECT 1 FROM newyear_diamond_promo_orders p WHERE NEW.id='cashback:'||p.order_id)
+   BEGIN SELECT RAISE(IGNORE); END`),
   db.prepare(`CREATE TRIGGER IF NOT EXISTS vip_reward_delivery_v1 AFTER UPDATE OF status ON yape_orders
    WHEN OLD.status='paid' AND NEW.status='delivered' AND NEW.product_id>0 AND NEW.payment_id IS NOT NULL
    BEGIN
@@ -57,3 +62,4 @@ export async function isQueenEmail(email){
  const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('tn-royal-v1:'+email.trim().toLowerCase()));
  return Array.from(new Uint8Array(digest),x=>x.toString(16).padStart(2,'0')).join('')==='3aba78122596c2baa0f2fbd29486af0fc362e03cb099990dc806df06320f5fc7';
 }
+

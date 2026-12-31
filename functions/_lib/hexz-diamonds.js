@@ -1,3 +1,4 @@
+import {promoOrder,matchesPromoOrder} from './newyear-diamond-promo.js';
 import {credential,read,DIAMOND_PORTAL_SKUS} from '../api/hexz.js';
 import {settleReferralRewards} from './referrals.js';
 const PREFIX='hexz:';
@@ -104,6 +105,8 @@ export async function dispatchHexzDiamond(env,o,snap,localAmount,margin){
  // Switching off stops new submissions but does not prevent reconciliation.
  if(!routesHexz(settings,localAmount))return reply({error:'Envíos Hexz pausados. Pedido pagado conservado.'},409);
  const market=await hexzMarket(env),quote=hexzQuote(market,localAmount,settings.rate,Math.min(o.cents,snap.max_cost),margin);
+ const marked=matchesPromoOrder(await promoOrder(env.DB,o.id),o.product_id,o.cents);
+ if(marked&&quote&&quote.precioCent>=o.cents)return reply({error:'Costo actual no cubierto por la promoción. Pedido conservado para revisión.'},409);
  if(!quote||quote.id!==snap.provider_id)return reply({error:'Hexz sin saldo, stock o precio dentro del límite de US$3. Pedido conservado.'},409);
  const validation=await read(market.key,'/api/v1/player/validate',{product_id:quote.product.product_id,target_payload:{player_id:o.player_id}});
  if(!validation.ok||validation.data?.status!=='valid')return reply({error:'Hexz no confirmó el jugador o región. Pedido conservado.'},409);
@@ -159,3 +162,4 @@ export async function syncHexzDiamond(env,row,leaseTime){
  if(next==='delivered'&&updated.meta.changes===1)await settleReferralRewards(env.DB,row.order_id);
  return {state:next,remoteState:remote,checked:updated.meta.changes===1};
 }
+

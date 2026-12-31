@@ -1,3 +1,4 @@
+import {NEWYEAR_DIAMOND_START,NEWYEAR_DIAMOND_END,promoOrder,matchesPromoOrder} from '../../_lib/newyear-diamond-promo.js';
 import {bankObservationSchema} from '../../_lib/bank-observations.js';
 import {bankClaimInput,submitBankClaim} from '../../_lib/bank-claims.js';
 import {ffCard} from '../../_lib/ff-card-products.js';
@@ -19,7 +20,7 @@ import {settleReferralRewards} from '../../_lib/referrals.js';
 import {hasAdminAccess,isOwner} from '../../_lib/admin-access.js';
 import {getProfile,ensureProfiles} from '../../_lib/customer-profile.js';
 import {walletCardSchema,getOrCreateWalletCard,validWalletCardBlocks,findWalletCardAccount,walletCardGuard} from '../../_lib/wallet-card.js';
-import {catalog,productGroup,stockState,isPublicFreeFireProduct} from '../catalog.js';
+import {catalog,saleCatalog,productGroup,stockState,isPublicFreeFireProduct} from '../catalog.js';
 import {dispatchPaidOrder,syncDelivery,checkEvoCheckout,diamondCheckout,supplierSalesOpen,recoverPaidOrder,reconcileSupplierCosts,evoProviderLimits,diamondProduct,evoSelection} from '../ciru.js';
 import {autoSchema,autoDiagnostics,tryAutoApprove,rejectAmountMismatch,sweepUnmatchedReviews} from '../../_lib/yape-auto.js';
 
@@ -442,7 +443,8 @@ export async function onRequest({request,env,waitUntil}){
     if(['start','wallet_topup','wallet_buy','coupon_preview'].includes(body.action)&&!await getProfile(env.DB,u.sub))return json({error:'Crea tu alias en Perfil antes de comprar o recargar.',code:'ALIAS_REQUIRED'},403);
     if(body.action==='coupon_preview'){
       if(!Number.isSafeInteger(body.productId)||!Number.isSafeInteger(body.quantity)||body.quantity<1||typeof body.coupon!=='string'||!body.coupon.trim()||body.coupon.length>24)return json({error:'Producto o cupón inválido.'},400);
-      const p=(await catalog(env.DB)).find(x=>x.id===body.productId&&x.active===1&&isPublicFreeFireProduct(x));
+      const p=(await saleCatalog(env.DB)).find(x=>x.id===body.productId&&x.active===1&&isPublicFreeFireProduct(x));
+      if(p?.promoNoCashback)return json({error:'Esta oferta ya incluye descuento y no admite cupones adicionales.'},409);
       if(!p||!(p.category==='diamonds'||evoSelection(p,body.quantity))||(!p.unit&&body.quantity!==1))return json({error:'Cupón no disponible para este producto.'},409);
       if((await stockState(env.DB)).has(productGroup(p)))return json({error:'Producto temporalmente sin stock.'},409);
       const base=p.cents*body.quantity;
@@ -698,7 +700,9 @@ export async function onRequest({request,env,waitUntil}){
        const result=await (await approvedResult(env,id)).json();return json({...result,orderId:id,balanceCent:await balance(env.DB,u.sub)});
       }
       if(!await supplierSalesOpen(env))return json({error:'Compras temporalmente suspendidas. No realices pagos todavía. Intenta más tarde.'},503);
-      const p=(await catalog(env.DB)).find(x=>x.id===o.product_id&&x.active===1&&isPublicFreeFireProduct(x));
+      let p=(await saleCatalog(env.DB)).find(x=>x.id===o.product_id&&x.active===1&&isPublicFreeFireProduct(x));
+      const savedPromo=await promoOrder(env.DB,id),marked=matchesPromoOrder(savedPromo,o.product_id,o.cents);
+      if(marked&&p?.category==='diamonds')p={...p,cents:o.cents,promoNoCashback:true};
       const units=await env.DB.prepare("SELECT quantity FROM yape_order_quantities WHERE order_id=?").bind(id).first();
       const qty=units?.quantity||1;
       const campaignTable=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='campaign_orders'").first();
@@ -827,7 +831,7 @@ export async function onRequest({request,env,waitUntil}){
       // The supplied QR and the number are one fixed merchant destination.
       if(!LIVE_PAYMENTS||env.YAPE_CHECKOUT_ENABLED!=='true')return json({error:'Pagos aún no habilitados. No realices transferencias.'},503);
       if(!Number.isSafeInteger(body.productId)||typeof body.playerId!=='string'||!/^\d{5,20}$/.test(body.playerId))return json({error:'Producto o ID inválido'},400);
-      const p=(await catalog(env.DB)).find(x=>x.id===body.productId&&x.active===1&&isPublicFreeFireProduct(x));
+      const p=(await saleCatalog(env.DB)).find(x=>x.id===body.productId&&x.active===1&&isPublicFreeFireProduct(x));
       if(!p)return json({error:'Producto no disponible'},404);
       if(p.category==='cards'&&!ffCard(p))return json({error:'Tarjeta no disponible. No realices pagos.'},409);
       if((await stockState(env.DB)).has(productGroup(p)))return json({error:'Producto sin stock. No realices pagos todavía.'},409);
@@ -844,7 +848,7 @@ export async function onRequest({request,env,waitUntil}){
  if(body.coupon!==undefined&&typeof body.coupon!=='string')return json({error:'Cupón inválido'},400);
  const campaignReady=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='sale_campaigns'").first();
  if(isFlashBooyah(p))await ensureBooyahFlash(env.DB);
- const discount=campaignReady&&(p.category==='diamonds'||evoSelection(p,qty))?await chooseCampaign(env.DB,p,base,body.coupon,u.sub,now):body.coupon?.trim()?{error:'Cupón no disponible para este producto.'}:{total:base,discount:0,campaign:null};
+ const discount=p.promoNoCashback?(body.coupon?.trim()?{error:'Esta promoción no admite cupones adicionales.'}:{total:base,discount:0,campaign:null}):campaignReady&&(p.category==='diamonds'||evoSelection(p,qty))?await chooseCampaign(env.DB,p,base,body.coupon,u.sub,now):body.coupon?.trim()?{error:'Cupón no disponible para este producto.'}:{total:base,discount:0,campaign:null};
  if(discount.error)return json({error:discount.error},409);
  const total=discount.total;
       // Explicit wallet-only orders never open a Yape payment window.
@@ -855,17 +859,18 @@ export async function onRequest({request,env,waitUntil}){
       const diamond=p.category==='diamonds'?await diamondCheckout(env,p,total):null;
       if(p.category==='diamonds'&&!diamond)return json({error:'Paquete temporalmente no disponible. No realices pagos todavía.'},409);
       const supplierError=await checkEvoCheckout(env,p,qty,total,isFlashBooyah(p));if(supplierError)return json({error:supplierError},409);
-      const id=crypto.randomUUID(),expires=now+TTL,guard=discount.campaign?campaignGuard(discount.campaign,u.sub,Date.now()):{sql:'',args:[]};
+      const id=crypto.randomUUID(),expires=now+TTL,guard=discount.campaign?campaignGuard(discount.campaign,u.sub,Date.now()):p.promoNoCashback?{sql:" AND ?>= ? AND ?< ? AND EXISTS(SELECT 1 FROM catalog WHERE id=? AND active=1 AND lower(trim(name))=?)",args:[Date.now(),NEWYEAR_DIAMOND_START,Date.now(),NEWYEAR_DIAMOND_END,p.id,p.name.toLowerCase().trim()]}:{sql:'',args:[]};
       // One atomic statement bounds new orders even for simultaneous requests.
       const statements=[env.DB.prepare("INSERT INTO yape_orders(id,user_id,product_id,product_name,player_id,nickname,cents,created,expires) SELECT ?,?,?,?,?,?,?,?,? WHERE (SELECT COUNT(*) FROM yape_orders WHERE user_id=? AND created>?)<5 AND NOT EXISTS(SELECT 1 FROM store_stock WHERE stock_group=? AND paused=1) AND ("+amountFree+" OR ?=1) AND "+unlockedSQL+guard.sql).bind(id,u.sub,p.id,productName,body.playerId,String(player.nickname||'').slice(0,120),total,now,expires,u.sub,now-TTL,productGroup(p),total,now,now,walletOnly?1:0,u.sub,Date.now(),...guard.args)];
       if(p.unit)statements.push(env.DB.prepare("INSERT INTO yape_order_quantities(order_id,quantity) SELECT id,? FROM yape_orders WHERE id=? AND changes()=1").bind(qty,id));
       if(card)statements.push(env.DB.prepare("INSERT INTO hexz_ff_card_orders(order_id,product_id,card_key,hexz_product_id,sale_cent,quoted_cent,rate) SELECT id,?,?,?,?,?,? FROM yape_orders WHERE id=? AND changes()=1").bind(p.id,card.key,card.pid,total,card.cost,card.rate,id));
       if(diamond)statements.push(env.DB.prepare("INSERT INTO ciru_diamond_orders(order_id,provider_id,diamond_amount,max_cost) SELECT id,?,?,? FROM yape_orders WHERE id=? AND changes()=1").bind(diamond.providerId,diamond.amount,diamond.maxCost,id));
+      if(p.promoNoCashback)statements.push(env.DB.prepare("INSERT INTO newyear_diamond_promo_orders(order_id,product_id,sale_cent) SELECT id,product_id,cents FROM yape_orders WHERE id=?").bind(id));
       if(discount.campaign)statements.push(env.DB.prepare("INSERT INTO campaign_orders(order_id,campaign_id,user_id,base_cent,discount_cent) SELECT id,?,?,?,? FROM yape_orders WHERE id=?").bind(discount.campaign.id,u.sub,base,discount.discount,id));
  if(walletOnly)statements.push(env.DB.prepare("INSERT INTO yape_closed_windows(order_id,closed_at) SELECT id,created-1 FROM yape_orders WHERE id=?").bind(id));
  const [created]=await env.DB.batch(statements);
-      if(created.meta.changes!==1){const until=await securityLock(env.DB,u.sub);if(until)return blockedReply(until);if((await stockState(env.DB)).has(productGroup(p)))return json({error:'Producto sin stock. No realices pagos todavía.'},409);if(!walletOnly&&await amountBusy(env.DB,total,now))return busyAmount();if(discount.campaign)return json({error:'La promoción cambió o alcanzó su límite. Actualiza e intenta nuevamente.'},409);return json({error:'Demasiados pedidos recientes. Espera 15 minutos o contacta a soporte.'},429);}
-      return json({orderId:id,cents:total,baseCent:base,discountCent:discount.discount,campaign:discount.campaign?.title||null,product:productName,quantity:qty,expires,walletOnly,receiver:walletOnly?null:{number,name,qr:'/assets/yape-qr.png'},status:'awaiting'});
+      if(created.meta.changes!==1){const until=await securityLock(env.DB,u.sub);if(until)return blockedReply(until);if((await stockState(env.DB)).has(productGroup(p)))return json({error:'Producto sin stock. No realices pagos todavía.'},409);if(!walletOnly&&await amountBusy(env.DB,total,now))return busyAmount();if(discount.campaign||p.promoNoCashback)return json({error:'La promoción cambió o alcanzó su límite. Actualiza e intenta nuevamente.'},409);return json({error:'Demasiados pedidos recientes. Espera 15 minutos o contacta a soporte.'},429);}
+      return json({orderId:id,cents:total,baseCent:base,discountCent:discount.discount,campaign:p.promoNoCashback?'Año Nuevo 2027 · Sin cashback':discount.campaign?.title||null,promoNoCashback:!!p.promoNoCashback,product:productName,quantity:qty,expires,walletOnly,receiver:walletOnly?null:{number,name,qr:'/assets/yape-qr.png'},status:'awaiting'});
     }
     if(body.action==='submit_bank'){
       if(!LIVE_PAYMENTS||env.YAPE_CHECKOUT_ENABLED!=='true')return json({error:'Pagos no habilitados. Contacta a soporte si ya pagaste.'},503);
@@ -897,4 +902,5 @@ export async function onRequest({request,env,waitUntil}){
     return json({error:'Acción inválida'},400);
   }catch(e){console.error('Yape order operation failed',e?.name);return json({error:'No se pudo procesar la solicitud. Contacta a soporte si ya pagaste.'},503)}
 }
+
 

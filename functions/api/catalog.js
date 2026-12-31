@@ -1,3 +1,4 @@
+import {withNewyearPromo} from '../_lib/newyear-diamond-promo.js';
 import {FF_CARDS,ffCard} from '../_lib/ff-card-products.js';
 import {publicFeatures} from '../_lib/store-features.js';
 import {ensureBooyahFlash,campaignSchema,NEWYEAR_6160_COUPON_ID} from '../_lib/campaigns.js';
@@ -181,15 +182,16 @@ if(!await db.prepare("SELECT 1 FROM catalog_migrations WHERE name='ff-6160-newye
  ]);
 }
 return (await db.prepare('SELECT c.*,g.category AS saved_category,u.sku,u.min_qty,u.max_qty FROM catalog c LEFT JOIN catalog_categories g ON g.product_id=c.id LEFT JOIN catalog_units u ON u.product_id=c.id ORDER BY c.id').all()).results.map(p=>({...p,category:effectiveCategory(p),unit:['evo-token','evo-crate'].includes(p.sku)}))}
+export async function saleCatalog(db,now=Date.now()){return (await catalog(db)).map(p=>withNewyearPromo(p,now))}
 export async function onRequestGet({env}){
  try{
-  const all=await catalog(env.DB),paused=await stockState(env.DB),items=all.filter(p=>p.active===1&&isPublicFreeFireProduct(p));
+  const all=await saleCatalog(env.DB),paused=await stockState(env.DB),items=all.filter(p=>p.active===1&&isPublicFreeFireProduct(p));
   let limits,diamondReady=new Map(),cardReady=new Map(),sixoReady=new Set(),salesOpen=false,diamondStatus='check_unavailable';try{const {publicCatalogAvailability}=await import('./ciru.js');({limits,diamondReady,cardReady,sixoReady,salesOpen,diamondStatus}=await publicCatalogAvailability(env,items.filter(p=>!paused.has(productGroup(p)))))}catch{}
   await ensureBooyahFlash(env.DB);
-  const products=items.map(({id,name,cents,old,image,category,unit,min_qty,max_qty,sku})=>{
+  const products=items.map(({id,name,cents,old,image,category,unit,min_qty,max_qty,sku,promoNoCashback,promoEnds,normalCents,normalOld})=>{
    const remote=unit?limits?.get(sku==='evo-crate'?'crate':'token'):null;
    if(remote?.porUnidad===true){min_qty=remote.min;max_qty=remote.max;}
-   return {id,name,cents,old,image,category,unit,min_qty,max_qty,sku,stockPaused:!salesOpen||paused.has(productGroup({name,category,sku}))||(category==='diamonds'?!diamondReady.has(id):category==='cards'?!cardReady.has(id):['passes','evo'].includes(category)?!sixoReady.has(id):true),available:category==='diamonds'?diamondReady.has(id):category==='cards'?cardReady.has(id):undefined,cardArt:ffCard({category,name,unit,sku})?.art,bundleQty:sku==='evo-token-1000'?1000:/^evo-max-[1-6]-7$/.test(sku||'')?min_qty:null};
+   return {id,name,cents,old,image,category,unit,min_qty,max_qty,sku,promoNoCashback,promoEnds,normalCents,normalOld,stockPaused:!salesOpen||paused.has(productGroup({name,category,sku}))||(category==='diamonds'?!diamondReady.has(id):category==='cards'?!cardReady.has(id):['passes','evo'].includes(category)?!sixoReady.has(id):true),available:category==='diamonds'?diamondReady.has(id):category==='cards'?cardReady.has(id):undefined,cardArt:ffCard({category,name,unit,sku})?.art,bundleQty:sku==='evo-token-1000'?1000:/^evo-max-[1-6]-7$/.test(sku||'')?min_qty:null};
   });
   return Response.json({products,availability:{diamonds:diamondStatus},features:await publicFeatures(env.DB)},{headers:{'Cache-Control':'no-store'}});
  }catch{return Response.json({error:'Catálogo no disponible'},{status:503})}

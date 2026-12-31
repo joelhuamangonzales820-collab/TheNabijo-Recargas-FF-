@@ -9,7 +9,8 @@ test('seasonal carousel has seven static banners and controls before catalog or 
  const banners=[...carousel.matchAll(/data-seasonal-banner="([^"]+)"/g)].map(m=>m[1]);
  assert.deepEqual(banners,['welcome','free-fire','super-sus','blood-strike','roblox','mobile-legends','fc-mobile']);
  for(const name of banners){assert.ok(carousel.includes('/assets/newyear-carousel/'+name+'.webp'));assert.ok(existsSync(new URL('../assets/newyear-carousel/'+name+'.webp',import.meta.url)))}
- assert.equal((carousel.match(/aria-current="(?:true|false)"/g)||[]).length,7);
+ assert.equal((carousel.match(/aria-current="(?:true|false)"/g)||[]).length,8);
+ assert.match(carousel,/data-diamond-promo hidden/);assert.match(carousel,/Sin cashback/);assert.match(html,/diamondOfferEnd=Date.parse\('2027-01-01T22:00:00-05:00'\)/);
  assert.ok(html.indexOf(carousel)<html.indexOf("fetch('/api/catalog'"));
  assert.ok(html.indexOf(carousel)<html.indexOf("fetch('/api/promotions'"));
 });
@@ -26,3 +27,4 @@ test('home welcome and social shortcuts share a row; rating remains with reviews
  assert.ok(score>html.indexOf('<div class="tn-game-links">'));
  assert.ok(score<html.indexOf('<section id="opiniones"'));
 });
+
