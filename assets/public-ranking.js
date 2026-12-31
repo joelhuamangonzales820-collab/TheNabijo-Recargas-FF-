@@ -1,0 +1,63 @@
+(()=>{
+ const $=id=>document.getElementById(id),launch=$('tn-ranking-open'),dialog=$('tn-public-ranking-dialog');
+ if(!launch||!dialog||launch.dataset.ready==='1')return;
+ launch.dataset.ready='1';
+ const homeMonth=$('tn-ranking-home-month'),viewMonth=$('tn-rank-view-month'),status=$('tn-rank-status'),list=$('tn-rank-list'),currentBtn=$('tn-rank-current'),historyBtn=$('tn-rank-history-toggle'),months=$('tn-rank-months');
+ const names=['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
+ const valid=m=>typeof m==='string'&&/^20\d{2}-(0[1-9]|1[0-2])$/.test(m),localMonth=()=>new Date(Date.now()-18000000).toISOString().slice(0,7);
+ const label=m=>valid(m)?names[Number(m.slice(5))-1]+' '+m.slice(0,4):'Mes actual';
+ const node=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n};
+ const money=n=>'S/ '+new Intl.NumberFormat('es-PE',{minimumFractionDigits:2,maximumFractionDigits:2}).format(n/100);
+ const count=n=>new Intl.NumberFormat('es-PE',{maximumFractionDigits:0}).format(n);
+ let current=localMonth(),selected=current,available=[current],seq=0,controller;
+ const updateHome=()=>{const actual=localMonth();if(!dialog.open&&actual!==current)current=actual;homeMonth.textContent='Mes '+label(current)};
+ updateHome();window.addEventListener('focus',updateHome);document.addEventListener('visibilitychange',updateHome);
+ function enableHistory(open){months.hidden=!open;historyBtn.setAttribute('aria-expanded',String(open))}
+ function monthButtons(){
+  months.replaceChildren();currentBtn.setAttribute('aria-pressed',String(selected===current));
+  for(const m of available){const b=node('button',label(m));b.type='button';b.setAttribute('aria-pressed',String(m===selected));b.onclick=()=>{enableHistory(false);load(m)};months.append(b)}
+ }
+ function render(rows){
+  list.replaceChildren();
+  if(!rows.length){list.append(node('li','Aún no hay compras registradas para este mes.','tn-rank-empty'));return}
+  for(const [i,u] of rows.slice(0,5).entries()){
+   const place=i+1,entry=node('li',undefined,'tn-rank-entry');entry.dataset.position=String(place);
+   const row=node('div',undefined,'tn-rank-row'),medal=node('span',['🥇','🥈','🥉'][i]||String(place),'tn-rank-place');medal.setAttribute('aria-label','Puesto '+place);
+   const who=node('div',undefined,'tn-rank-alias');who.append(node('span',String(u.alias||'Comprador anónimo')),node('small',count(u.orders||0)+(u.orders===1?' pedido':' pedidos'),'tn-rank-sub'));
+   const spend=node('div',undefined,'tn-rank-spend');spend.append(node('strong',money(Number(u.spentCent)||0)),node('small','Gastado'));
+   row.append(medal,who,spend);
+   const button=node('button','Ver recargas ⌄','tn-rank-detail-button');button.type='button';button.setAttribute('aria-expanded','false');button.setAttribute('aria-controls','tn-rank-details-'+place);
+   const details=node('div',undefined,'tn-rank-detail');details.id='tn-rank-details-'+place;details.hidden=true;
+   for(const r of Array.isArray(u.recharges)?u.recharges:[]){const item=node('div',undefined,'tn-rank-currency'),game=node('span',String(r.game));game.append(node('small',String(r.unit)));item.append(game,node('strong',count(Number(r.amount)||0)));details.append(item)}
+   if(!details.children.length)details.append(node('p','No hay cantidades identificadas en los productos de este mes.'));
+   else if(!u.recharges.some(r=>r.game==='Free Fire'))details.append(node('p','Sin diamantes de Free Fire identificados.'));
+   button.onclick=()=>{const open=details.hidden;details.hidden=!open;button.setAttribute('aria-expanded',String(open));button.textContent=open?'Ocultar recargas ⌃':'Ver recargas ⌄'};
+   entry.append(row,button,details);list.append(entry);
+  }
+ }
+ async function load(m){
+  const token=++seq;controller?.abort();controller=new AbortController();
+  selected=valid(m)?m:current;viewMonth.textContent='Mes '+label(selected);monthButtons();list.replaceChildren();status.textContent='Cargando ranking…';
+  try{
+   const response=await fetch('/api/monthly-ranking'+(valid(m)?'?month='+encodeURIComponent(m):''),{signal:controller.signal,cache:'no-store'});
+   const data=await response.json();
+   if(!response.ok)throw Error(data.error||'No se pudo consultar el ranking.');
+   if(token!==seq||!dialog.open)return;
+   current=valid(data.currentMonth)?data.currentMonth:localMonth();selected=valid(data.month)?data.month:current;
+   available=[...new Set([current,selected,...(Array.isArray(data.months)?data.months.filter(valid):[])])].sort().reverse();
+   updateHome();homeMonth.textContent='Mes '+label(current);viewMonth.textContent='Mes '+label(selected);monthButtons();
+   render(Array.isArray(data.ranking)?data.ranking:[]);status.textContent=data.ranking?.length?'Top '+Math.min(data.ranking.length,5)+' del mes':'';
+  }catch(error){
+   if(token!==seq||error.name==='AbortError')return;
+   status.textContent=error.message||'No se pudo cargar el ranking.';
+   const retry=node('button','Reintentar');retry.type='button';retry.onclick=()=>load(m);const item=node('li',undefined,'tn-rank-empty');item.append(retry);list.append(item);
+  }
+ }
+ launch.onclick=()=>{if(dialog.open)return;current=localMonth();selected=current;enableHistory(false);dialog.showModal();load()};
+ currentBtn.onclick=()=>{enableHistory(false);load()};
+ historyBtn.onclick=()=>enableHistory(months.hidden);
+ $('tn-rank-close').onclick=()=>dialog.close();
+ dialog.addEventListener('click',event=>{if(event.target===dialog){const r=dialog.getBoundingClientRect();if(event.clientX<r.left||event.clientX>r.right||event.clientY<r.top||event.clientY>r.bottom)dialog.close()}});
+ dialog.addEventListener('close',()=>{seq++;controller?.abort();enableHistory(false);updateHome();if(launch.isConnected&&document.documentElement.dataset.gameView==='home')launch.focus({preventScroll:true})});
+ new MutationObserver(()=>{if(dialog.open&&document.documentElement.dataset.gameView!=='home')dialog.close()}).observe(document.documentElement,{attributes:true,attributeFilter:['data-game-view']});
+})();

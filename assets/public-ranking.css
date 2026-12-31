@@ -1,0 +1,55 @@
+/* Light, self-contained home leaderboard: no large images or requests on initial load. */
+#tn-game-home .tn-public-ranking{margin:12px 0 10px}
+#tn-game-home .tn-ranking-launch{position:relative;display:flex;align-items:center;gap:12px;box-sizing:border-box;width:100%;min-height:74px;padding:10px 14px;border:1px solid #f2cd78;border-radius:17px;background:radial-gradient(ellipse at 5% 0,#725224 0%,transparent 60%),linear-gradient(135deg,#352c20,#171e39 65%,#25213c);color:#ffe6a5;text-align:left;cursor:pointer;box-shadow:0 4px 0 #080e1b,0 9px 22px #0005,inset 0 1px 0 #ffeab34d;transition:transform .16s ease,filter .16s ease}
+#tn-game-home .tn-ranking-launch:hover{filter:brightness(1.09)}
+#tn-game-home .tn-ranking-launch:active{transform:translateY(2px)}
+#tn-game-home .tn-ranking-launch:focus-visible,#tn-public-ranking-dialog button:focus-visible{outline:3px solid #ffe28e;outline-offset:3px}
+#tn-game-home .tn-ranking-trophy{display:grid;place-items:center;flex:0 0 49px;height:49px;border-radius:13px;font-size:29px;background:linear-gradient(145deg,#fff2bd,#dba74c 48%,#91621c);box-shadow:inset 0 1px 2px #fff9,0 3px 9px #0006;text-shadow:0 2px 3px #5f360c}
+#tn-game-home .tn-ranking-launch-copy{display:grid;gap:3px;flex:1;min-width:0}
+#tn-game-home .tn-ranking-launch-copy strong{font:850 clamp(14px,3.6vw,19px)/1.22 system-ui,sans-serif;letter-spacing:-.015em;color:#ffedbb}
+#tn-game-home .tn-ranking-launch-copy small{font:650 12px/1.3 system-ui,sans-serif;color:#ded6c4}
+#tn-game-home .tn-ranking-launch-arrow{font:500 31px/1 system-ui;color:#f2cf7d}
+#tn-public-ranking-dialog{box-sizing:border-box;width:min(560px,calc(100% - 22px));max-width:calc(100% - 22px);max-height:min(85dvh,790px);margin:auto;padding:0;border:1px solid #c2a15c;border-radius:23px;background:#111827;color:#faf4e6;overflow:auto;overscroll-behavior:contain;box-shadow:0 22px 75px #000a;isolation:isolate;font:14px/1.4 system-ui,-apple-system,BlinkMacSystemFont,sans-serif;color-scheme:dark}
+#tn-public-ranking-dialog:not([open]){display:none!important}
+#tn-public-ranking-dialog::backdrop{background:#050712bc;backdrop-filter:blur(4px)}
+#tn-public-ranking-dialog *{box-sizing:border-box}
+#tn-public-ranking-dialog [hidden]{display:none!important}
+#tn-public-ranking-dialog .tn-rank-dialog-inner{padding:0 13px 12px}
+#tn-public-ranking-dialog .tn-rank-hero{display:flex;align-items:center;justify-content:flex-start;gap:12px;position:static;inset:auto;margin:0 -13px 12px;padding:19px 15px 17px;background:radial-gradient(ellipse at 4% 0,#8e6429,transparent 70%),linear-gradient(140deg,#47351f,#23283c);border:0;border-bottom:1px solid #9e8044;box-shadow:none;min-height:86px;text-align:left}
+#tn-public-ranking-dialog .tn-rank-hero>div{flex:1;min-width:0}
+#tn-public-ranking-dialog .tn-rank-hero-trophy{font-size:36px;line-height:1;text-shadow:0 3px 8px #1d1109;flex:0 0 auto}
+#tn-public-ranking-dialog .tn-rank-hero h2{font-size:clamp(20px,5vw,26px);line-height:1.15;letter-spacing:-.03em;margin:0 0 4px;color:#ffe1a0;text-align:left}
+#tn-public-ranking-dialog .tn-rank-hero p{margin:0;color:#e6d8ba;font-size:13px;text-align:left}
+#tn-public-ranking-dialog button{min-width:0;min-height:40px;border:1px solid #627086;border-radius:11px;box-shadow:none;background:#202a3e;color:#faf1d9;font:750 12px/1.2 system-ui;cursor:pointer;padding:8px 10px;text-transform:none;letter-spacing:normal}
+#tn-public-ranking-dialog #tn-rank-close{height:37px;min-height:37px;width:37px;padding:0;flex:0 0 37px;border-radius:50%;background:#111827ad;border-color:#e2c47c75;font-size:25px;line-height:1;color:#fff0c9;display:grid;place-items:center}
+#tn-public-ranking-dialog .tn-rank-month-controls{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+#tn-public-ranking-dialog .tn-rank-month-controls button{height:42px;display:flex;align-items:center;justify-content:center;gap:7px;margin:0}
+#tn-public-ranking-dialog button.tn-rank-current[aria-pressed="true"],#tn-public-ranking-dialog .tn-rank-months button[aria-pressed="true"]{background:linear-gradient(145deg,#ffe6a5,#d4a353);border-color:#ffdf95;color:#2b1a08;font-weight:850}
+#tn-public-ranking-dialog .tn-rank-months{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-top:9px;padding:9px;background:#0c1220;border:1px solid #46526b;border-radius:13px;max-height:190px;overflow:auto}
+#tn-public-ranking-dialog .tn-rank-months button{margin:0}
+#tn-public-ranking-dialog #tn-rank-status{font-size:12px;margin:11px 2px;color:#c9d3e6;min-height:15px}
+#tn-public-ranking-dialog #tn-rank-list{display:grid;gap:8px;list-style:none;margin:0;padding:0}
+#tn-public-ranking-dialog .tn-rank-entry{position:relative;background:linear-gradient(145deg,#283247,#182031);border:1px solid #4a576d;border-radius:15px;padding:10px;box-shadow:0 3px 0 #070b12;text-align:left}
+#tn-public-ranking-dialog .tn-rank-entry[data-position="1"]{background:radial-gradient(ellipse at 0 0,#5b482c,#252b36 72%);border-color:#e7c36e;box-shadow:0 3px 0 #0b0d13,0 0 18px #f7c55217}
+#tn-public-ranking-dialog .tn-rank-entry[data-position="2"]{border-color:#a9b7cc}
+#tn-public-ranking-dialog .tn-rank-entry[data-position="3"]{border-color:#be8a62}
+#tn-public-ranking-dialog .tn-rank-row{display:grid;grid-template-columns:37px minmax(0,1fr) auto;gap:9px;align-items:center}
+#tn-public-ranking-dialog .tn-rank-place{display:grid;place-items:center;width:37px;height:37px;flex:none;border:1px solid #677a92;border-radius:11px;background:#131c2a;box-shadow:inset 0 1px #fff3;color:#b6c6df;font-size:15px;font-weight:850;font-variant-numeric:tabular-nums}
+#tn-public-ranking-dialog [data-position="1"] .tn-rank-place,#tn-public-ranking-dialog [data-position="2"] .tn-rank-place,#tn-public-ranking-dialog [data-position="3"] .tn-rank-place{border-color:#ffffff30;background:linear-gradient(145deg,#fff0bc,#b88230);font-size:27px}
+#tn-public-ranking-dialog [data-position="2"] .tn-rank-place{background:linear-gradient(145deg,#e8f0fa,#7e95af)}
+#tn-public-ranking-dialog [data-position="3"] .tn-rank-place{background:linear-gradient(145deg,#e8b690,#925337)}
+#tn-public-ranking-dialog .tn-rank-alias{font-size:15px;line-height:1.2;font-weight:850;color:#fff4db;overflow-wrap:anywhere;min-width:0}
+#tn-public-ranking-dialog .tn-rank-sub{display:block;font-size:11px;font-weight:550;color:#d2d9e3;margin-top:4px}
+#tn-public-ranking-dialog .tn-rank-spend{text-align:right;white-space:nowrap}
+#tn-public-ranking-dialog .tn-rank-spend strong{display:block;color:#ffe1a0;font-size:clamp(15px,4vw,19px);font-weight:850;line-height:1.2;font-variant-numeric:tabular-nums}
+#tn-public-ranking-dialog .tn-rank-spend small{color:#c7d1e3;font-size:10px}
+#tn-public-ranking-dialog button.tn-rank-detail-button{display:flex;justify-content:center;align-items:center;gap:5px;background:#141b2a6e;border-color:#717b8e70;padding:6px 9px;margin:7px 0 0;min-height:34px;width:100%;color:#e7eefa;font-size:12px}
+#tn-public-ranking-dialog .tn-rank-detail{display:grid;gap:6px;margin-top:8px;border-top:1px solid #d6e1f12d;padding-top:8px}
+#tn-public-ranking-dialog .tn-rank-currency{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px;background:#0b142290;padding:8px;border-radius:8px}
+#tn-public-ranking-dialog .tn-rank-currency strong{color:#ffdd91;text-align:right;font-variant-numeric:tabular-nums}
+#tn-public-ranking-dialog .tn-rank-currency small{display:block;color:#bac7dd;font-size:11px}
+#tn-public-ranking-dialog .tn-rank-detail p{font-size:12px;color:#c8d3e5;margin:2px 0}
+#tn-public-ranking-dialog .tn-rank-explanation{font-size:11px;line-height:1.5;color:#aebcd1;text-align:center;margin:13px 3px 0}
+#tn-public-ranking-dialog .tn-rank-empty{padding:25px 10px;text-align:center;color:#d5deed;background:#1a2333;border:1px dashed #687285;border-radius:14px}
+@media(max-width:360px){#tn-game-home .tn-ranking-launch{gap:8px;padding:9px 10px}#tn-game-home .tn-ranking-trophy{flex-basis:42px;height:42px;font-size:24px}#tn-public-ranking-dialog .tn-rank-dialog-inner{padding:0 9px 10px}#tn-public-ranking-dialog .tn-rank-hero{margin:0 -9px 9px;padding:14px 10px;gap:8px}#tn-public-ranking-dialog .tn-rank-row{grid-template-columns:32px minmax(0,1fr) auto;gap:6px}#tn-public-ranking-dialog .tn-rank-place{height:32px;width:32px}}
+@media(prefers-reduced-motion:reduce){#tn-game-home .tn-ranking-launch{transition:none}}

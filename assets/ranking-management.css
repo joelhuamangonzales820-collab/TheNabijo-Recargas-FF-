@@ -18,3 +18,4 @@
 .tn-rank-tools .tn-rank-log button{background:#532b29;color:#ffdad5;border-color:#9b5850;width:auto;min-height:34px;font-size:12px;margin-top:4px}
 .tn-rank-tools [hidden]{display:none!important}
 @media(max-width:400px){.tn-rank-tools .tn-rank-grid{grid-template-columns:minmax(0,1fr)}.tn-rank-tools .tn-rank-grid button{width:100%}}
+#monthly-ranking .tn-ranking-edit-orders{display:block;margin:4px 0 0 auto;padding:5px 8px;min-height:30px;border:1px solid #a78751;border-radius:8px;background:#2e261b;color:#ffe3a6;font:700 11px/1.2 system-ui;white-space:nowrap;cursor:pointer;box-shadow:none}
