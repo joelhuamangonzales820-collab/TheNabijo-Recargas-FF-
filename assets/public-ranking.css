@@ -70,3 +70,8 @@
 #tn-public-ranking-dialog .tn-rank-empty{padding:25px 10px;text-align:center;color:#d5deed;background:#1a2333;border:1px dashed #687285;border-radius:14px}
 @media(max-width:360px){#tn-game-home .tn-ranking-launch{gap:8px;padding:9px 10px}#tn-public-ranking-dialog .tn-rank-dialog-inner{padding:0 8px 11px}#tn-public-ranking-dialog .tn-rank-top{margin:0 -8px;padding:0 8px 6px}#tn-public-ranking-dialog .tn-rank-hero{margin:0 -8px 7px;padding:9px 8px;gap:6px}#tn-public-ranking-dialog .tn-rank-row{grid-template-columns:48px minmax(0,1fr) auto;column-gap:6px}#tn-public-ranking-dialog .tn-rank-place{width:48px}#tn-public-ranking-dialog .tn-rank-place .tn-rank-medal{transform:scale(.88)}#tn-public-ranking-dialog .tn-rank-entry{padding:7px 8px 5px!important}}
 @media(prefers-reduced-motion:reduce){#tn-game-home .tn-ranking-launch{transition:none}}
+/* Neutralize legacy storefront's global strong margins and preserve all five rows on mobile. */
+#tn-public-ranking-dialog .tn-rank-spend strong,#tn-public-ranking-dialog .tn-rank-currency strong{margin:0!important}
+#tn-public-ranking-dialog .tn-rank-spend small{display:block;margin:3px 0 0;line-height:1.2}
+#tn-public-ranking-dialog .tn-rank-hero{padding-top:9px;padding-bottom:7px}
+#tn-public-ranking-dialog .tn-rank-top{padding-bottom:5px}
