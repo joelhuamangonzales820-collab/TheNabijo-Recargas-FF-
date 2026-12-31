@@ -1,55 +1,72 @@
-/* Light, self-contained home leaderboard: no large images or requests on initial load. */
+/* TheNabijoStore monthly leaderboard — resolution-independent sculpted metal medals. */
 #tn-game-home .tn-public-ranking{margin:12px 0 10px}
-#tn-game-home .tn-ranking-launch{position:relative;display:flex;align-items:center;gap:12px;box-sizing:border-box;width:100%;min-height:74px;padding:10px 14px;border:1px solid #f2cd78;border-radius:17px;background:radial-gradient(ellipse at 5% 0,#725224 0%,transparent 60%),linear-gradient(135deg,#352c20,#171e39 65%,#25213c);color:#ffe6a5;text-align:left;cursor:pointer;box-shadow:0 4px 0 #080e1b,0 9px 22px #0005,inset 0 1px 0 #ffeab34d;transition:transform .16s ease,filter .16s ease}
-#tn-game-home .tn-ranking-launch:hover{filter:brightness(1.09)}
-#tn-game-home .tn-ranking-launch:active{transform:translateY(2px)}
-#tn-game-home .tn-ranking-launch:focus-visible,#tn-public-ranking-dialog button:focus-visible{outline:3px solid #ffe28e;outline-offset:3px}
-#tn-game-home .tn-ranking-trophy{display:grid;place-items:center;flex:0 0 49px;height:49px;border-radius:13px;font-size:29px;background:linear-gradient(145deg,#fff2bd,#dba74c 48%,#91621c);box-shadow:inset 0 1px 2px #fff9,0 3px 9px #0006;text-shadow:0 2px 3px #5f360c}
+#tn-game-home .tn-ranking-launch{position:relative;display:flex;align-items:center;gap:12px;box-sizing:border-box;width:100%;min-height:72px;padding:10px 14px;border:1px solid #b99a57;border-radius:21px;background:radial-gradient(ellipse at 0 0,#76613a66,transparent 66%),linear-gradient(140deg,#252d40,#111a2c 70%);color:#fff0c5;text-align:left;cursor:pointer;box-shadow:0 5px 15px #0006,inset 0 1px 0 #ffe8a137;transition:transform .16s ease,filter .16s ease}
+#tn-game-home .tn-ranking-launch:active{transform:scale(.985)}
+#tn-game-home .tn-ranking-launch:focus-visible,#tn-public-ranking-dialog button:focus-visible{outline:3px solid #ffe28e;outline-offset:2px}
 #tn-game-home .tn-ranking-launch-copy{display:grid;gap:3px;flex:1;min-width:0}
-#tn-game-home .tn-ranking-launch-copy strong{font:850 clamp(14px,3.6vw,19px)/1.22 system-ui,sans-serif;letter-spacing:-.015em;color:#ffedbb}
-#tn-game-home .tn-ranking-launch-copy small{font:650 12px/1.3 system-ui,sans-serif;color:#ded6c4}
-#tn-game-home .tn-ranking-launch-arrow{font:500 31px/1 system-ui;color:#f2cf7d}
-#tn-public-ranking-dialog{box-sizing:border-box;width:min(560px,calc(100% - 22px));max-width:calc(100% - 22px);max-height:min(85dvh,790px);margin:auto;padding:0;border:1px solid #c2a15c;border-radius:23px;background:#111827;color:#faf4e6;overflow:auto;overscroll-behavior:contain;box-shadow:0 22px 75px #000a;isolation:isolate;font:14px/1.4 system-ui,-apple-system,BlinkMacSystemFont,sans-serif;color-scheme:dark}
+#tn-game-home .tn-ranking-launch-copy strong{font:800 clamp(14px,3.6vw,19px)/1.22 system-ui,sans-serif;letter-spacing:-.025em;color:#fff1cd}
+#tn-game-home .tn-ranking-launch-copy small{font:600 12px/1.3 system-ui,sans-serif;color:#c8d1e0}
+#tn-game-home .tn-ranking-launch-arrow{font:500 29px/1 system-ui;color:#e8c775;margin-left:auto}
+/* Multi-layer metal, including ribbon, bevel, milled rim, engraved rim and raised number.
+   CSS gradients scale with device pixels; no emoji, image requests or low-res bitmaps. */
+.tn-rank-medal{--metal-light:#fff3b4;--metal-mid:#d9a33c;--metal-dark:#875410;--metal-black:#59320a;--metal-white:#fffce0;position:relative;display:grid;place-items:center;flex:none;width:54px;height:60px;isolation:isolate;filter:drop-shadow(0 4px 3px #0007)}
+.tn-rank-medal.is-silver{--metal-light:#f4f8ff;--metal-mid:#adbfcf;--metal-dark:#66788d;--metal-black:#3d4b61;--metal-white:#fff}
+.tn-rank-medal.is-bronze{--metal-light:#ffd2ae;--metal-mid:#ce854e;--metal-dark:#85401d;--metal-black:#52250e;--metal-white:#ffe8cf}
+.tn-rank-medal::before{content:"";position:absolute;z-index:-1;top:1px;left:15%;width:70%;height:44%;clip-path:polygon(0 0,42% 0,50% 30%,58% 0,100% 0,76% 100%,24% 100%);background:linear-gradient(105deg,#111a38 0%,#3265af 11%,#76aeef 16%,#224d8c 21%,#173668 39%,#102344 50%,#3568b4 66%,#6da9ef 77%,#243c75 84%,#111b36 100%);filter:drop-shadow(0 1px 1px #0009)}
+.tn-rank-medal::after{content:"";position:absolute;top:20%;left:40%;width:20%;height:13%;border-radius:3px;background:linear-gradient(145deg,var(--metal-white),var(--metal-mid),var(--metal-dark));box-shadow:inset 0 1px #fff9,0 1px 2px #0009;z-index:-1}
+.tn-rank-medal-face{position:absolute;bottom:1px;left:7%;width:86%;aspect-ratio:1;display:grid;place-items:center;border-radius:50%;background:conic-gradient(from -38deg,var(--metal-white),var(--metal-mid) 13%,var(--metal-dark) 24%,var(--metal-light) 36%,var(--metal-mid) 49%,var(--metal-black) 62%,var(--metal-mid) 75%,var(--metal-white) 90%,var(--metal-white));border:1px solid var(--metal-light);box-shadow:0 2px 0 var(--metal-black),0 3px 4px #0009,inset 0 1px 1px #fff9;isolation:isolate}
+.tn-rank-medal-face::before{content:"";position:absolute;inset:3px;border-radius:50%;background:radial-gradient(circle at 31% 18%,var(--metal-white),transparent 48%),linear-gradient(148deg,var(--metal-light),var(--metal-mid) 45%,var(--metal-dark) 91%);box-shadow:inset 0 1px 1px #0009,inset 0 -1px 2px var(--metal-white),0 0 0 1px var(--metal-dark);z-index:-1}
+.tn-rank-medal-face::after{content:"";position:absolute;inset:6px;border-radius:50%;border:1px solid var(--metal-dark);box-shadow:0 1px 0 var(--metal-white),inset 0 1px 0 #fff5;opacity:.85;pointer-events:none}
+.tn-rank-medal-number{position:relative;z-index:1;color:var(--metal-white);font:900 26px/1 system-ui,-apple-system,BlinkMacSystemFont,sans-serif;letter-spacing:-.055em;-webkit-text-stroke:0.6px var(--metal-dark);text-shadow:0 1px var(--metal-mid),0 2px var(--metal-dark),0 3px 2px var(--metal-black);transform:translateY(-1px)}
+#tn-game-home .tn-ranking-trophy,#tn-public-ranking-dialog .tn-rank-hero-trophy{display:grid;place-items:center;flex:none;width:47px;height:52px}
+#tn-game-home .tn-ranking-trophy .tn-rank-medal,#tn-public-ranking-dialog .tn-rank-hero-trophy .tn-rank-medal{transform:scale(.85);transform-origin:center}
+#tn-public-ranking-dialog{box-sizing:border-box;width:min(530px,calc(100% - 20px));max-width:calc(100% - 20px);max-height:min(91dvh,820px);margin:auto;padding:0;border:1px solid #9a824e;border-radius:26px;background:#0e1625;color:#f3f5fb;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#647186 transparent;box-shadow:0 22px 75px #000c,0 0 0 1px #ffde9315,inset 0 1px #fff2;isolation:isolate;font:14px/1.4 system-ui,-apple-system,BlinkMacSystemFont,sans-serif;color-scheme:dark}
 #tn-public-ranking-dialog:not([open]){display:none!important}
-#tn-public-ranking-dialog::backdrop{background:#050712bc;backdrop-filter:blur(4px)}
+#tn-public-ranking-dialog[open]{display:block!important}
+#tn-public-ranking-dialog::backdrop{background:#030611b8;backdrop-filter:blur(8px)}
 #tn-public-ranking-dialog *{box-sizing:border-box}
 #tn-public-ranking-dialog [hidden]{display:none!important}
-#tn-public-ranking-dialog .tn-rank-dialog-inner{padding:0 13px 12px}
-#tn-public-ranking-dialog .tn-rank-hero{display:flex;align-items:center;justify-content:flex-start;gap:12px;position:static;inset:auto;margin:0 -13px 12px;padding:19px 15px 17px;background:radial-gradient(ellipse at 4% 0,#8e6429,transparent 70%),linear-gradient(140deg,#47351f,#23283c);border:0;border-bottom:1px solid #9e8044;box-shadow:none;min-height:86px;text-align:left}
+#tn-public-ranking-dialog .tn-rank-dialog-inner{padding:0 11px 13px}
+#tn-public-ranking-dialog .tn-rank-top{position:sticky;top:0;z-index:3;margin:0 -11px;padding:0 11px 7px;background:linear-gradient(180deg,#182235 0%,#121c2e 74%,#0e1625 100%);box-shadow:0 7px 9px #0e1625bf}
+#tn-public-ranking-dialog .tn-rank-hero{display:flex!important;align-items:center;justify-content:flex-start;gap:9px;position:static!important;inset:auto;margin:0 -11px 9px;padding:13px 11px 9px;background:radial-gradient(ellipse at 12% 0,#e0bb631d,transparent 73%);border:0;box-shadow:none;min-height:0;text-align:left}
 #tn-public-ranking-dialog .tn-rank-hero>div{flex:1;min-width:0}
-#tn-public-ranking-dialog .tn-rank-hero-trophy{font-size:36px;line-height:1;text-shadow:0 3px 8px #1d1109;flex:0 0 auto}
-#tn-public-ranking-dialog .tn-rank-hero h2{font-size:clamp(20px,5vw,26px);line-height:1.15;letter-spacing:-.03em;margin:0 0 4px;color:#ffe1a0;text-align:left}
-#tn-public-ranking-dialog .tn-rank-hero p{margin:0;color:#e6d8ba;font-size:13px;text-align:left}
-#tn-public-ranking-dialog button{min-width:0;min-height:40px;border:1px solid #627086;border-radius:11px;box-shadow:none;background:#202a3e;color:#faf1d9;font:750 12px/1.2 system-ui;cursor:pointer;padding:8px 10px;text-transform:none;letter-spacing:normal}
-#tn-public-ranking-dialog #tn-rank-close{height:37px;min-height:37px;width:37px;padding:0;flex:0 0 37px;border-radius:50%;background:#111827ad;border-color:#e2c47c75;font-size:25px;line-height:1;color:#fff0c9;display:grid;place-items:center}
-#tn-public-ranking-dialog .tn-rank-month-controls{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-#tn-public-ranking-dialog .tn-rank-month-controls button{height:42px;display:flex;align-items:center;justify-content:center;gap:7px;margin:0}
-#tn-public-ranking-dialog button.tn-rank-current[aria-pressed="true"],#tn-public-ranking-dialog .tn-rank-months button[aria-pressed="true"]{background:linear-gradient(145deg,#ffe6a5,#d4a353);border-color:#ffdf95;color:#2b1a08;font-weight:850}
-#tn-public-ranking-dialog .tn-rank-months{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-top:9px;padding:9px;background:#0c1220;border:1px solid #46526b;border-radius:13px;max-height:190px;overflow:auto}
+#tn-public-ranking-dialog .tn-rank-hero h2{font-size:clamp(19px,5vw,25px);line-height:1.15;font-weight:820;letter-spacing:-.04em;margin:0 0 4px;color:#f9f4e7;text-align:left}
+#tn-public-ranking-dialog .tn-rank-hero p{margin:0;color:#e7c780;font-size:12px;font-weight:600;text-align:left}
+#tn-public-ranking-dialog button{min-width:0;min-height:38px;border:1px solid #586578;border-radius:12px;box-shadow:none;background:#232f44;color:#f2f5fb;font:700 12px/1.2 system-ui;cursor:pointer;padding:8px 10px;text-transform:none;letter-spacing:normal;touch-action:manipulation}
+#tn-public-ranking-dialog #tn-rank-close{height:40px;min-height:40px;width:40px;padding:0;flex:0 0 40px;border-radius:50%;background:#ffffff0c;border-color:#ffffff26;font-size:25px;line-height:1;color:#ecedf4;display:grid;place-items:center;margin:0}
+#tn-public-ranking-dialog .tn-rank-month-controls{display:grid;grid-template-columns:1fr 1fr;gap:3px;background:#070e1b;border:1px solid #ffffff15;border-radius:14px;padding:3px}
+#tn-public-ranking-dialog .tn-rank-month-controls button{height:36px;min-height:36px;display:flex;align-items:center;justify-content:center;gap:6px;margin:0;background:transparent;border-color:transparent;color:#c9d3e2;padding:4px}
+#tn-public-ranking-dialog button.tn-rank-current[aria-pressed="true"],#tn-public-ranking-dialog .tn-rank-months button[aria-pressed="true"]{background:linear-gradient(155deg,#394559,#27354a);border-color:#ffffff23;color:#fff1cb;box-shadow:0 2px 4px #0005,inset 0 1px #fff2;font-weight:800}
+#tn-public-ranking-dialog .tn-rank-month-controls button[aria-expanded="true"]{background:#28364b;color:#fff1cb}
+#tn-public-ranking-dialog .tn-rank-months{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-top:7px;padding:7px;background:#0a1220;border:1px solid #35465e;border-radius:13px;max-height:150px;overflow:auto}
 #tn-public-ranking-dialog .tn-rank-months button{margin:0}
-#tn-public-ranking-dialog #tn-rank-status{font-size:12px;margin:11px 2px;color:#c9d3e6;min-height:15px}
-#tn-public-ranking-dialog #tn-rank-list{display:grid;gap:8px;list-style:none;margin:0;padding:0}
-#tn-public-ranking-dialog .tn-rank-entry{position:relative;background:linear-gradient(145deg,#283247,#182031);border:1px solid #4a576d;border-radius:15px;padding:10px;box-shadow:0 3px 0 #070b12;text-align:left}
-#tn-public-ranking-dialog .tn-rank-entry[data-position="1"]{background:radial-gradient(ellipse at 0 0,#5b482c,#252b36 72%);border-color:#e7c36e;box-shadow:0 3px 0 #0b0d13,0 0 18px #f7c55217}
-#tn-public-ranking-dialog .tn-rank-entry[data-position="2"]{border-color:#a9b7cc}
-#tn-public-ranking-dialog .tn-rank-entry[data-position="3"]{border-color:#be8a62}
-#tn-public-ranking-dialog .tn-rank-row{display:grid;grid-template-columns:37px minmax(0,1fr) auto;gap:9px;align-items:center}
-#tn-public-ranking-dialog .tn-rank-place{display:grid;place-items:center;width:37px;height:37px;flex:none;border:1px solid #677a92;border-radius:11px;background:#131c2a;box-shadow:inset 0 1px #fff3;color:#b6c6df;font-size:15px;font-weight:850;font-variant-numeric:tabular-nums}
-#tn-public-ranking-dialog [data-position="1"] .tn-rank-place,#tn-public-ranking-dialog [data-position="2"] .tn-rank-place,#tn-public-ranking-dialog [data-position="3"] .tn-rank-place{border-color:#ffffff30;background:linear-gradient(145deg,#fff0bc,#b88230);font-size:27px}
-#tn-public-ranking-dialog [data-position="2"] .tn-rank-place{background:linear-gradient(145deg,#e8f0fa,#7e95af)}
-#tn-public-ranking-dialog [data-position="3"] .tn-rank-place{background:linear-gradient(145deg,#e8b690,#925337)}
-#tn-public-ranking-dialog .tn-rank-alias{font-size:15px;line-height:1.2;font-weight:850;color:#fff4db;overflow-wrap:anywhere;min-width:0}
-#tn-public-ranking-dialog .tn-rank-sub{display:block;font-size:11px;font-weight:550;color:#d2d9e3;margin-top:4px}
-#tn-public-ranking-dialog .tn-rank-spend{text-align:right;white-space:nowrap}
-#tn-public-ranking-dialog .tn-rank-spend strong{display:block;color:#ffe1a0;font-size:clamp(15px,4vw,19px);font-weight:850;line-height:1.2;font-variant-numeric:tabular-nums}
-#tn-public-ranking-dialog .tn-rank-spend small{color:#c7d1e3;font-size:10px}
-#tn-public-ranking-dialog button.tn-rank-detail-button{display:flex;justify-content:center;align-items:center;gap:5px;background:#141b2a6e;border-color:#717b8e70;padding:6px 9px;margin:7px 0 0;min-height:34px;width:100%;color:#e7eefa;font-size:12px}
-#tn-public-ranking-dialog .tn-rank-detail{display:grid;gap:6px;margin-top:8px;border-top:1px solid #d6e1f12d;padding-top:8px}
-#tn-public-ranking-dialog .tn-rank-currency{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px;background:#0b142290;padding:8px;border-radius:8px}
-#tn-public-ranking-dialog .tn-rank-currency strong{color:#ffdd91;text-align:right;font-variant-numeric:tabular-nums}
+#tn-public-ranking-dialog #tn-rank-status{font-size:11px;font-weight:650;letter-spacing:.03em;margin:8px 3px 0;color:#aab9cd;min-height:0}
+#tn-public-ranking-dialog #tn-rank-status:empty{display:none}
+#tn-public-ranking-dialog #tn-rank-list{display:grid;gap:7px;list-style:none;margin:0;padding:0}
+#tn-public-ranking-dialog .tn-rank-entry{--rank-accent:#64758b;position:relative;background:linear-gradient(145deg,#243046,#172234 82%);border:1px solid #40506a;border-radius:17px;padding:8px 10px 6px!important;margin:0!important;box-shadow:0 3px 6px #0004,inset 0 1px #ffffff0b;text-align:left;min-width:0}
+#tn-public-ranking-dialog .tn-rank-entry[data-position="1"]{--rank-accent:#edc67d;background:radial-gradient(ellipse at 5% 0,#9a6d3333,transparent 75%),linear-gradient(145deg,#2d3444,#1a2232);border-color:#b99554;box-shadow:0 5px 12px #0005,inset 0 1px #fff3,0 0 12px #f3bc4610}
+#tn-public-ranking-dialog .tn-rank-entry[data-position="2"]{--rank-accent:#b8cadd;border-color:#7a8ba3;background:linear-gradient(145deg,#29374b,#182335 80%)}
+#tn-public-ranking-dialog .tn-rank-entry[data-position="3"]{--rank-accent:#efae7b;border-color:#8c644c;background:radial-gradient(ellipse at 0 0,#ac663326,transparent 72%),linear-gradient(145deg,#283144,#172234)}
+#tn-public-ranking-dialog .tn-rank-row{display:grid;grid-template-columns:56px minmax(0,1fr) auto;grid-template-rows:minmax(34px,auto) auto;column-gap:9px;row-gap:0;align-items:center}
+#tn-public-ranking-dialog .tn-rank-place{display:grid;place-items:center;grid-column:1;grid-row:1/3;align-self:center;width:56px;height:60px;flex:none;color:#c2cedf;font-size:17px;font-weight:850;font-variant-numeric:tabular-nums}
+#tn-public-ranking-dialog .tn-rank-place.is-number{width:43px;height:43px;justify-self:center;border:1px solid #52637a;border-radius:15px;background:linear-gradient(145deg,#334158,#101b2c);box-shadow:inset 0 1px #ffffff25,0 3px 5px #0007;color:#d9e4f3;text-shadow:0 2px 3px #0009}
+#tn-public-ranking-dialog .tn-rank-alias{grid-column:2;grid-row:1;font-size:15px;line-height:1.2;font-weight:780;color:#f6f6fa;overflow-wrap:anywhere;min-width:0;letter-spacing:-.015em}
+#tn-public-ranking-dialog .tn-rank-sub{display:block;font-size:11px;font-weight:550;color:#aebdd1;margin-top:3px;letter-spacing:0}
+#tn-public-ranking-dialog .tn-rank-spend{grid-column:3;grid-row:1;text-align:right;white-space:nowrap}
+#tn-public-ranking-dialog .tn-rank-spend strong{display:block;color:#f5deb0;font-size:clamp(14px,3.8vw,19px);font-weight:820;line-height:1.15;font-variant-numeric:tabular-nums;letter-spacing:-.025em}
+#tn-public-ranking-dialog .tn-rank-spend small{color:#aebdd1;font-size:10px}
+#tn-public-ranking-dialog button.tn-rank-detail-button{grid-column:2/4;grid-row:2;display:flex;justify-content:space-between;align-items:center;gap:5px;background:transparent;border:0;border-top:1px solid #cbd7ed1c;border-radius:0;padding:5px 0 0;margin:4px 0 0!important;min-height:34px;width:100%;color:#cfdcf0;font-size:11px;font-weight:650;text-align:left;box-shadow:none!important}
+#tn-public-ranking-dialog .tn-rank-detail-button::after{content:"";width:7px;height:7px;transform:rotate(45deg);border-right:1.5px solid var(--rank-accent);border-bottom:1.5px solid var(--rank-accent);margin:0 4px 3px 0;flex:none}
+#tn-public-ranking-dialog .tn-rank-detail-button[aria-expanded="true"]::after{transform:rotate(225deg);margin-bottom:-3px}
+#tn-public-ranking-dialog .tn-rank-detail{display:grid;gap:6px;margin-top:6px;border-top:1px solid #d6e1f12d;padding-top:8px}
+#tn-public-ranking-dialog .tn-rank-currency{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px;background:#0a1323a0;padding:9px 10px;border-radius:10px}
+#tn-public-ranking-dialog .tn-rank-currency strong{color:#f6dfae;text-align:right;font-variant-numeric:tabular-nums;font-size:15px}
 #tn-public-ranking-dialog .tn-rank-currency small{display:block;color:#bac7dd;font-size:11px}
+#tn-public-ranking-dialog .tn-rank-estimate{border:1px solid #b9955459;background:linear-gradient(145deg,#3a302866,#101b2b)}
+#tn-public-ranking-dialog .tn-rank-estimate strong{color:#ffe0a1;font-size:17px}
+#tn-public-ranking-dialog .tn-rank-estimate-note{grid-column:1/-1;color:#bdc8da;font-size:10px;line-height:1.4}
 #tn-public-ranking-dialog .tn-rank-detail p{font-size:12px;color:#c8d3e5;margin:2px 0}
-#tn-public-ranking-dialog .tn-rank-explanation{font-size:11px;line-height:1.5;color:#aebcd1;text-align:center;margin:13px 3px 0}
+#tn-public-ranking-dialog .tn-rank-explanation{font-size:10px;line-height:1.5;color:#9cabc0;text-align:center;margin:10px 3px 0}
 #tn-public-ranking-dialog .tn-rank-empty{padding:25px 10px;text-align:center;color:#d5deed;background:#1a2333;border:1px dashed #687285;border-radius:14px}
-@media(max-width:360px){#tn-game-home .tn-ranking-launch{gap:8px;padding:9px 10px}#tn-game-home .tn-ranking-trophy{flex-basis:42px;height:42px;font-size:24px}#tn-public-ranking-dialog .tn-rank-dialog-inner{padding:0 9px 10px}#tn-public-ranking-dialog .tn-rank-hero{margin:0 -9px 9px;padding:14px 10px;gap:8px}#tn-public-ranking-dialog .tn-rank-row{grid-template-columns:32px minmax(0,1fr) auto;gap:6px}#tn-public-ranking-dialog .tn-rank-place{height:32px;width:32px}}
+@media(max-width:360px){#tn-game-home .tn-ranking-launch{gap:8px;padding:9px 10px}#tn-public-ranking-dialog .tn-rank-dialog-inner{padding:0 8px 11px}#tn-public-ranking-dialog .tn-rank-top{margin:0 -8px;padding:0 8px 6px}#tn-public-ranking-dialog .tn-rank-hero{margin:0 -8px 7px;padding:9px 8px;gap:6px}#tn-public-ranking-dialog .tn-rank-row{grid-template-columns:48px minmax(0,1fr) auto;column-gap:6px}#tn-public-ranking-dialog .tn-rank-place{width:48px}#tn-public-ranking-dialog .tn-rank-place .tn-rank-medal{transform:scale(.88)}#tn-public-ranking-dialog .tn-rank-entry{padding:7px 8px 5px!important}}
 @media(prefers-reduced-motion:reduce){#tn-game-home .tn-ranking-launch{transition:none}}

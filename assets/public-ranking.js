@@ -9,6 +9,15 @@
  const node=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n};
  const money=n=>'S/ '+new Intl.NumberFormat('es-PE',{minimumFractionDigits:2,maximumFractionDigits:2}).format(n/100);
  const count=n=>new Intl.NumberFormat('es-PE',{maximumFractionDigits:0}).format(n);
+ // Owner requested a clearly marked December estimate for Randi MC only.
+ // Historical reference: the December base price of the 6,160-diamond package, S/128.
+ const diamondEstimate=(u,month)=>month==='2026-12'&&String(u.alias||'').trim().toLowerCase()==='randi mc'&&Number(u.spentCent)>0?Math.round(Number(u.spentCent)*6160/12800):null;
+ function medalFor(place){
+  const outer=node('span',undefined,'tn-rank-place');outer.setAttribute('role','img');outer.setAttribute('aria-label','Puesto '+place);
+  if(place>3){outer.classList.add('is-number');outer.textContent=String(place);return outer}
+  const medal=node('span',undefined,'tn-rank-medal '+['is-gold','is-silver','is-bronze'][place-1]),face=node('span',undefined,'tn-rank-medal-face');
+  medal.setAttribute('aria-hidden','true');face.append(node('span',String(place),'tn-rank-medal-number'));medal.append(face);outer.append(medal);return outer;
+ }
  let current=localMonth(),selected=current,available=[current],seq=0,controller;
  const updateHome=()=>{const actual=localMonth();if(!dialog.open&&actual!==current)current=actual;homeMonth.textContent='Mes '+label(current)};
  updateHome();window.addEventListener('focus',updateHome);document.addEventListener('visibilitychange',updateHome);
@@ -22,22 +31,26 @@
   if(!rows.length){list.append(node('li','Aún no hay compras registradas para este mes.','tn-rank-empty'));return}
   for(const [i,u] of rows.slice(0,5).entries()){
    const place=i+1,entry=node('li',undefined,'tn-rank-entry');entry.dataset.position=String(place);
-   const row=node('div',undefined,'tn-rank-row'),medal=node('span',['🥇','🥈','🥉'][i]||String(place),'tn-rank-place');medal.setAttribute('aria-label','Puesto '+place);
+   const row=node('div',undefined,'tn-rank-row'),medal=medalFor(place);
    const who=node('div',undefined,'tn-rank-alias');who.append(node('span',String(u.alias||'Comprador anónimo')),node('small',count(u.orders||0)+(u.orders===1?' pedido':' pedidos'),'tn-rank-sub'));
    const spend=node('div',undefined,'tn-rank-spend');spend.append(node('strong',money(Number(u.spentCent)||0)),node('small','Gastado'));
    row.append(medal,who,spend);
-   const button=node('button','Ver recargas ⌄','tn-rank-detail-button');button.type='button';button.setAttribute('aria-expanded','false');button.setAttribute('aria-controls','tn-rank-details-'+place);
+   const button=node('button','Ver recargas','tn-rank-detail-button');button.type='button';button.setAttribute('aria-expanded','false');button.setAttribute('aria-controls','tn-rank-details-'+place);
    const details=node('div',undefined,'tn-rank-detail');details.id='tn-rank-details-'+place;details.hidden=true;
    for(const r of Array.isArray(u.recharges)?u.recharges:[]){const item=node('div',undefined,'tn-rank-currency'),game=node('span',String(r.game));game.append(node('small',String(r.unit)));item.append(game,node('strong',count(Number(r.amount)||0)));details.append(item)}
-   if(!details.children.length)details.append(node('p','No hay cantidades identificadas en los productos de este mes.'));
+   const estimate=diamondEstimate(u,selected);
+   if(estimate!==null){
+    const item=node('div',undefined,'tn-rank-currency tn-rank-estimate'),title=node('span','Free Fire');title.append(node('small','Diamantes estimados'));
+    item.append(title,node('strong','≈ '+count(estimate)),node('small','Referencia: 6,160 diamantes por S/128 (precio normal). Estimación del gasto total, no cantidad confirmada ni adicional.','tn-rank-estimate-note'));details.append(item);
+   }else if(!details.children.length)details.append(node('p','No hay cantidades identificadas en los productos de este mes.'));
    else if(!u.recharges.some(r=>r.game==='Free Fire'))details.append(node('p','Sin diamantes de Free Fire identificados.'));
-   button.onclick=()=>{const open=details.hidden;details.hidden=!open;button.setAttribute('aria-expanded',String(open));button.textContent=open?'Ocultar recargas ⌃':'Ver recargas ⌄'};
-   entry.append(row,button,details);list.append(entry);
+   button.onclick=()=>{const open=details.hidden;details.hidden=!open;button.setAttribute('aria-expanded',String(open));button.textContent=open?'Ocultar recargas':'Ver recargas'};
+   row.append(button);entry.append(row,details);list.append(entry);
   }
  }
  async function load(m){
   const token=++seq;controller?.abort();controller=new AbortController();
-  selected=valid(m)?m:current;viewMonth.textContent='Mes '+label(selected);monthButtons();list.replaceChildren();status.textContent='Cargando ranking…';
+  selected=valid(m)?m:current;dialog.scrollTop=0;viewMonth.textContent='Mes '+label(selected);monthButtons();list.replaceChildren();status.textContent='Cargando ranking…';
   try{
    const response=await fetch('/api/monthly-ranking'+(valid(m)?'?month='+encodeURIComponent(m):''),{signal:controller.signal,cache:'no-store'});
    const data=await response.json();
