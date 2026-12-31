@@ -68,26 +68,6 @@ export async function onRequest({request,env}){
  if(!key)return json({connected:false,error:'El secreto existe, pero no empieza con hxd_live_ o hxd_test_ en un formato válido. Copia la llave API completa, no su ID ni el secreto de webhook.',dispatchEnabled:false},503);
  try{
   const {hexzSettings,setHexzSettings,hexzMarket,hexzQuote}=await import('../_lib/hexz-diamonds.js');
-  // Owner-only read-only profile diagnostics, no orders or payments.
-  if(request.method==='GET'&&url.searchParams.has('profileProbe')){
-   const playerId=url.searchParams.get('profileProbe');
-   if(key.mode!=='live'||!/^\d{5,20}$/.test(playerId||''))return json({error:'ID inválido'},400);
-   const cat=await read(key,'/api/v1/catalog?family=free-fire&region=LATAM&limit=200');
-   const matches=cat.ok&&Array.isArray(cat.data?.items)?cat.data.items.filter(p=>p.sku===DIAMOND_PORTAL_SKUS[2][1]&&p.family_id==='free-fire'&&p.region==='LATAM'&&p.section==='recharge'&&p.min_quantity===1&&p.max_quantity===1):[];
-   if(matches.length!==1)return json({error:'No se confirmó el paquete',catalogOk:cat.ok,matching:matches.length});
-   const v=await read(key,'/api/v1/player/validate',{product_id:matches[0].product_id,target_payload:{player_id:playerId}});
-   const profile=await import('./player.js');
-   const fields=[];
-   function inspect(value,path='',depth=0){if(depth>6||fields.length>=100)return;
-    if(value&&typeof value==='object'){for(const [k,x] of Object.entries(value).slice(0,40)){if(!/key|token|secret|authorization|credential|password|session/i.test(k))inspect(x,path?path+'.'+k:k,depth+1)}return}
-    if(typeof value==='string'){let sample=typeof value==='string'&&value.length<250?value:'[long string]';if(/^https?:/i.test(sample)){try{const u=new URL(sample);sample=u.origin+u.pathname}catch{sample='[url]'}}fields.push({path,type:'string',sample});}else fields.push({path,type:typeof value,sample:value});
-   }
-   inspect(v.data);
-   const extra=profile.playerExtras(v.data);const helper=await profile.hexzVerifyProfile(env,{id:3,category:'diamonds',name:'572 diamantes'},playerId);
-   let cached=null;try{const row=await env.DB.prepare('SELECT data FROM player_cache WHERE id=?').bind(playerId).first();if(row){const x=JSON.parse(row.data);cached={source:x.source,region:x.region,avatarCount:x.avatarUrls?.length,bannerCount:x.bannerUrls?.length}}}catch{}
-   return json({ok:v.ok,error:v.error,helperStatus:helper.status,paginated:!!cat.data?.pagination?.next_cursor,fields,normalized:{avatarCount:extra.avatarUrls.length,bannerCount:extra.bannerUrls.length},cached});
-  }
-
   if(request.method==='POST'&&url.searchParams.get('settings')==='1'){
    let b;try{const raw=await request.text();if(raw.length>256)return json({error:'Solicitud demasiado larga'},400);b=JSON.parse(raw)}catch{return json({error:'Solicitud inválida'},400)}
    if(b?.confirmed!==true||!['off','pilot','all'].includes(b.mode)||!Number.isSafeInteger(b.rate)||b.rate<10000||b.rate>100000)return json({error:'Confirma el modo y la tasa real de soles por USD.'},400);
@@ -146,4 +126,3 @@ export async function onRequest({request,env}){
   return json({connected:true,mode:key.mode,authentication:key.auth,dispatchEnabled:key.mode==='live'&&settings.mode!=='off',settings,balance:balance.ok?(available!==false&&available!==null?{ok:true,available_balance:available,held_balance:safePrice(balance.data?.held_balance),currency:balance.data?.currency}:{ok:false,error:'invalid_balance_response'}):balance,freeFire:summarizeCatalog(ff),superSus:summarizeCatalog(sus),roblox:summarizeCatalog(roblox.ok&&Array.isArray(roblox.data?.items)?{...roblox,data:{...roblox.data,items:roblox.data.items.filter(p=>p.region==='GLOBAL'&&robloxAgeGroup(p.name,p.section)==='18plus'&&robuxAmount(p.name)!==null&&(String(p.family_id||'').toLowerCase()==='roblox'||String(p.family_name||'').trim().toLowerCase()==='roblox'))}}:roblox),bloodStrike:summarizeCatalog(bloodOwnerCatalog(blood)),diamondPlan:diamondPlan(ff)});
  }catch{return json({connected:false,dispatchEnabled:false,error:'diagnostic_failed'},502)}
 }
-
