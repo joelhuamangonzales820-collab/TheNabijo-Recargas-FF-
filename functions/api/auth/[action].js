@@ -1,3 +1,4 @@
+import {readMonthlyRanking,rankingMonth,rankingRoute} from '../../_lib/monthly-ranking.js';
 import {validSecondFactor,stampDisabledTwoStep,issueTwoStepLogin,finishTwoStepLogin} from '../../_lib/two-step.js';
 import {emailAuthActions,emailAuthRoute,resolveGoogleIdentity,needsGooglePassword} from '../../_lib/email-auth.js';
 import {validCountry,ensureCountryPreferences} from '../../_lib/international-prices.js';
@@ -121,24 +122,14 @@ if(action==='vip-adjustment'&&r.method==='POST'){
  if(!result.meta.changes)return json({error:'Ajuste ya registrado'},409);
  return json({ok:true});
 }
+if(action==='ranking-management'){
+ const u=await read(e,get(r,'session'));if(!isOwner(e,u))return json({error:'Acceso restringido al propietario'},403);
+ return await rankingRoute(r,e.DB,u.sub);
+}
 if(action==='customer-ranking'&&r.method==='GET'){
  const u=await read(e,get(r,'session'));if(!isOwner(e,u))return json({error:'Acceso restringido al propietario'},403);
- await ensureProfiles(e.DB);
- const month=new URL(r.url).searchParams.get('month')||new Date(Date.now()-18000000).toISOString().slice(0,7);
- if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)||Number(month.slice(0,4))<2000||Number(month.slice(0,4))>2099)return json({error:'Mes inválido'},400);
- const start=Date.parse(month+'-01T00:00:00-05:00'),d=new Date(start-18000000);d.setUTCMonth(d.getUTCMonth()+1);const end=d.getTime()+18000000;
- const tables=new Set((await e.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('yape_orders','yape_auto_audit','yape_approval_audit')").all()).results.map(x=>x.name));
- if(!tables.has('yape_orders'))return json({month,ranking:[],participants:0,totalCent:0});
- const joins=(tables.has('yape_auto_audit')?' LEFT JOIN yape_auto_audit aa ON aa.order_id=o.id':'')+(tables.has('yape_approval_audit')?' LEFT JOIN yape_approval_audit ma ON ma.order_id=o.id':'');
- const paidAt='COALESCE('+(tables.has('yape_auto_audit')?'aa.approved_at,':'')+(tables.has('yape_approval_audit')?'ma.approved_at,':'')+'o.submitted,o.created)';
- const cte="WITH eligible AS (SELECT o.user_id,o.cents,"+paidAt+" AS paid_at FROM yape_orders o"+joins+" WHERE o.product_id>0 AND o.status='delivered' AND o.payment_id IS NOT NULL AND o.cents>0 AND o.user_id<>?), monthly AS (SELECT user_id,SUM(cents) AS spentCent,COUNT(*) AS orders FROM eligible WHERE paid_at>=? AND paid_at<? GROUP BY user_id) ";
- const args=[u.sub,start,end];
- const [totals,rows]=await e.DB.batch([
- e.DB.prepare(cte+"SELECT COUNT(*) AS participants,COALESCE(SUM(spentCent),0) AS totalCent FROM monthly").bind(...args),
- e.DB.prepare(cte+"SELECT m.spentCent,m.orders,a.alias,a.name,(SELECT COALESCE(SUM(o.cents),0) FROM yape_orders o WHERE o.user_id=m.user_id AND o.product_id>0 AND o.status='delivered' AND o.payment_id IS NOT NULL) AS lifetimeCent FROM monthly m LEFT JOIN customer_accounts a ON a.user_id=m.user_id ORDER BY m.spentCent DESC,m.orders DESC,m.user_id LIMIT 50").bind(...args)
- ]);
- const {tiers}=await readVipSettings(e.DB);
- return json({month,participants:totals.results[0].participants,totalCent:totals.results[0].totalCent,ranking:rows.results.map(x=>({...x,rank:rankForSpend(tiers,x.lifetimeCent)}))});
+ let range;try{range=rankingMonth(new URL(r.url).searchParams.get('month'))}catch{return json({error:'Mes inválido'},400)}
+ return json(await readMonthlyRanking(e.DB,u.sub,range));
 }
 if((action==='customers'||action==='customer-avatar')&&r.method==='GET'){
  const u=await read(e,get(r,'session'));if(!await hasAdminAccess(e,u))return json({error:'Acceso restringido al administrador'},403);
@@ -301,4 +292,5 @@ if(action==='alias'&&r.method==='POST'){
 return json({error:'Ruta no disponible'},404)
 }catch{return json({error:'No se pudo completar la autenticación'},500)}
 }
+
 
