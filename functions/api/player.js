@@ -4,7 +4,7 @@ import {cardPlayerCheck} from '../_lib/hexz-ff-cards.js';
 import {read,credential,DIAMOND_PORTAL_SKUS} from './hexz.js';
 // Normalize only avatar-specific fields provided by the existing game verifier.
 // No guessed item IDs, external profile lookups, or invented player images.
-const AVATAR_FORMAT=3, MAX_AVATAR_URLS=4, MAX_INLINE=160000;
+const AVATAR_FORMAT=4, MAX_AVATAR_URLS=4, MAX_INLINE=160000;
 function inlineAvatar(value){
  if(typeof value!=='string'||value.length>MAX_INLINE)return null;
  const m=/^(?:data:image\/(?:png|jpeg|webp);base64,)?([A-Za-z0-9+/]+={0,2})$/i.exec(value);
@@ -40,11 +40,28 @@ function profilesOf(j){
  }
  return out;
 }
+// Use a real guild/clan name only; never substitute an identifier for the name.
+function verifiedClanName(p){
+ const clanObjects=[p.clan,p.guild,p.guildInfo,p.guild_info,p.clanInfo,p.clan_info];
+ const values=[p.clanName,p.clan_name,p.guildName,p.guild_name,p.guildname,p.clanname];
+ for(const clan of clanObjects){
+  if(typeof clan==='string')values.push(clan);
+  else if(clan&&typeof clan==='object'&&!Array.isArray(clan))values.push(clan.name,clan.clanName,clan.clan_name,clan.guildName,clan.guild_name,clan.nickname);
+ }
+ for(const value of values){
+  if(typeof value!=='string')continue;
+  const name=value.trim();
+  if(!name||/^(?:\d+|[-–—]+|null|undefined|none|n\/?a|sin clan|no clan|false|0)$/i.test(name))continue;
+  return name.slice(0,120);
+ }
+ return null;
+}
 export function playerExtras(j){
- const avatars=[],banners=[],seen=new Set(),bannerSeen=new Set();let likes=null;
+ const avatars=[],banners=[],seen=new Set(),bannerSeen=new Set();let likes=null,clan=null;
  const add=v=>{const url=avatarUrl(v);if(url&&!seen.has(url)&&avatars.length<MAX_AVATAR_URLS){seen.add(url);avatars.push(url)}};
  const addBanner=v=>{const url=avatarUrl(v);if(url&&!bannerSeen.has(url)&&banners.length<MAX_AVATAR_URLS){bannerSeen.add(url);banners.push(url)}};
  for(const p of profilesOf(j)){
+  if(clan===null)clan=verifiedClanName(p);
   for(const k of avatarFields){
    const v=p[k];add(v);
    if(v&&typeof v==='object'&&!Array.isArray(v))for(const prop of imageFields)add(v[prop]);
@@ -58,7 +75,7 @@ export function playerExtras(j){
    if(Number.isSafeInteger(n)&&n>=0){likes=n;break}
   }
  }
- return {foto:avatars[0]??null,avatarUrl:avatars[0]??null,avatarUrls:avatars,banner:banners[0]??null,bannerUrl:banners[0]??null,bannerUrls:banners,avatarFormat:AVATAR_FORMAT,likes};
+ return {foto:avatars[0]??null,avatarUrl:avatars[0]??null,avatarUrls:avatars,banner:banners[0]??null,bannerUrl:banners[0]??null,bannerUrls:banners,avatarFormat:AVATAR_FORMAT,likes,clan};
 }
 // Use the exact confirmed LATAM SKU for a direct purchase. For other Free Fire
 // profile lookups, use the approved 110-diamond item; this endpoint never orders anything.
@@ -84,8 +101,8 @@ export async function hexzVerifyProfile(env,local,playerId,reader=read){
  if(!nickname||nickname.toLowerCase()==='sandbox player')return {status:'unavailable'};
  const declared=player.player_id??player.uid??player.user_id;
  if(declared!=null&&String(declared)!==playerId)return {status:'unavailable'};
- const level=player.level??player.nivel??data.level??null,region=player.region??data.region??'',clan=typeof player.clan==='string'?player.clan:typeof player.clan?.name==='string'?player.clan.name:null;
- return {status:'valid',data:{ok:true,valido:true,nickname,nivel:typeof level==='number'||typeof level==='string'?level:null,region:typeof region==='string'?region:'',clan:clan?.slice(0,120)||null,...playerExtras(data),source:'hexz'}};
+ const level=player.level??player.nivel??data.level??null,region=player.region??data.region??'';
+ return {status:'valid',data:{ok:true,valido:true,nickname,nivel:typeof level==='number'||typeof level==='string'?level:null,region:typeof region==='string'?region:'',...playerExtras(data),source:'hexz'}};
 }
 export async function onRequestPost({request,env}){return verifyPlayer(request,env)}
 export async function verifyPlayer(request,env,reader=read){
