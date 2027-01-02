@@ -1,15 +1,15 @@
 (()=>{
 'use strict';
-const $=id=>document.getElementById(id),form=$('ff-gate-form'),input=$('ff-gate-id'),status=$('ff-gate-status'),button=form?.querySelector('button'),panel=$('tn-ff-panel'),catalog=$('ff-verified-catalog'),card=$('ff-gate-player'),grid=$('ff-rd-grid'),rdStatus=$('ff-rd-status');
-if(!form||!input||!panel||!catalog||!card||!grid||!rdStatus)return;
-let generation=0,controller=null,verifiedId='';
+const $=id=>document.getElementById(id),form=$('ff-gate-form'),input=$('ff-gate-id'),status=$('ff-gate-status'),button=form?.querySelector('button'),panel=$('tn-ff-panel'),catalog=$('ff-verified-catalog'),rdSection=$('ff-rd-offers'),card=$('ff-gate-player'),grid=$('ff-rd-grid'),rdStatus=$('ff-rd-status');
+if(!form||!input||!panel||!catalog||!rdSection||!card||!grid||!rdStatus)return;
+let generation=0,controller=null,verifiedId='',verifiedProfile=null;
 const imgPaths={110:'producto-1.webp',341:'producto-2.webp',572:'producto-3.webp',1166:'producto-4.webp',2398:'producto-5.webp',6160:'producto-6.webp'};
 const avatar=$('ff-gate-player-avatar'),banner=$('ff-gate-player-banner'),meta=$('ff-gate-player-meta');
 function message(text,state=''){status.textContent=text;status.dataset.state=state}
 function clearPhoto(img){img.onload=img.onerror=null;img.hidden=true;img.removeAttribute('src')}
 function reset(){
- generation++;controller?.abort();controller=null;verifiedId='';
- panel.setAttribute('data-ff-locked','');catalog.hidden=true;card.hidden=true;grid.replaceChildren();rdStatus.textContent='Consultando tus promociones…';
+ generation++;controller?.abort();controller=null;verifiedId='';verifiedProfile=null;
+ panel.setAttribute('data-ff-locked','');rdSection.hidden=true;card.hidden=true;grid.replaceChildren();rdStatus.textContent='Consultando tus promociones…';
  clearPhoto(avatar);clearPhoto(banner);meta.replaceChildren();meta.hidden=true;
  button.disabled=false;button.textContent='VERIFICAR ID';message('');
 }
@@ -33,21 +33,22 @@ function showAccount(j,id,token){
 }
 function renderOffers(offers){
  grid.replaceChildren();
- if(!offers.length){rdStatus.textContent='Este ID no tiene promociones del 50% en este momento.';return}
- rdStatus.textContent='Tu cuenta tiene '+offers.length+' '+(offers.length===1?'promoción disponible':'promociones disponibles')+'. Compra de promociones próximamente.';
+ if(!offers.length){rdSection.hidden=true;return}
+ rdSection.hidden=false;
+ rdStatus.textContent='Tu cuenta tiene '+offers.length+' '+(offers.length===1?'promoción disponible':'promociones disponibles')+'. Entrega manual después de confirmar el pago.';
  for(const offer of offers){
-  const item=document.createElement('article'),badge=document.createElement('span'),img=document.createElement('img'),amount=document.createElement('strong'),price=document.createElement('strong'),label=document.createElement('small');
+  const item=document.createElement('article'),badge=document.createElement('span'),img=document.createElement('img'),amount=document.createElement('strong'),price=document.createElement('strong'),buy=document.createElement('button');
   badge.className='ff-rd-badge';badge.textContent='−50%';img.src='/assets/'+(imgPaths[offer.diamantes]||imgPaths[110]);img.alt='Diamantes';img.loading='lazy';img.decoding='async';
-  amount.textContent=offer.diamantes.toLocaleString('es-PE')+' 💎';price.className='ff-rd-price';price.textContent='S/ '+(offer.precioCent/100).toFixed(2);window.TNPrice?.set(price,offer.precioCent,price.textContent);label.textContent='Compra próximamente';item.append(badge,img,amount,price,label);grid.append(item);
+  amount.textContent=offer.diamantes.toLocaleString('es-PE')+' 💎';price.className='ff-rd-price';price.textContent='S/ '+(offer.precioCent/100).toFixed(2);window.TNPrice?.set(price,offer.precioCent,price.textContent);buy.type='button';buy.className='ff-rd-buy';buy.textContent='COMPRAR';buy.onclick=()=>{if(window.TNFFAccount.ensure()&&typeof window.TNFFBuyPromotion==='function')window.TNFFBuyPromotion(offer,img)};item.append(badge,img,amount,price,buy);grid.append(item);
  }
 }
 async function requestOffers(id,token,signal){
  try{
   const r=await fetch('/api/ff-rd-offers',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({playerId:id}),signal});
   const j=await r.json();if(token!==generation||verifiedId!==id)return;
-  if(!r.ok||j.ok!==true||j.playerId!==id||!Array.isArray(j.ofertas)){rdStatus.textContent='No pudimos consultar las promociones ahora. Puedes continuar con las recargas normales.';return}
-  const clean=j.ofertas.filter(o=>Number.isSafeInteger(o.diamantes)&&Object.hasOwn(imgPaths,o.diamantes)&&o.descuento===50&&Number.isSafeInteger(o.precioCent)&&o.precioCent>0);renderOffers(clean);
- }catch{if(token===generation&&verifiedId===id)rdStatus.textContent='No pudimos consultar las promociones ahora. Puedes continuar con las recargas normales.'}
+  if(!r.ok||j.ok!==true||j.playerId!==id||!Array.isArray(j.ofertas)){rdSection.hidden=true;message('Cuenta verificada. No pudimos consultar las promociones ahora; puedes elegir una recarga normal.','success');return}
+  const clean=j.ofertas.filter(o=>Number.isSafeInteger(o.productId)&&o.productId>=950001&&o.productId<=950006&&Number.isSafeInteger(o.diamantes)&&Object.hasOwn(imgPaths,o.diamantes)&&o.descuento===50&&Number.isSafeInteger(o.precioCent)&&o.precioCent>0);renderOffers(clean);
+ }catch{if(token===generation&&verifiedId===id){rdSection.hidden=true;message('Cuenta verificada. No pudimos consultar las promociones ahora; puedes elegir una recarga normal.','success')}}
 }
 input.addEventListener('input',reset);
 form.addEventListener('submit',async e=>{
@@ -57,14 +58,15 @@ form.addEventListener('submit',async e=>{
   const r=await fetch('/api/player',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({playerId:id}),signal:active.signal});const j=await r.json();
   if(token!==generation||input.value.trim()!==id)return;
   if(!r.ok||j.valido!==true||typeof j.nickname!=='string'||!j.nickname.trim()){message(r.ok?'ID no encontrado o nombre no confirmado. Revisa tu ID.':(j.error||'No se pudo verificar tu ID.'),'error');return}
-  verifiedId=id;showAccount(j,id,token);message('Cuenta verificada. Ya puedes elegir tus productos.','success');button.textContent='ID VERIFICADO ✓';
-  panel.removeAttribute('data-ff-locked');catalog.hidden=false;
+  verifiedId=id;verifiedProfile=j;showAccount(j,id,token);message('Cuenta verificada. Ya puedes elegir tus productos.','success');button.textContent='ID VERIFICADO ✓';
+  panel.removeAttribute('data-ff-locked');
   void requestOffers(id,token,active.signal);
  }catch{if(token===generation)message('No se pudo conectar con el verificador. Intenta nuevamente.','error')}
  finally{if(token===generation){button.disabled=false;if(verifiedId!==id)button.textContent='VERIFICAR ID'}}
 });
 window.TNFFAccount=Object.freeze({
  get id(){return verifiedId&&input.value.trim()===verifiedId?verifiedId:''},
+ get profile(){return verifiedId&&input.value.trim()===verifiedId?verifiedProfile:null},
  ensure(){
   if(document.documentElement.dataset.gameView==='home'){location.href='/?juego=free-fire#tienda';return false}
   // Product-specific validation in checkout refreshes the provider cache before payment.

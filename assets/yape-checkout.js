@@ -243,6 +243,7 @@ function cancelOrderOption(o,parent=section){
 }
 function trackingPresentation(status,providerState,remoteState){return window.TNOrderProgress.describe(status,providerState,remoteState)}
 function showTracking(o,status,providerState=null,balanceCent=null,detail=null,remoteState=null){
+ if(status==='paid'&&(o.manualDelivery===true||Number.isSafeInteger(o.productId)&&o.productId>=950001&&o.productId<=950006))providerState='manual_pending';
  complete=true;stopCountdown();
  const state=trackingPresentation(status,providerState,remoteState);
  show('','Seguimiento de tu pedido');section.replaceChildren();modal.classList.add('yp-tracking-view');
@@ -251,7 +252,7 @@ function showTracking(o,status,providerState=null,balanceCent=null,detail=null,r
  const summary=node('div',undefined,'yp-summary yp-track-sum');summary.append(node('p',o.product||'Tu pedido'),node('strong',o.binanceAmount?o.binanceAmount+' USDT':'S/ '+(o.cents/100).toFixed(2)));section.append(track,summary);
  if(Number.isSafeInteger(balanceCent))section.append(node('p','Saldo restante: S/ '+(balanceCent/100).toFixed(2)));
  const link=node('a','Consultar Mis pedidos','yp-track-link');link.href='/mis-pedidos.html';section.append(node('p','Pedido: '+o.orderId,'yp-track-id'),link);
- if(['review','sending','delivery'].includes(state.key))section.append(node('p','El estado se actualiza automáticamente. Puedes cerrar esta ventana y seguirlo en Mis pedidos.','yp-meta'));
+ if(['review','sending','delivery','manual'].includes(state.key))section.append(node('p','El estado se actualiza automáticamente. Puedes cerrar esta ventana y seguirlo en Mis pedidos.','yp-meta'));
  if(state.key==='sent'){section.append(node('p','Gracias por comprar en TheNabijoStore.'));if(typeof window.createOrderRating==='function')section.append(window.createOrderRating({id:o.orderId}));}
  return state.key;
 }
@@ -300,7 +301,7 @@ function render(o){
   if(o.binancePilot===true){void renderBinancePreview(o);return;}
   if(o.bankDeclared===true){renderBankCode(o);return;}
   show(o.walletOnly?'Compra con saldo de billetera. No realices transferencias por Yape.':'Selecciona tu método de pago.');
-  const summary=node('div',undefined,'yp-summary');const totalPrice=node('strong','S/ '+(o.cents/100).toFixed(2));if(!o.walletOnly&&window.TNPrice)TNPrice.set(totalPrice,o.cents);summary.append(node('p',o.product||document.querySelector('#producto')?.textContent||'Tu pedido'));if(ml&&o.zoneId)summary.append(node('p','Cuenta: '+(o.playerName||'')+' · ID '+o.playerId+' · Zona '+o.zoneId,'yp-meta'));summary.append(node('p','Total a pagar'),totalPrice);if(o.discountCent>0)summary.append(node('p',(o.campaign||'Descuento')+' · Ahorro S/ '+(o.discountCent/100).toFixed(2)));section.append(summary);
+  const summary=node('div',undefined,'yp-summary');const totalPrice=node('strong','S/ '+(o.cents/100).toFixed(2));if(!o.walletOnly&&window.TNPrice)TNPrice.set(totalPrice,o.cents);summary.append(node('p',o.product||document.querySelector('#producto')?.textContent||'Tu pedido'));if(ml&&o.zoneId)summary.append(node('p','Cuenta: '+(o.playerName||'')+' · ID '+o.playerId+' · Zona '+o.zoneId,'yp-meta'));summary.append(node('p','Total a pagar'),totalPrice);if(o.manualDelivery===true||Number.isSafeInteger(o.productId)&&o.productId>=950001&&o.productId<=950006)summary.append(node('p','Promoción por ID · entrega manual después de confirmar el pago. No es una entrega automática.','yp-meta'));if(o.discountCent>0)summary.append(node('p',(o.campaign||'Descuento')+' · Ahorro S/ '+(o.discountCent/100).toFixed(2)));section.append(summary);
   const timer=node('div',undefined,'yp-countdown'),clock=node('strong','15:00');timer.append(node('span','Tiempo para pagar'),clock);section.append(timer);
   if(o.walletOnly){walletOption(o,'PAGAR CON MI SALDO');cancelOrderOption(o);startCountdown(o,timer,clock);return;}
   const heading=node('h3','Métodos de pago','yp-choice-title'),methods=node('div',undefined,'yp-choice-grid');methods.setAttribute('role','group');methods.setAttribute('aria-label','Método de pago');

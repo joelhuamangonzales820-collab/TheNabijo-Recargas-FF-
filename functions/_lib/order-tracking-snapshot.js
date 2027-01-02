@@ -1,9 +1,11 @@
 // Presentation-only delivery metadata. Never dispatch, reconcile, modify balances or
 // mark an order delivered here. Only read the authenticated user's paid orders.
+import {isRdId} from './ff-rd.js';
 const states=new Set(['sending','submitted','confirmed','processing','procesando','delivered','completed','failed','cancelled','needs_review','needs_attention','error','partially_completed']);
 const safe=v=>states.has(v)?v:null;
 export async function attachTrackingDelivery(db,userId,orders){
- const ids=[...new Set(orders.filter(o=>o.status==='paid'&&typeof o.id==='string').map(o=>o.id))].slice(0,30);
+ for(const order of orders)if(order.status==='paid'&&isRdId(order.product_id))order.delivery={providerState:'manual_pending',remoteState:null};
+ const ids=[...new Set(orders.filter(o=>o.status==='paid'&&!isRdId(o.product_id)&&typeof o.id==='string').map(o=>o.id))].slice(0,30);
  if(!ids.length)return;
  try{
   const table=await db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='ciru_dispatch'").first();

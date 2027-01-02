@@ -1,3 +1,4 @@
+import {isRdId} from './ff-rd.js';
 import {dispatchPaidOrder,recoverySchema} from '../api/ciru.js';
 
 export async function autoSchema(db){
@@ -104,11 +105,11 @@ export async function tryAutoApprove(env,orderId,paymentId=null,waitUntil=null){
  const out=await db.batch([
   db.prepare(sql).bind(orderId),
   db.prepare("INSERT INTO yape_auto_audit(order_id,payment_id,approved_at) SELECT id,payment_id,? FROM yape_orders WHERE id=? AND status='paid' AND changes()=1").bind(Date.now(),orderId),
-  db.prepare("INSERT OR IGNORE INTO ciru_recovery(order_id,attempted,error) SELECT id,?,? FROM yape_orders WHERE id=? AND status='paid' AND product_id>0 AND changes()=1").bind(Date.now(),'Pago confirmado; envío automático en cola.',orderId)
+  db.prepare("INSERT OR IGNORE INTO ciru_recovery(order_id,attempted,error) SELECT id,?,? FROM yape_orders WHERE id=? AND status='paid' AND product_id>0 AND product_id NOT BETWEEN 950001 AND 950006 AND changes()=1").bind(Date.now(),'Pago confirmado; envío automático en cola.',orderId)
  ]);
  if(out[0].meta.changes!==1){await cancelUnmatchedReview(db,orderId);return false;}
  const order=await db.prepare("SELECT product_id FROM yape_orders WHERE id=?").bind(orderId).first();
- if(order?.product_id>0){
+ if(order?.product_id>0&&!isRdId(order.product_id)){
   const work=dispatchPaidOrder(env,orderId).catch(e=>console.error('Ciru automatic dispatch failed',e?.name));
   if(waitUntil){waitUntil(work);}else{await work;}
  }

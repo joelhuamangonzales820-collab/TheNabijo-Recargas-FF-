@@ -1,3 +1,4 @@
+import {isRdId} from '../_lib/ff-rd.js';
 import {isRobloxId,dispatchRoblox,syncRoblox} from '../_lib/roblox-delivery.js';
 import {ffCard} from '../_lib/ff-card-products.js';
 import {cardAvailability,dispatchHexzCard} from '../_lib/hexz-ff-cards.js';
@@ -283,14 +284,15 @@ export async function recoverySchema(db){
  ]);
  // Queue the delivery atomically with payment confirmation, before any external call.
  const orders=await db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='yape_orders'").first();
- if(orders)await db.prepare("CREATE TRIGGER IF NOT EXISTS ciru_enqueue_paid_v1 AFTER UPDATE OF status,payment_id ON yape_orders WHEN OLD.payment_id IS NULL AND NEW.payment_id IS NOT NULL AND NEW.status='paid' AND NEW.product_id>0 BEGIN INSERT OR IGNORE INTO ciru_recovery(order_id,attempted,error) VALUES(NEW.id,CAST(strftime('%s','now') AS INTEGER)*1000,'Pago confirmado; envío automático en cola.'); END").run();
+ if(orders){await db.prepare("CREATE TRIGGER IF NOT EXISTS ff_rd_no_auto_recovery_v1 AFTER INSERT ON ciru_recovery WHEN EXISTS(SELECT 1 FROM yape_orders WHERE id=NEW.order_id AND product_id BETWEEN 950001 AND 950006) BEGIN DELETE FROM ciru_recovery WHERE order_id=NEW.order_id; END").run();
+ await db.prepare("CREATE TRIGGER IF NOT EXISTS ciru_enqueue_paid_v1 AFTER UPDATE OF status,payment_id ON yape_orders WHEN OLD.payment_id IS NULL AND NEW.payment_id IS NOT NULL AND NEW.status='paid' AND NEW.product_id>0 BEGIN INSERT OR IGNORE INTO ciru_recovery(order_id,attempted,error) VALUES(NEW.id,CAST(strftime('%s','now') AS INTEGER)*1000,'Pago confirmado; envío automático en cola.'); END").run();}
 }
 export async function dispatchPaidOrder(env,orderId){
  let response;try{response=await dispatchPaidOrderCore(env,orderId)}catch(e){console.error('Ciru dispatch failed before result',e?.name);response=json({error:'No se pudo iniciar el envío automático. Se conserva el pedido pagado.'},502)}
  if(env.DB&&typeof orderId==='string'&&/^[a-f0-9-]{36}$/i.test(orderId)){
   try{await recoverySchema(env.DB);if(response.ok){await env.DB.prepare('DELETE FROM ciru_recovery WHERE order_id=?').bind(orderId).run();}else{
    const data=await response.clone().json();
-   await env.DB.prepare("INSERT INTO ciru_recovery(order_id,attempted,error) SELECT id,?,? FROM yape_orders WHERE id=? AND status='paid' AND product_id>0 ON CONFLICT(order_id) DO UPDATE SET attempted=excluded.attempted,error=excluded.error").bind(Date.now(),String(data.error||'Envío pendiente').slice(0,300),orderId).run();
+   await env.DB.prepare("INSERT INTO ciru_recovery(order_id,attempted,error) SELECT id,?,? FROM yape_orders WHERE id=? AND status='paid' AND product_id>0 AND product_id NOT BETWEEN 950001 AND 950006 ON CONFLICT(order_id) DO UPDATE SET attempted=excluded.attempted,error=excluded.error").bind(Date.now(),String(data.error||'Envío pendiente').slice(0,300),orderId).run();
   }}catch(e){console.error('Ciru recovery audit failed',e?.name)}
  }
  return response;
@@ -298,7 +300,7 @@ export async function dispatchPaidOrder(env,orderId){
 // Only retry orders created with the new recovery audit, never historical/manual orders without evidence.
 // Only explicit pre-acceptance rejects are retryable; never retry a timeout or a remote order.
 const safeSixoPassReject=(alias='d')=>alias+".state='sixo_rejected' AND "+alias+".reference='sixo-'||"+alias+".order_id AND "+alias+".provider_id='cmxall00j3gf42enxdqit3lcz' AND "+alias+".quantity=1 AND "+alias+".remote_id IS NULL AND "+alias+".remote_state IN ('OUT_OF_STOCK','PRODUCT_UNAVAILABLE','INSUFFICIENT_BALANCE')";
-const recoverableDispatch="(NOT EXISTS(SELECT 1 FROM ciru_dispatch d WHERE d.order_id=o.id) OR (lower(trim(o.product_name))='pase booyah' AND EXISTS(SELECT 1 FROM ciru_dispatch d WHERE d.order_id=o.id AND "+safeSixoPassReject()+")))";
+const recoverableDispatch="(o.product_id NOT BETWEEN 950001 AND 950006 AND (NOT EXISTS(SELECT 1 FROM ciru_dispatch d WHERE d.order_id=o.id) OR (lower(trim(o.product_name))='pase booyah' AND EXISTS(SELECT 1 FROM ciru_dispatch d WHERE d.order_id=o.id AND "+safeSixoPassReject()+"))))";
 export async function recoverPaidOrder(env,orderId){
  if(!env.DB||typeof orderId!=='string'||!/^[a-f0-9-]{36}$/i.test(orderId))return false;
  if(await emergencyPaused(env.DB)||await maintenanceEnabled(env.DB))return false;
@@ -480,6 +482,7 @@ async function dispatchPaidOrderCore(env,orderId,backup=false){
    env.DB.prepare("CREATE TABLE IF NOT EXISTS ciru_dispatch (order_id TEXT PRIMARY KEY, reference TEXT NOT NULL UNIQUE, provider_id TEXT NOT NULL, quantity INTEGER NOT NULL, state TEXT NOT NULL, remote_id TEXT, remote_state TEXT, updated INTEGER NOT NULL)")
   ]);
    const o=await env.DB.prepare("SELECT id,product_id,player_id,cents FROM yape_orders WHERE id=? AND status='paid' AND product_id>0 AND payment_id IS NOT NULL").bind(orderId).first();
+   if(o&&isRdId(o.product_id))return json({ok:true,state:'manual_pending',message:'Pedido RD pagado; pendiente de entrega manual.'});
    if(o&&isRobloxId(o.product_id)){if(await maintenanceEnabled(env.DB))return json({error:'Envíos suspendidos por mantenimiento.'},409);return await dispatchRoblox(env,o);}
    if(o&&isMobileId(o.product_id)){if(await maintenanceEnabled(env.DB))return json({error:'Envíos suspendidos por mantenimiento.'},409);return await dispatchMobile(env,o);}
    if(o&&isBloodId(o.product_id)){if(await maintenanceEnabled(env.DB))return json({error:'Envíos suspendidos por mantenimiento.'},409);return await dispatchBlood(env,o);}

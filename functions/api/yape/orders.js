@@ -1,4 +1,6 @@
 import {NEWYEAR_DIAMOND_START,NEWYEAR_DIAMOND_END,promoOrder,matchesPromoOrder} from '../../_lib/newyear-diamond-promo.js';
+import {isRdId,rdProduct,rdCheckoutInput,rdOrderSnapshot,rdSnapshotMatches,RD_ORDER_SCHEMA,RD_CACHE_SCHEMA} from '../../_lib/ff-rd.js';
+import {onRequestPost as lookupRdOffers} from '../ff-rd-offers.js';
 import {bankObservationSchema} from '../../_lib/bank-observations.js';
 import {bankClaimInput,submitBankClaim} from '../../_lib/bank-claims.js';
 import {ffCard} from '../../_lib/ff-card-products.js';
@@ -119,6 +121,7 @@ async function amountBusy(db,cents,now){return !(await db.prepare("SELECT CASE W
 const busyAmount=()=>json({error:'Hay un pago por Yape del mismo importe aún pendiente de confirmación. Podrás intentar nuevamente cuando se confirme, se cancele o venza su plazo (máximo 15 minutos). No realices pagos todavía.',code:'AMOUNT_BUSY'},409);
 async function approvedResult(env,orderId,message){
  const order=await env.DB.prepare('SELECT product_id FROM yape_orders WHERE id=?').bind(orderId).first();
+ if(isRdId(order?.product_id))return json({ok:true,status:'paid',dispatch:'manual_pending',message:'Pago confirmado. Tu promoción está pendiente de entrega manual.'});
  if(isSusId(order?.product_id)||isRobloxId(order?.product_id)||isBloodId(order?.product_id)||isMobileId(order?.product_id)){
   try{const response=await dispatchPaidOrder(env,orderId),result=await response.json();return json({ok:true,status:'paid',dispatch:response.ok?result.state:'needs_attention',message:'Pago confirmado. Consulta el estado de entrega en Mis pedidos.'});}
   catch{return json({ok:true,status:'paid',dispatch:'needs_attention',message:'Pago confirmado. Entrega pendiente de revisión.'})}
@@ -133,11 +136,17 @@ async function approvedResult(env,orderId,message){
 }
 // Historical unpaid security tests only. Never change payment state or security counters.
 const royalTestCandidates="SELECT o.id,o.product_name,o.created,o.cents FROM yape_orders o JOIN yape_cancel_audit c ON c.order_id=o.id WHERE o.user_id=? AND c.cancelled_at<=? AND o.status='cancelled' AND o.product_id>0 AND o.payment_id IS NULL AND o.bank_ref IS NULL AND (c.admin_id IN ('system:invalid-code','system:amount-mismatch') OR EXISTS(SELECT 1 FROM yape_fraud_cancel_audit f WHERE f.order_id=o.id)) AND NOT EXISTS(SELECT 1 FROM bank_payment_claims b WHERE b.order_id=o.id) AND NOT EXISTS(SELECT 1 FROM payment_receipts r WHERE r.order_id=o.id) AND NOT EXISTS(SELECT 1 FROM yape_approval_audit a WHERE a.order_id=o.id) AND NOT EXISTS(SELECT 1 FROM yape_delivery_audit d WHERE d.order_id=o.id) AND NOT EXISTS(SELECT 1 FROM ciru_dispatch d WHERE d.order_id=o.id) AND NOT EXISTS(SELECT 1 FROM royal_test_orders t WHERE t.order_id=o.id) ORDER BY o.created DESC";
+async function rdEligible(request,env,playerId,p){
+ const req=new Request(request.url,{method:'POST',headers:{Origin:new URL(request.url).origin,'Content-Type':'application/json','CF-Connecting-IP':request.headers.get('CF-Connecting-IP')||'unknown'},body:JSON.stringify({playerId})});
+ const response=await lookupRdOffers({request:req,env}),j=await response.json();
+ return response.ok&&j.ok===true&&j.playerId===playerId&&Array.isArray(j.ofertas)&&j.ofertas.some(o=>o.productId===p.id&&o.diamantes===p.diamantes&&o.descuento===50&&o.precioCent===p.cents);
+}
 async function schema(db){
   await db.batch([
     db.prepare("CREATE TABLE IF NOT EXISTS yape_inbox (id TEXT PRIMARY KEY, cents INTEGER NOT NULL, code TEXT NOT NULL, received INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'review')"),
     db.prepare("CREATE TABLE IF NOT EXISTS yape_orders (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, product_id INTEGER NOT NULL, product_name TEXT NOT NULL, player_id TEXT NOT NULL, nickname TEXT NOT NULL, cents INTEGER NOT NULL, created INTEGER NOT NULL, expires INTEGER NOT NULL, code TEXT, submitted INTEGER, status TEXT NOT NULL DEFAULT 'awaiting', payment_id TEXT UNIQUE, bank_ref TEXT UNIQUE)"),
     db.prepare(cardSnapshotSchema),
+    db.prepare(RD_ORDER_SCHEMA),db.prepare(RD_CACHE_SCHEMA),
     db.prepare("CREATE TABLE IF NOT EXISTS ciru_diamond_orders (order_id TEXT PRIMARY KEY REFERENCES yape_orders(id), provider_id TEXT NOT NULL, diamond_amount INTEGER NOT NULL CHECK(diamond_amount>0), max_cost INTEGER NOT NULL CHECK(max_cost>0))"),
     db.prepare("CREATE TABLE IF NOT EXISTS yape_fraud_cancel_audit (order_id TEXT PRIMARY KEY, admin_id TEXT NOT NULL, marked_at INTEGER NOT NULL)"),
     db.prepare("CREATE TABLE IF NOT EXISTS royal_test_orders (order_id TEXT PRIMARY KEY REFERENCES yape_orders(id), user_id TEXT NOT NULL, archived_by TEXT NOT NULL, archived_at INTEGER NOT NULL, reason TEXT NOT NULL)"),
@@ -177,6 +186,13 @@ export async function onRequest({request,env,waitUntil}){
     await securitySchema(env.DB);
     if(request.method==='GET'){
       const query=new URL(request.url).searchParams;
+      if(query.get('view')==='rd_inbox'){
+        if(!owner)return json({error:'Solo el propietario puede consultar el buzón de promociones.'},403);
+        const clause=" FROM ff_rd_orders r JOIN yape_orders o ON o.id=r.order_id AND o.product_id=r.product_id AND o.player_id=r.player_id AND o.cents=r.sale_cent WHERE o.status='paid' AND o.payment_id IS NOT NULL";
+        const total=(await env.DB.prepare('SELECT COUNT(*) AS total'+clause).first())?.total||0;
+        const rows=await env.DB.prepare("SELECT o.id,o.player_id,o.nickname,r.diamonds,o.cents,o.created,CASE WHEN o.payment_id LIKE 'wallet:%' THEN 'Mi billetera' WHEN o.payment_id LIKE 'binance:%' THEN 'Binance Pay' WHEN EXISTS(SELECT 1 FROM bank_payment_claims b WHERE b.order_id=o.id) THEN 'Otros bancos a Yape' ELSE 'Yape' END AS payment_method,EXISTS(SELECT 1 FROM yape_auto_audit a WHERE a.order_id=o.id) AS auto_approved"+clause+' ORDER BY o.created ASC,o.id LIMIT 100').all();
+        return json({ok:true,total,orders:rows.results});
+      }
       if(query.get('view')==='purchase_receipt')return await purchaseReceipt(env.DB,u.sub,query.get('orderId'),owner,u.email);
       if(query.get('view')==='campaign_admin'||query.get('view')==='campaign_winners'){
  if(!owner)return json({error:'Solo el propietario puede gestionar campañas.'},403);
@@ -365,8 +381,9 @@ export async function onRequest({request,env,waitUntil}){
       }
       if(query.get('view')==='delivery_status'){
         const id=query.get('orderId')||'';if(!/^[a-f0-9-]{36}$/i.test(id))return json({error:'Pedido inválido'},400);
-        const order=await env.DB.prepare("SELECT id,status FROM yape_orders WHERE id=? AND user_id=? AND product_id>0").bind(id,u.sub).first();
+        const order=await env.DB.prepare("SELECT id,status,product_id FROM yape_orders WHERE id=? AND user_id=? AND product_id>0").bind(id,u.sub).first();
         if(!order)return json({error:'Pedido no disponible'},404);
+        if(isRdId(order.product_id))return json({status:order.status,providerState:order.status==='paid'?'manual_pending':null,remoteState:null});
         if(order.status==='paid'){try{await recoverPaidOrder(env,id)}catch(e){console.error('Ciru safe recovery failed',e?.name)}}
         const table=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='ciru_dispatch'").first();
         if(!table||order.status!=='paid')return json({status:order.status,providerState:null});
@@ -548,7 +565,8 @@ export async function onRequest({request,env,waitUntil}){
       if(body.confirmed!==true||typeof body.orderId!=='string'||!/^[a-f0-9-]{36}$/i.test(body.orderId))return json({error:'Confirma que ya entregaste el producto'},400);
       const saved=await env.DB.batch([
         env.DB.prepare("UPDATE yape_orders SET status='delivered' WHERE id=? AND product_id>0 AND status='paid' AND payment_id IS NOT NULL").bind(body.orderId),
-        env.DB.prepare("INSERT OR IGNORE INTO yape_delivery_audit(order_id,admin_id,delivered_at) SELECT ?,?,? WHERE changes()=1").bind(body.orderId,u.sub,now)
+        env.DB.prepare("INSERT OR IGNORE INTO yape_delivery_audit(order_id,admin_id,delivered_at) SELECT ?,?,? WHERE changes()=1").bind(body.orderId,u.sub,now),
+        env.DB.prepare("DELETE FROM ff_rd_offer_cache WHERE id=(SELECT player_id FROM yape_orders WHERE id=? AND product_id BETWEEN 950001 AND 950006 AND status='delivered')").bind(body.orderId)
       ]);
       if(saved[0].meta.changes!==1)return json({error:'Solo se pueden marcar como entregados los pedidos pagados pendientes de entrega'},409);
       await settleReferralRewards(env.DB,body.orderId);
@@ -646,7 +664,16 @@ export async function onRequest({request,env,waitUntil}){
       const o=await env.DB.prepare('SELECT id,product_id,player_id,cents,status,payment_id FROM yape_orders WHERE id=? AND user_id=? AND product_id>0').bind(id,u.sub).first();
       if(!o||o.cents!==body.expectedCents)return json({error:'Pedido o precio inválido'},409);
       if(await env.DB.prepare('SELECT id FROM yape_orders WHERE id=? AND user_id=? AND '+binanceSelected('yape_orders')).bind(id,u.sub).first())return json({error:'Este pedido está vinculado a Binance. Verifica ese pago o cancela antes de pagar con otro método.'},409);
-      if(o.payment_id===tag&&['paid','delivered'].includes(o.status))return json({ok:true,orderId:id,status:o.status,balanceCent:await balance(env.DB,u.sub)});
+      if(o.payment_id===tag&&['paid','delivered'].includes(o.status))return json({ok:true,orderId:id,status:o.status,...(isRdId(o.product_id)&&o.status==='paid'?{dispatch:'manual_pending'}:{}),balanceCent:await balance(env.DB,u.sub)});
+      if(isRdId(o.product_id)){
+       const product=rdProduct(o.product_id),snap=await rdOrderSnapshot(env.DB,id);
+       if(!rdSnapshotMatches(o,snap))return json({error:'El pedido promocional no coincide. No se descontó saldo.'},409);
+       if(await manualSalesPaused(env.DB)||await emergencyPaused(env.DB)||await maintenanceEnabled(env.DB))return json({error:'Compras en mantenimiento. No se descontó saldo.'},409);
+       if(!await rdEligible(request,env,o.player_id,product))return json({error:'No se pudo confirmar tu promoción. No se descontó saldo. Verifica nuevamente tu ID.'},409);
+       const debit=await env.DB.prepare("UPDATE OR IGNORE yape_orders SET status='paid',payment_id=? WHERE id=? AND user_id=? AND product_id=? AND cents=? AND status='awaiting' AND expires>=? AND payment_id IS NULL AND NOT "+binanceSelected('yape_orders')+" AND ("+accountBalanceSQL+")>=? AND "+unlockedSQL+" AND EXISTS(SELECT 1 FROM ff_rd_orders r WHERE r.order_id=yape_orders.id AND r.product_id=yape_orders.product_id AND r.player_id=yape_orders.player_id AND r.sale_cent=yape_orders.cents AND r.diamonds=?) AND NOT EXISTS(SELECT 1 FROM store_sales_pause WHERE id=1 AND paused=1) AND NOT EXISTS(SELECT 1 FROM ciru_emergency_pause WHERE id=1 AND paused=1) AND NOT EXISTS(SELECT 1 FROM store_maintenance WHERE id=1 AND enabled=1)").bind(tag,id,u.sub,o.product_id,o.cents,Date.now(),u.sub,u.sub,o.cents,u.sub,Date.now(),product.diamantes).run();
+       if(debit.meta.changes!==1){const prior=await env.DB.prepare('SELECT status FROM yape_orders WHERE id=? AND user_id=? AND payment_id=?').bind(id,u.sub,tag).first();if(prior)return json({ok:true,orderId:id,status:prior.status,dispatch:prior.status==='paid'?'manual_pending':null,balanceCent:await balance(env.DB,u.sub)});return json({error:'Saldo insuficiente o pedido no disponible. No se descontó saldo.',code:'INSUFFICIENT_BALANCE'},409);}
+       return json({ok:true,orderId:id,status:'paid',dispatch:'manual_pending',balanceCent:await balance(env.DB,u.sub),message:'Pago con billetera confirmado. Entrega manual pendiente.'});
+      }
       if(isRobloxId(o.product_id)){
        if(!robloxPilot(env,owner,o.product_id))return json({error:'Pagos Roblox todavía no habilitados.'},409);
        await manualSalesPaused(env.DB);
@@ -734,6 +761,28 @@ export async function onRequest({request,env,waitUntil}){
       return json({...result,ok:true,orderId:id,status:'paid',balanceCent:await balance(env.DB,u.sub)});
     }
     if(body.action==='start'){
+      if(isRdId(body.productId)){
+       const p=rdCheckoutInput(body);
+       if(!p||(body.game&&body.game!=='free-fire'))return json({error:'Producto, precio o ID promocional inválido.'},409);
+       if(!LIVE_PAYMENTS||env.YAPE_CHECKOUT_ENABLED!=='true')return json({error:'Pagos no habilitados. No realices transferencias.'},503);
+       if(await manualSalesPaused(env.DB)||await emergencyPaused(env.DB)||await maintenanceEnabled(env.DB))return json({error:'Compras en mantenimiento. No realices pagos.'},503);
+       if((await catalog(env.DB)).some(x=>x.id===p.id))return json({error:'Conflicto de catálogo. Contacta a soporte.'},409);
+       if(!await rdEligible(request,env,body.playerId,p))return json({error:'La promoción no pudo confirmarse para este ID. Verifica nuevamente tu cuenta antes de pagar.',code:'RD_OFFER_CHANGED'},409);
+       const record=await env.DB.prepare('SELECT data FROM player_cache WHERE id=? AND expires>?').bind(body.playerId,Date.now()).first();
+       let player;try{player=JSON.parse(record?.data||'null')}catch{}
+       if(player?.valido!==true||typeof player.nickname!=='string'||!player.nickname.trim())return json({error:'Verifica nuevamente tu ID.'},409);
+       const total=p.cents,walletOnly=body.walletOnly===true;
+       if(walletOnly&&await balance(env.DB,u.sub)<total)return json({error:'Saldo insuficiente',code:'INSUFFICIENT_BALANCE'},409);
+       const id=crypto.randomUUID(),createdAt=Date.now(),expires=createdAt+TTL;
+       const statements=[
+        env.DB.prepare("INSERT INTO yape_orders(id,user_id,product_id,product_name,player_id,nickname,cents,created,expires) SELECT ?,?,?,?,?,?,?,?,? WHERE (SELECT COUNT(*) FROM yape_orders WHERE user_id=? AND created>?)<5 AND ("+amountFree+" OR ?=1) AND "+unlockedSQL+" AND NOT EXISTS(SELECT 1 FROM store_sales_pause WHERE id=1 AND paused=1) AND NOT EXISTS(SELECT 1 FROM ciru_emergency_pause WHERE id=1 AND paused=1) AND NOT EXISTS(SELECT 1 FROM store_maintenance WHERE id=1 AND enabled=1) AND NOT EXISTS(SELECT 1 FROM yape_orders WHERE player_id=? AND product_id=? AND (status IN ('paid','review') OR (status='awaiting' AND expires>=?)))").bind(id,u.sub,p.id,p.name,body.playerId,player.nickname.slice(0,120),total,createdAt,expires,u.sub,createdAt-TTL,total,createdAt,createdAt,walletOnly?1:0,u.sub,createdAt,body.playerId,p.id,createdAt),
+        env.DB.prepare("INSERT INTO ff_rd_orders(order_id,product_id,player_id,diamonds,sale_cent,eligible_at) SELECT id,product_id,player_id,?,?,? FROM yape_orders WHERE id=? AND changes()=1").bind(p.diamantes,total,createdAt,id)
+       ];
+       if(walletOnly)statements.push(env.DB.prepare("INSERT INTO yape_closed_windows(order_id,closed_at) SELECT id,created-1 FROM yape_orders WHERE id=?").bind(id));
+       const [created]=await env.DB.batch(statements);
+       if(created.meta.changes!==1){if(!walletOnly&&await amountBusy(env.DB,total,createdAt))return busyAmount();return json({error:'Ya existe un pedido pendiente para esta promoción o las compras están suspendidas. No realices pagos.'},409);}
+       return json({orderId:id,game:'free-fire',manualDelivery:true,product:p.name,playerId:body.playerId,playerName:player.nickname,cents:total,baseCent:total,discountCent:0,quantity:1,expires,walletOnly,receiver:walletOnly?null:receiver,status:'awaiting'});
+      }
       if(body.game==='mobile-legends'){
        const p=mobileCheckoutInput(body);
        if(!p)return json({error:'Producto, ID o precio inválido. Actualiza la tienda.'},409);

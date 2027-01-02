@@ -10,6 +10,7 @@ function describe(status,providerState=null,remoteState=null){
  if(status==='cancelled'||status==='expired')return {key:'attention',done:1,active:-1,warning:1,title:status==='cancelled'?'Pedido cancelado':'Pedido vencido',message:'Si realizaste un pago, contacta a soporte. No vuelvas a pagar.'};
  if(failures.has(providerState)||failures.has(remoteState))return {key:'attention',done:paid?3:1,active:-1,warning:paid?3:1,title:'Revisión necesaria',message:'Tu pedido requiere revisión. Contacta a soporte; no repitas el pago.'};
  if(status==='paid'){
+  if(providerState==='manual_pending')return {key:'manual',done:3,active:3,title:'Pago confirmado · Entrega manual',message:'Tu promoción ya está pagada. El administrador realizará la recarga y confirmará el envío.'};
   const submitted=accepted.has(providerState)||accepted.has(remoteState);
   return submitted?{key:'delivery',done:4,active:4,title:'Confirmando entrega',message:'El proveedor recibió el pedido. Esperamos la confirmación de entrega.'}:{key:'sending',done:3,active:3,title:'Enviando producto',message:'Pago confirmado. Estamos procesando tu recarga.'};
  }
@@ -25,7 +26,7 @@ function create(status,providerState=null,remoteState=null,{compact=false}={}){
  const list=el('ol','tn-prog-steps');labels.forEach((label,i)=>{
   const step=el('li','tn-prog-step'),mode=i<state.done?'done':i===state.active?'active':i===state.warning?'warning':'pending';step.dataset.step=mode;if(mode==='active')step.setAttribute('aria-current','step');
   const marker=el('span','tn-prog-marker',mode==='done'?'✓':mode==='warning'?'!':mode==='pending'?'·':'');marker.setAttribute('aria-hidden','true');if(mode==='active')marker.append(el('span','tn-prog-clock'));
-  const name=el('strong','tn-prog-label',label),result=el('span','tn-prog-result',mode==='done'?'Confirmado':mode==='active'?(status==='awaiting'?'Esperando':'En curso'):mode==='warning'?'Revisar':'Pendiente');step.append(marker,name,result);list.append(step);
+  const name=el('strong','tn-prog-label',state.key==='manual'&&i===3?'Entrega manual pendiente':label),result=el('span','tn-prog-result',mode==='done'?'Confirmado':mode==='active'?(status==='awaiting'?'Esperando':'En curso'):mode==='warning'?'Revisar':'Pendiente');step.append(marker,name,result);list.append(step);
  });panel.append(list);return panel;
 }
 function update(container,status,providerState=null,remoteState=null,options={}){

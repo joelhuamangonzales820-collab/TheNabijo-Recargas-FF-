@@ -1,6 +1,7 @@
 import {currentRate,binanceMinor} from '../_lib/binance-rate.js';
 import {binanceSchemaStatements,binanceSelected,markBinanceDeclared} from '../_lib/binance-state.js';
-import {ownerSession,dispatchPaidOrder,emergencyPaused,supplierSalesOpen} from './ciru.js';
+import {isRdId,rdOrderSnapshot,rdSnapshotMatches} from '../_lib/ff-rd.js';
+import {ownerSession,dispatchPaidOrder,emergencyPaused,supplierSalesOpen,manualSalesPaused} from './ciru.js';
 import {maintenanceEnabled} from '../_lib/maintenance.js';
 const ALLOWED_ORIGINS=new Set(['https://thenabijo.pages.dev','https://thenabijostore.com']);
 const json=(body,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','X-Robots-Tag':'noindex, nofollow'}});
@@ -42,7 +43,7 @@ async function preview(request,env){
  const id=new URL(request.url).searchParams.get('orderId');
  if(!/^[a-f0-9-]{36}$/i.test(id||''))return json({error:'Pedido inválido.'},400);
  const now=Date.now();
- const order=await env.DB.prepare("SELECT id,cents,expires FROM yape_orders WHERE id=? AND user_id=? AND status='awaiting' AND expires>? AND product_id>0 AND payment_id IS NULL AND bank_ref IS NULL AND submitted IS NULL AND code IS NULL AND NOT EXISTS(SELECT 1 FROM yape_closed_windows w WHERE w.order_id=yape_orders.id AND w.closed_at<yape_orders.created)").bind(id,u.sub,now).first();
+ const order=await env.DB.prepare("SELECT id,cents,expires,product_id,player_id FROM yape_orders WHERE id=? AND user_id=? AND status='awaiting' AND expires>? AND product_id>0 AND payment_id IS NULL AND bank_ref IS NULL AND submitted IS NULL AND code IS NULL AND NOT EXISTS(SELECT 1 FROM yape_closed_windows w WHERE w.order_id=yape_orders.id AND w.closed_at<yape_orders.created)").bind(id,u.sub,now).first();
  if(!order||!Number.isSafeInteger(order.cents)||order.cents<=0)return json({error:'Pedido vencido o no disponible.'},409);
  await paymentSchema(env.DB);
  const ownerPilot=env.BINANCE_OWNER_PILOT==='true'&&await ownerSession(request,env);
@@ -51,7 +52,9 @@ async function preview(request,env){
  const shortBridge=await env.DB.prepare('SELECT reported_at FROM binance_short_note_bridge WHERE id=1').first();
  const shortFresh=!!shortBridge&&Date.now()-shortBridge.reported_at<90000;
  const publicEnabled=env.BINANCE_PUBLIC_ENABLED==='true';
- const ready=!!((publicEnabled||ownerPilot)&&fresh&&shortFresh&&await supplierSalesOpen(env)&&!await maintenanceEnabled(env.DB)&&!await emergencyPaused(env.DB));
+ const manual=isRdId(order.product_id);
+ const supplyReady=manual?(!await manualSalesPaused(env.DB)&&rdSnapshotMatches(order,await rdOrderSnapshot(env.DB,id))):await supplierSalesOpen(env);
+ const ready=!!((publicEnabled||ownerPilot)&&fresh&&shortFresh&&supplyReady&&!await maintenanceEnabled(env.DB)&&!await emergencyPaused(env.DB));
  const eligible=ownerPilot&&ready&&order.cents<=500;
  const publicEligible=publicEnabled&&ready;
  if(!publicEligible&&!eligible)return json({error:'Binance no disponible temporalmente. No realices pagos.'},503);
@@ -199,7 +202,7 @@ async function checkPreview(request,env){
  let x;try{x=await request.json()}catch{return json({error:'Solicitud invalida'},400)}
  if(!/^[a-f0-9-]{36}$/i.test(x?.orderId||'')||!validRef(x?.providerOrderId))return json({error:'ID de orden inválido'},400);
  await paymentSchema(env.DB);
- const q=await env.DB.prepare("SELECT q.order_id,q.expires,q.note,o.status,o.payment_id,o.cents FROM binance_preview_quotes q JOIN yape_orders o ON o.id=q.order_id AND o.user_id=q.user_id WHERE q.order_id=? AND q.user_id=?").bind(x.orderId,u.sub).first();
+ const q=await env.DB.prepare("SELECT q.order_id,q.expires,q.note,o.status,o.payment_id,o.cents,o.product_id FROM binance_preview_quotes q JOIN yape_orders o ON o.id=q.order_id AND o.user_id=q.user_id WHERE q.order_id=? AND q.user_id=?").bind(x.orderId,u.sub).first();
  if(!q)return json({error:'Pedido no autorizado para Binance. No realices pagos.'},403);
  const pilot=await env.DB.prepare('SELECT order_id FROM binance_owner_pilot WHERE id=1').first();
  const authorized=await env.DB.prepare('SELECT order_id FROM binance_public_orders WHERE order_id=?').bind(x.orderId).first();
@@ -220,10 +223,11 @@ async function checkPreview(request,env){
  await env.DB.prepare("INSERT OR IGNORE INTO binance_preview_checks(order_id,transaction_id,provider_order_id,checked_at) VALUES(?,?,?,?)").bind(x.orderId,payment.transaction_id,payment.provider_order_id,Date.now()).run();
  const checked=await env.DB.prepare("SELECT order_id FROM binance_preview_checks WHERE order_id=? AND transaction_id=? AND provider_order_id=?").bind(x.orderId,payment.transaction_id,payment.provider_order_id).first();
  if(live&&checked){
-  if(await maintenanceEnabled(env.DB)||await emergencyPaused(env.DB)||!await supplierSalesOpen(env))return json({ok:true,matched:true,message:'Pago localizado, pero los envíos están suspendidos. No vuelvas a pagar.',paymentsEnabled:true});
+  if(!isRdId(q.product_id)&&(await maintenanceEnabled(env.DB)||await emergencyPaused(env.DB)||!await supplierSalesOpen(env)))return json({ok:true,matched:true,message:'Pago localizado, pero los envíos están suspendidos. No vuelvas a pagar.',paymentsEnabled:true});
   // A single atomic payment claim, guarded by existing unique payment_id and bank_ref.
   const claim=await env.DB.prepare("UPDATE OR IGNORE yape_orders SET status='paid',payment_id=?,bank_ref=? WHERE id=? AND user_id=? AND status='awaiting' AND payment_id IS NULL AND bank_ref IS NULL AND submitted IS NULL AND code IS NULL AND product_id>0 AND expires>=? AND EXISTS(SELECT 1 FROM binance_payment_evidence e JOIN binance_preview_quotes q ON q.order_id=e.order_id WHERE e.order_id=yape_orders.id AND q.user_id=yape_orders.user_id AND e.transaction_id=? AND e.provider_order_id=? AND e.note=q.note AND e.amount_minor=q.amount_minor AND e.received BETWEEN q.created AND q.expires AND (EXISTS(SELECT 1 FROM binance_public_orders a WHERE a.order_id=q.order_id AND e.received>=a.created) OR (yape_orders.cents<=500 AND EXISTS(SELECT 1 FROM binance_owner_pilot p WHERE p.id=1 AND p.order_id=q.order_id AND e.received>=p.created))))").bind('binance:'+payment.transaction_id,'binance:'+payment.provider_order_id,x.orderId,u.sub,Date.now(),payment.transaction_id,payment.provider_order_id).run();
   if(claim.meta.changes!==1){const current=await env.DB.prepare('SELECT status,payment_id,bank_ref FROM yape_orders WHERE id=? AND user_id=?').bind(x.orderId,u.sub).first();if(current&&['paid','delivered'].includes(current.status)&&current.payment_id==='binance:'+payment.transaction_id&&current.bank_ref==='binance:'+payment.provider_order_id)return json({ok:true,matched:true,status:current.status,message:current.status==='delivered'?'Recarga enviada correctamente.':'Pago confirmado; entrega en proceso.'});return json({error:'El pedido cambió o el pago ya fue utilizado. Consulta Mis pedidos; no vuelvas a pagar.'},409);}
+  if(isRdId(q.product_id))return json({ok:true,matched:true,status:'paid',dispatch:'manual_pending',message:'Pago confirmado. Tu promoción está pendiente de entrega manual.'});
   try{const d=await dispatchPaidOrder(env,x.orderId);return json({ok:true,matched:true,status:'paid',message:d.ok?'Pago confirmado; envío solicitado.':'Pago confirmado; entrega pendiente de revisión. No vuelvas a pagar.'})}
   catch{return json({ok:true,matched:true,status:'paid',message:'Pago confirmado; entrega pendiente de revisión. No vuelvas a pagar.'})}
  }
