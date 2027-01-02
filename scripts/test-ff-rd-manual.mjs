@@ -122,7 +122,7 @@ test('mobile promotion and regular diamond cards both use three columns, stacked
  const html=src('index.html');
  assert.match(html,/#ff-rd-grid,\.ff-standard-diamonds\{[^}]*grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
  assert.match(html,/#ff-rd-grid \.tn-usdt-price[^}]*display:block!important/);
- assert.match(html,/#ff-gate-player-banner\{[^}]*object-fit:contain/);
- assert.match(html,/<section id="ff-gate-player"[^>]*><img id="ff-gate-player-banner"/);
+ assert.match(html,/#ff-gate-player-banner\{[^}]*object-fit:fill/);
+ assert.match(html,/<div class="ff-player-details"><img id="ff-gate-player-banner"[^>]*><div id="ff-gate-player-name"/);
  assert.match(html,/Cada paquete con 50% de descuento se puede comprar una sola vez por ID/);
 });
