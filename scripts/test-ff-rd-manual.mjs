@@ -99,5 +99,5 @@ test('promotion lookup reports actual upstream refusal, quota, route and valid e
  }finally{globalThis.fetch=old;db.close()}
 });
 test('Free Fire uses direct product selection rather than the shopping toolbar',()=>{
- const html=src('index.html');assert.doesNotMatch(html,/TNShopping\?\.attach\(byId/);assert.match(html,/data-ff-select-product>VERIFICAR ID/);assert.match(html,/window\.TNFFAccount\.id\?'SELECCIONAR':'VERIFICAR ID'/);assert.match(html,/window\.TNFFAccount\.syncProducts\(\)/);
+ const html=src('index.html');assert.doesNotMatch(html,/TNShopping\?\.attach\(byId/);assert.doesNotMatch(html,/<script[^>]+customer-shopping\.js/);assert.match(html,/data-ff-select-product>VERIFICAR ID/);assert.match(html,/window\.TNFFAccount\.id\?'SELECCIONAR':'VERIFICAR ID'/);assert.match(html,/window\.TNFFAccount\.syncProducts\(\)/);
 });
