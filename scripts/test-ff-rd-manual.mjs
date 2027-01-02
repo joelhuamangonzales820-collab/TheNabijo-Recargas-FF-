@@ -11,7 +11,7 @@ const orders=src('functions/api/yape/orders.js'),ciru=src('functions/api/ciru.js
 const literal=(source,name)=>JSON.parse(source.match(new RegExp('(?:const )'+name+'=("(?:\\\\.|[^"\\\\])*")'))[1]);
 function trigger(source,name){const line=source.split('\n').find(x=>x.includes('CREATE TRIGGER IF NOT EXISTS '+name+' '));return JSON.parse(line.match(/"(?:\\.|[^"\\])*"/g).find(x=>x.includes('CREATE TRIGGER IF NOT EXISTS '+name+' ')))}
 function expand(source,values){const expression=source.slice(source.indexOf('prepare(')+8,source.indexOf(').bind('));return expression.match(/"(?:\\.|[^"\\])*"|amountFree|unlockedSQL|accountBalanceSQL|binanceSelected\('yape_orders'\)/g).map(s=>s.startsWith('"')?JSON.parse(s):values[s]).join('')}
-function adapter(sqlite){return {prepare(sql){let args=[];return {bind(...a){args=a;return this},async first(){return sqlite.prepare(sql).get(...args)},async run(){const r=sqlite.prepare(sql).run(...args);return {meta:{changes:r.changes}}},async all(){return {results:sqlite.prepare(sql).all(...args)}}}},async batch(rows){sqlite.exec('BEGIN');try{const result=[];for(const r of rows)result.push(await r.run());sqlite.exec('COMMIT');return result}catch(e){sqlite.exec('ROLLBACK');throw e}}}}
+function adapter(sqlite){return {prepare(sql){let args=[];return {bind(...a){args=a;return this},async first(){return sqlite.prepare(sql).get(...args)},async run(){if(/^\s*SELECT\b/i.test(sql))return {results:sqlite.prepare(sql).all(...args)};const r=sqlite.prepare(sql).run(...args);return {meta:{changes:r.changes}}},async all(){return {results:sqlite.prepare(sql).all(...args)}}}},async batch(rows){sqlite.exec('BEGIN');try{const result=[];for(const r of rows)result.push(await r.run());sqlite.exec('COMMIT');return result}catch(e){sqlite.exec('ROLLBACK');throw e}}}}
 function dbFixture(){
  const db=new DatabaseSync(':memory:');
  db.exec("CREATE TABLE yape_orders(id TEXT PRIMARY KEY,user_id TEXT,product_id INTEGER,product_name TEXT,player_id TEXT,nickname TEXT,cents INTEGER,created INTEGER,expires INTEGER,code TEXT,submitted INTEGER,status TEXT DEFAULT 'awaiting',payment_id TEXT UNIQUE,bank_ref TEXT UNIQUE);CREATE TABLE yape_closed_windows(order_id TEXT PRIMARY KEY,closed_at INTEGER);CREATE TABLE yape_cancel_audit(order_id TEXT,cancelled_at INTEGER);CREATE TABLE yape_security_lock(user_id TEXT,blocked_until INTEGER);CREATE TABLE wallet_adjustments(user_id TEXT,delta_cent INTEGER);CREATE TABLE store_sales_pause(id INTEGER,paused INTEGER);CREATE TABLE ciru_emergency_pause(id INTEGER,paused INTEGER);CREATE TABLE store_maintenance(id INTEGER,enabled INTEGER);CREATE TABLE ciru_recovery(order_id TEXT PRIMARY KEY,attempted INTEGER,error TEXT);");
@@ -48,7 +48,7 @@ test('actual order insert prevents duplicate active offers even across customers
  assert.equal(db.prepare(pending).get().n,1);assert.equal(db.prepare("SELECT COUNT(*) AS n FROM ciru_recovery WHERE order_id='rd1'").get().n,0);
  db.prepare("INSERT OR IGNORE INTO ciru_recovery VALUES('rd1',?,'manual should never queue')").run(now);assert.equal(db.prepare("SELECT COUNT(*) AS n FROM ciru_recovery WHERE order_id='rd1'").get().n,0);
  db.prepare("INSERT INTO yape_orders(id,user_id,product_id,product_name,player_id,nickname,cents,created,expires) VALUES('normal',?,1,'110 diamantes',?,'Test',320,?,?)").run(uid,player,now,expiry);db.prepare("UPDATE yape_orders SET status='paid',payment_id='normal-payment' WHERE id='normal'").run();assert.equal(db.prepare("SELECT COUNT(*) AS n FROM ciru_recovery WHERE order_id='normal'").get().n,1);
- db.prepare("UPDATE yape_orders SET status='delivered' WHERE id='rd1' AND status='paid' AND payment_id IS NOT NULL").run();assert.equal(db.prepare(pending).get().n,0);
+ db.prepare("UPDATE yape_orders SET status='delivered' WHERE id='rd1' AND status='paid' AND payment_id IS NOT NULL").run();assert.equal(db.prepare(pending).get().n,0);assert.equal(insert('rd-after-delivery','another-buyer',RD_PRODUCTS[0]),0);assert.equal(insert('rd-other-pack','another-buyer',RD_PRODUCTS[2]),1);
  assert.match(ciru,/if\(o&&isRdId\(o.product_id\)\)return json\(\{ok:true,state:'manual_pending'/);assert.match(src('functions/_lib/yape-auto.js'),/order\?\.product_id>0&&!isRdId/);
  db.close();
 });
@@ -70,13 +70,13 @@ test('normal products are always visible; positive eligible offers alone reveal 
  const ids=['ff-gate-form','ff-gate-id','ff-gate-status','tn-ff-panel','ff-verified-catalog','ff-rd-offers','ff-gate-player','ff-rd-grid','ff-rd-status','ff-gate-player-avatar','ff-gate-player-banner','ff-gate-player-meta','ff-gate-player-name','ff-gate-player-id','ff-account-gate'];
  const els=Object.fromEntries(ids.map(id=>[id,new Element()]));els['ff-gate-form'].button=new Element();
  const catalog=els['ff-verified-catalog'],section=els['ff-rd-offers'],form=els['ff-gate-form'],input=els['ff-gate-id'],grid=els['ff-rd-grid'];
- const normalButton=new Element(),disabledButton=new Element();disabledButton.disabled=true;disabledButton.textContent='SIN STOCK';catalog.querySelectorAll=()=>[normalButton,disabledButton];catalog.hidden=false;let selected=null;const window={TNFFBuyPromotion:offer=>{selected=offer}};
- const fetch=async(url,opts)=>{const {playerId}=JSON.parse(opts.body);if(url==='/api/player')return{ok:true,json:async()=>playerId==='11111'?{valido:false}:{valido:true,nickname:'Test',nivel:99}};if(playerId==='33333')return{ok:false,json:async()=>({ok:false})};return{ok:true,json:async()=>({ok:true,playerId,ofertas:playerId==='44444'?[]:[{productId:950001,diamantes:110,precioCent:250,descuento:50},{productId:950002,diamantes:341,precioCent:800,descuento:20}]})}};
+ const normalButton=new Element(),disabledButton=new Element();disabledButton.disabled=true;disabledButton.textContent='SIN STOCK';catalog.querySelectorAll=()=>[normalButton,disabledButton];catalog.hidden=false;let selected=null;const seen=new Set(),attempts=new Map();const window={TNFFBuyPromotion:offer=>{selected=offer}};
+ const fetch=async(url,opts)=>{const {playerId}=JSON.parse(opts.body);if(url==='/api/player'){seen.add(playerId);return{ok:true,json:async()=>playerId==='11111'?{valido:false}:{valido:true,nickname:'Test',nivel:99}}}attempts.set(playerId,(attempts.get(playerId)||0)+1);if(!seen.has(playerId))return{ok:false,json:async()=>({ok:false,code:'RD_VERIFY'})};if(playerId==='33333')return{ok:false,json:async()=>({ok:false})};return{ok:true,json:async()=>({ok:true,playerId,ofertas:playerId==='44444'?[]:[{productId:950001,diamantes:110,precioCent:250,descuento:50},{productId:950002,diamantes:341,precioCent:800,descuento:20}]})}};
  runInNewContext(src('assets/ff-account-first.js'),{window,document:{getElementById:id=>els[id],createElement:()=>new Element(),documentElement:{dataset:{gameView:'free-fire'}}},location:{},fetch,AbortController,URL});
  const verify=async(id)=>{input.value=id;input.handlers.input();assert.equal(section.hidden,true);assert.equal(catalog.hidden,false);assert.equal(normalButton.textContent,'VERIFICAR ID');assert.equal(disabledButton.textContent,'SIN STOCK');await form.requestSubmit();await new Promise(r=>setImmediate(r));};
  assert.equal(window.TNFFAccount.ensure(),false);assert.equal(section.hidden,true);
  await verify('11111');assert.equal(window.TNFFAccount.id,'');assert.equal(section.hidden,true);
- await verify('22222');assert.equal(window.TNFFAccount.id,'22222');assert.equal(section.hidden,false);assert.equal(normalButton.textContent,'SELECCIONAR');assert.equal(grid.children.length,1);assert.equal(grid.children[0].children.at(-1).textContent,'SELECCIONAR');grid.children[0].children.at(-1).onclick();assert.equal(selected.productId,950001);
+ await verify('22222');assert.equal(window.TNFFAccount.id,'22222');assert.equal(section.hidden,false);assert.equal(normalButton.textContent,'SELECCIONAR');assert.equal(grid.children.length,1);assert.equal(grid.children[0].children.at(-1).textContent,'SELECCIONAR');grid.children[0].children.at(-1).onclick();assert.equal(selected.productId,950001);assert.equal(attempts.get('22222'),2);assert.ok(grid.children[0].children.some(el=>el.textContent==='1 vez por ID'));await verify('22222');assert.equal(attempts.get('22222'),3);assert.equal(section.hidden,false);
  await verify('44444');assert.equal(section.hidden,true);assert.equal(grid.children.length,0);assert.equal(window.TNFFAccount.id,'44444');assert.equal(normalButton.textContent,'SELECCIONAR');
  await verify('33333');assert.equal(section.hidden,true);assert.equal(window.TNFFAccount.id,'33333');assert.match(els['ff-gate-status'].textContent,/No pudimos/);assert.equal(catalog.hidden,false);
  assert.match(src('index.html'),/<[^>]+id="ff-verified-catalog"[^>]*>/);assert.doesNotMatch(src('index.html'),/<[^>]+id="ff-verified-catalog"[^>]*\bhidden\b[^>]*>/);
@@ -100,4 +100,29 @@ test('promotion lookup reports actual upstream refusal, quota, route and valid e
 });
 test('Free Fire uses direct product selection rather than the shopping toolbar',()=>{
  const html=src('index.html');assert.doesNotMatch(html,/TNShopping\?\.attach\(byId/);assert.doesNotMatch(html,/<script[^>]+customer-shopping\.js/);assert.match(html,/data-ff-select-product>VERIFICAR ID/);assert.match(html,/window\.TNFFAccount\.id\?'SELECCIONAR':'VERIFICAR ID'/);assert.match(html,/window\.TNFFAccount\.syncProducts\(\)/);
+});
+
+test('paid and delivered RD packages disappear from cached offers but unpaid or different packages remain selectable',async()=>{
+ const db=new DatabaseSync(':memory:');db.exec('CREATE TABLE player_cache(id TEXT PRIMARY KEY,data TEXT,expires INTEGER)');
+ const player='123456789',env={DB:adapter(db),CIRU_API_KEY:'test-only'},old=globalThis.fetch;let calls=0;
+ db.prepare('INSERT INTO player_cache VALUES(?,?,?)').run(player,JSON.stringify({valido:true,nickname:'Test'}),Date.now()+300000);
+ const request=()=>new Request('https://store.test/api/ff-rd-offers',{method:'POST',headers:{Origin:'https://store.test','Content-Type':'application/json'},body:JSON.stringify({playerId:player})});
+ try{
+  globalThis.fetch=async()=>{calls++;return Response.json({ok:true,playerId:player,hayOfertas:true,ofertas:RD_PRODUCTS.map(p=>({diamantes:p.diamantes,descuento:50}))})};
+  assert.equal((await(await offers({request:request(),env})).json()).ofertas.length,6);
+  const ins=db.prepare("INSERT INTO yape_orders(id,user_id,product_id,product_name,player_id,nickname,cents,created,expires,status,payment_id) VALUES(?,?,?,?,?,?,?,?,?,?,?)");
+  for(const [i,id,status,uid] of [[0,player,'paid','one'],[1,player,'delivered','two'],[2,player,'cancelled','three'],[3,'999999999','paid','four']]){
+   const p=RD_PRODUCTS[i];ins.run('order'+i,uid,p.id,p.name,id,'Test',p.cents,Date.now(),Date.now()+100000,status,status==='paid'||status==='delivered'?'pay'+i:null);
+  }
+  const data=await (await offers({request:request(),env})).json();
+  assert.deepEqual(data.ofertas.map(p=>p.productId),[950003,950004,950005,950006]);assert.equal(calls,1);
+ }finally{globalThis.fetch=old;db.close()}
+});
+test('mobile promotion and regular diamond cards both use three columns, stacked currency and a complete profile banner',()=>{
+ const html=src('index.html');
+ assert.match(html,/#ff-rd-grid,\.ff-standard-diamonds\{[^}]*grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
+ assert.match(html,/#ff-rd-grid \.tn-usdt-price[^}]*display:block!important/);
+ assert.match(html,/#ff-gate-player-banner\{[^}]*object-fit:contain/);
+ assert.match(html,/<section id="ff-gate-player"[^>]*><img id="ff-gate-player-banner"/);
+ assert.match(html,/Cada paquete con 50% de descuento se puede comprar una sola vez por ID/);
 });

@@ -38,9 +38,9 @@ function renderOffers(offers){
  rdSection.hidden=false;
  rdStatus.textContent='Tu cuenta tiene '+offers.length+' '+(offers.length===1?'promoción disponible':'promociones disponibles')+'. Entrega manual después de confirmar el pago.';
  for(const offer of offers){
-  const item=document.createElement('article'),badge=document.createElement('span'),img=document.createElement('img'),amount=document.createElement('strong'),price=document.createElement('strong'),buy=document.createElement('button');
+  const item=document.createElement('article'),badge=document.createElement('span'),img=document.createElement('img'),amount=document.createElement('strong'),price=document.createElement('strong'),limit=document.createElement('small'),buy=document.createElement('button');
   badge.className='ff-rd-badge';badge.textContent='−50%';img.src='/assets/'+(imgPaths[offer.diamantes]||imgPaths[110]);img.alt='Diamantes';img.loading='lazy';img.decoding='async';
-  amount.textContent=offer.diamantes.toLocaleString('es-PE')+' 💎';price.className='ff-rd-price';price.textContent='S/ '+(offer.precioCent/100).toFixed(2);window.TNPrice?.set(price,offer.precioCent,price.textContent);buy.type='button';buy.className='ff-rd-buy';buy.textContent='SELECCIONAR';buy.onclick=()=>{if(window.TNFFAccount.ensure()&&typeof window.TNFFBuyPromotion==='function')window.TNFFBuyPromotion(offer,img)};item.append(badge,img,amount,price,buy);grid.append(item);
+  amount.textContent=offer.diamantes.toLocaleString('es-PE')+' 💎';price.className='ff-rd-price';price.textContent='S/ '+(offer.precioCent/100).toFixed(2);window.TNPrice?.set(price,offer.precioCent,price.textContent);buy.type='button';buy.className='ff-rd-buy';buy.textContent='SELECCIONAR';buy.onclick=()=>{if(window.TNFFAccount.ensure()&&typeof window.TNFFBuyPromotion==='function')window.TNFFBuyPromotion(offer,img)};limit.className='ff-rd-limit';limit.textContent='1 vez por ID';item.append(badge,img,amount,price,limit,buy);grid.append(item);
  }
 }
 function offerFailure(code){
@@ -63,11 +63,19 @@ function offerFailure(code){
  })[code]||'No pudimos consultar las promociones ahora.';
  message('Cuenta verificada. '+detail+' Puedes elegir una recarga normal.','warning');
 }
-async function requestOffers(id,token,signal){
+async function fetchOfferData(id,signal){
+ try{const r=await fetch('/api/ff-rd-offers',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({playerId:id}),signal});const j=await r.json();return {...j,ok:r.ok&&j.ok===true}}
+ catch{return {ok:false,code:'RD_CONNECTION'}}
+}
+async function requestOffers(id,token,signal,prefetched){
  try{
-  const r=await fetch('/api/ff-rd-offers',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({playerId:id}),signal});
-  const j=await r.json();if(token!==generation||verifiedId!==id)return;
-  if(!r.ok||j.ok!==true||j.playerId!==id||!Array.isArray(j.ofertas)){offerFailure(j.code);return}
+  let j=await prefetched;
+  if(token!==generation||verifiedId!==id)return;
+  // On a cold ID the first request is safely rejected by the server, without querying Ciru.
+  // On a recently verified ID the profile and offers are fetched in parallel.
+  if(j.code==='RD_VERIFY')j=await fetchOfferData(id,signal);
+  if(token!==generation||verifiedId!==id)return;
+  if(j.ok!==true||j.playerId!==id||!Array.isArray(j.ofertas)){offerFailure(j.code);return}
   const clean=j.ofertas.filter(o=>Number.isSafeInteger(o.productId)&&o.productId>=950001&&o.productId<=950006&&Number.isSafeInteger(o.diamantes)&&Object.hasOwn(imgPaths,o.diamantes)&&o.descuento===50&&Number.isSafeInteger(o.precioCent)&&o.precioCent>0);renderOffers(clean);message('Cuenta verificada. Ya puedes elegir tus productos.','success');
  }catch{if(token===generation&&verifiedId===id){offerFailure('RD_CONNECTION')}}
 }
@@ -75,15 +83,16 @@ input.addEventListener('input',reset);
 form.addEventListener('submit',async e=>{
  e.preventDefault();const id=input.value.trim();if(!/^\d{5,20}$/.test(id))return;
  reset();const token=generation;const active=new AbortController();controller=active;button.disabled=true;button.textContent='VERIFICANDO…';message('Comprobando tu cuenta de Free Fire…');
+ const prefetched=fetchOfferData(id,active.signal);
  try{
   const r=await fetch('/api/player',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({playerId:id}),signal:active.signal});const j=await r.json();
   if(token!==generation||input.value.trim()!==id)return;
   if(!r.ok||j.valido!==true||typeof j.nickname!=='string'||!j.nickname.trim()){message(r.ok?'ID no encontrado o nombre no confirmado. Revisa tu ID.':(j.error||'No se pudo verificar tu ID.'),'error');return}
   verifiedId=id;verifiedProfile=j;showAccount(j,id,token);message('Cuenta verificada. Consultando promociones…','success');button.textContent='ID VERIFICADO ✓';syncProducts();
   panel.removeAttribute('data-ff-locked');
-  void requestOffers(id,token,active.signal);
+  void requestOffers(id,token,active.signal,prefetched);
  }catch{if(token===generation)message('No se pudo conectar con el verificador. Intenta nuevamente.','error')}
- finally{if(token===generation){button.disabled=false;if(verifiedId!==id)button.textContent='VERIFICAR ID'}}
+ finally{if(token===generation){button.disabled=false;if(verifiedId!==id){button.textContent='VERIFICAR ID';active.abort()}}}
 });
 window.TNFFAccount=Object.freeze({
  get id(){return verifiedId&&input.value.trim()===verifiedId?verifiedId:''},

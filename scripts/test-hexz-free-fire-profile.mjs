@@ -38,10 +38,10 @@ test('clan metadata accepts only real returned names and works with nested guild
  assert.equal(playerExtras({player:{clan_name:'Mi clan'}}).clan,'Mi clan');
  assert.equal(playerExtras({player:{clan:'123456'}}).clan,null);
 });
-test('full bleed hero keeps banner and avatar separate from the verified details',()=>{
+test('full uncropped banner stays separate from the avatar and verified details',()=>{
  const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
  assert.match(html,/#ff-player-card\{[^}]*padding:0/);
- assert.match(html,/#ff-player-banner\{[^}]*width:100%;height:100%;object-fit:cover/);
- assert.match(html,/<div class="ff-player-hero">[\s\S]*?<img id="ff-player-banner"[^>]*>[\s\S]*?<div class="ff-player-body">/);
+ assert.match(html,/#ff-player-banner\{[^}]*width:100%;height:auto;max-height:[^;]+;object-fit:contain/);
+ assert.match(html,/<img id="ff-player-banner"[^>]*><div class="ff-player-hero">[\s\S]*?<div class="ff-player-body">/);
  assert.match(html,/typeof j\.clan==='string'&&j\.clan\.trim\(\)/);
 });
