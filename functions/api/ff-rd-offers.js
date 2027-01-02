@@ -1,12 +1,14 @@
 // Read-only personalized promotion lookup. Never creates orders, changes prices, or purchases a plan.
 const BASE='https://cirustore-api.cirustore-api.workers.dev/v1/ofertas';
 const reply=(body,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
+// Owner-confirmed retail prices, in PEN cents. Supplier eligibility and discount remain authoritative.
+const RD_PRICES=Object.freeze({110:250,341:800,572:1300,1166:2400,2398:4400,6160:10000});
 const cleanOffers=values=>{
  const found=new Map();
  if(!Array.isArray(values))return [];
  for(const value of values){
-  if(value?.descuento!==50||!Number.isSafeInteger(value.diamantes)||value.diamantes<1||value.diamantes>100000)continue;
-  if(!found.has(value.diamantes))found.set(value.diamantes,{diamantes:value.diamantes,descuento:50,nombre:typeof value.nombre==='string'?value.nombre.slice(0,100):value.diamantes+' Diamantes'});
+  if(value?.descuento!==50||!Number.isSafeInteger(value.diamantes)||!Object.hasOwn(RD_PRICES,value.diamantes))continue;
+  if(!found.has(value.diamantes))found.set(value.diamantes,{diamantes:value.diamantes,descuento:50,precioCent:RD_PRICES[value.diamantes],nombre:typeof value.nombre==='string'?value.nombre.slice(0,100):value.diamantes+' Diamantes'});
  }
  return [...found.values()].sort((a,b)=>a.diamantes-b.diamantes).slice(0,30);
 };

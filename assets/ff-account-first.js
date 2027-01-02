@@ -34,11 +34,11 @@ function showAccount(j,id,token){
 function renderOffers(offers){
  grid.replaceChildren();
  if(!offers.length){rdStatus.textContent='Este ID no tiene promociones del 50% en este momento.';return}
- rdStatus.textContent='Tu cuenta tiene '+offers.length+' '+(offers.length===1?'promoción disponible':'promociones disponibles')+'. Precios especiales pendientes de confirmación.';
+ rdStatus.textContent='Tu cuenta tiene '+offers.length+' '+(offers.length===1?'promoción disponible':'promociones disponibles')+'. Compra de promociones próximamente.';
  for(const offer of offers){
-  const item=document.createElement('article'),badge=document.createElement('span'),img=document.createElement('img'),amount=document.createElement('strong'),label=document.createElement('small');
+  const item=document.createElement('article'),badge=document.createElement('span'),img=document.createElement('img'),amount=document.createElement('strong'),price=document.createElement('strong'),label=document.createElement('small');
   badge.className='ff-rd-badge';badge.textContent='−50%';img.src='/assets/'+(imgPaths[offer.diamantes]||imgPaths[110]);img.alt='Diamantes';img.loading='lazy';img.decoding='async';
-  amount.textContent=offer.diamantes.toLocaleString('es-PE')+' 💎';label.textContent='Precio por confirmar';item.append(badge,img,amount,label);grid.append(item);
+  amount.textContent=offer.diamantes.toLocaleString('es-PE')+' 💎';price.className='ff-rd-price';price.textContent='S/ '+(offer.precioCent/100).toFixed(2);window.TNPrice?.set(price,offer.precioCent,price.textContent);label.textContent='Compra próximamente';item.append(badge,img,amount,price,label);grid.append(item);
  }
 }
 async function requestOffers(id,token,signal){
@@ -46,7 +46,7 @@ async function requestOffers(id,token,signal){
   const r=await fetch('/api/ff-rd-offers',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({playerId:id}),signal});
   const j=await r.json();if(token!==generation||verifiedId!==id)return;
   if(!r.ok||j.ok!==true||j.playerId!==id||!Array.isArray(j.ofertas)){rdStatus.textContent='No pudimos consultar las promociones ahora. Puedes continuar con las recargas normales.';return}
-  const clean=j.ofertas.filter(o=>Number.isSafeInteger(o.diamantes)&&o.diamantes>0&&o.descuento===50);renderOffers(clean);
+  const clean=j.ofertas.filter(o=>Number.isSafeInteger(o.diamantes)&&Object.hasOwn(imgPaths,o.diamantes)&&o.descuento===50&&Number.isSafeInteger(o.precioCent)&&o.precioCent>0);renderOffers(clean);
  }catch{if(token===generation&&verifiedId===id)rdStatus.textContent='No pudimos consultar las promociones ahora. Puedes continuar con las recargas normales.'}
 }
 input.addEventListener('input',reset);
