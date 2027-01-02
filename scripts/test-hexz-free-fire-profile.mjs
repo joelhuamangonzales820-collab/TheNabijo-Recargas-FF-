@@ -38,10 +38,10 @@ test('clan metadata accepts only real returned names and works with nested guild
  assert.equal(playerExtras({player:{clan_name:'Mi clan'}}).clan,'Mi clan');
  assert.equal(playerExtras({player:{clan:'123456'}}).clan,null);
 });
-test('full uncropped banner fills the name rectangle behind the player details',()=>{
+test('profile banner fills the full name rectangle and square tile art is cropped proportionally',()=>{
  const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
  assert.match(html,/#ff-player-card\{[^}]*padding:0/);
- assert.match(html,/#ff-player-banner\{[^}]*width:100%;height:100%;object-fit:contain;object-position:right center/);
- assert.match(html,/<div class="ff-player-details"><img id="ff-player-banner"[^>]*><div id="ff-player-name">/);assert.match(html,/background-image:var\(--ff-banner-art,none\)/);assert.match(html,/style.setProperty\('--ff-banner-art'/);
+ assert.match(html,/#ff-player-banner\{[^}]*width:100%;height:100%;object-fit:cover;object-position:center/);
+ assert.match(html,/<div class="ff-player-details"><img id="ff-player-banner"[^>]*><div id="ff-player-name">/);assert.match(html,/#ff-player-banner\[data-square="true"\]\{transform:scale\(2\.5\)/);assert.match(html,/img\.naturalWidth\/img\.naturalHeight<1\.35/);assert.doesNotMatch(html,/--ff-banner-art/);
  assert.match(html,/typeof j\.clan==='string'&&j\.clan\.trim\(\)/);
 });
