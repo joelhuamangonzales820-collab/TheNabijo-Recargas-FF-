@@ -72,7 +72,7 @@ test('normal products are always visible; positive eligible offers alone reveal 
  const catalog=els['ff-verified-catalog'],section=els['ff-rd-offers'],form=els['ff-gate-form'],input=els['ff-gate-id'],grid=els['ff-rd-grid'];
  const normalButton=new Element(),disabledButton=new Element();disabledButton.disabled=true;disabledButton.textContent='SIN STOCK';catalog.querySelectorAll=()=>[normalButton,disabledButton];catalog.hidden=false;let selected=null;const seen=new Set(),attempts=new Map();const window={TNFFBuyPromotion:offer=>{selected=offer}};
  const fetch=async(url,opts)=>{const {playerId}=JSON.parse(opts.body);if(url==='/api/player'){seen.add(playerId);return{ok:true,json:async()=>playerId==='11111'?{valido:false}:{valido:true,nickname:'Test',nivel:99}}}attempts.set(playerId,(attempts.get(playerId)||0)+1);if(!seen.has(playerId))return{ok:false,json:async()=>({ok:false,code:'RD_VERIFY'})};if(playerId==='33333')return{ok:false,json:async()=>({ok:false})};return{ok:true,json:async()=>({ok:true,playerId,ofertas:playerId==='44444'?[]:[{productId:950001,diamantes:110,precioCent:250,descuento:50},{productId:950002,diamantes:341,precioCent:800,descuento:20}]})}};
- runInNewContext(src('assets/ff-account-first-v2.js'),{window,document:{getElementById:id=>els[id],createElement:()=>new Element(),documentElement:{dataset:{gameView:'free-fire'}}},location:{},fetch,AbortController,URL});
+ runInNewContext(src('assets/ff-account-first-v3.js'),{window,document:{getElementById:id=>els[id],createElement:()=>new Element(),documentElement:{dataset:{gameView:'free-fire'}}},location:{},fetch,AbortController,URL});
  const verify=async(id)=>{input.value=id;input.handlers.input();assert.equal(section.hidden,true);assert.equal(catalog.hidden,false);assert.equal(normalButton.textContent,'VERIFICAR ID');assert.equal(disabledButton.textContent,'SIN STOCK');await form.requestSubmit();await new Promise(r=>setImmediate(r));};
  assert.equal(window.TNFFAccount.ensure(),false);assert.equal(section.hidden,true);
  await verify('11111');assert.equal(window.TNFFAccount.id,'');assert.equal(section.hidden,true);
@@ -122,7 +122,7 @@ test('mobile promotion and regular diamond cards both use three columns, stacked
  const html=src('index.html');
  assert.match(html,/#ff-rd-grid,\.ff-standard-diamonds\{[^}]*grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
  assert.match(html,/#ff-rd-grid \.tn-usdt-price[^}]*display:block!important/);
- assert.match(html,/#ff-gate-player-banner\{[^}]*object-fit:fill/);
+ assert.match(html,/#ff-gate-player-banner\{[^}]*object-fit:contain;object-position:right center/);
  assert.match(html,/<div class="ff-player-details"><img id="ff-gate-player-banner"[^>]*><div id="ff-gate-player-name"/);
  assert.match(html,/Cada paquete con 50% de descuento se puede comprar una sola vez por ID/);
 });

@@ -41,7 +41,7 @@ test('clan metadata accepts only real returned names and works with nested guild
 test('full uncropped banner fills the name rectangle behind the player details',()=>{
  const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
  assert.match(html,/#ff-player-card\{[^}]*padding:0/);
- assert.match(html,/#ff-player-banner\{[^}]*width:100%;height:100%;object-fit:fill/);
- assert.match(html,/<div class="ff-player-details"><img id="ff-player-banner"[^>]*><div id="ff-player-name">/);
+ assert.match(html,/#ff-player-banner\{[^}]*width:100%;height:100%;object-fit:contain;object-position:right center/);
+ assert.match(html,/<div class="ff-player-details"><img id="ff-player-banner"[^>]*><div id="ff-player-name">/);assert.match(html,/background-image:var\(--ff-banner-art,none\)/);assert.match(html,/style.setProperty\('--ff-banner-art'/);
  assert.match(html,/typeof j\.clan==='string'&&j\.clan\.trim\(\)/);
 });
