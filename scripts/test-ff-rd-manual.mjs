@@ -30,7 +30,7 @@ test('six owner-approved package IDs and prices; only verified RD SKU, unit quan
 test('real promotion lookup contract ignores non-50%, unknown packages, injected prices and duplicates',async()=>{
  const db=new DatabaseSync(':memory:');db.exec('CREATE TABLE player_cache(id TEXT PRIMARY KEY,data TEXT,expires INTEGER)');db.prepare('INSERT INTO player_cache VALUES(?,?,?)').run('123456789',JSON.stringify({valido:true,nickname:'Test'}),Date.now()+120000);
  const env={DB:adapter(db),CIRU_API_KEY:'test-only'};
- let calls=0;const old=globalThis.fetch;globalThis.fetch=async()=>{calls++;return Response.json({ok:true,playerId:'123456789',hayOfertas:true,ofertas:[{diamantes:110,descuento:50,precioCent:1},{diamantes:110,descuento:50},{diamantes:341,descuento:20},{diamantes:572,descuento:50},{diamantes:999,descuento:50}]})};
+ let calls=0;const old=globalThis.fetch;globalThis.fetch=async()=>{calls++;return Response.json({ok:true,playerId:'123456789',hayOfertas:true,ofertas:[{diamantes:110,descuento:50,precioCent:1},{diamantes:110,descuento:50},{diamantes:341,descuento:20},{diamantes:'572',descuento:'50'},{diamantes:999,descuento:50}]})};
  const req=id=>new Request('https://store.test/api/ff-rd-offers',{method:'POST',headers:{Origin:'https://store.test','Content-Type':'application/json'},body:JSON.stringify({playerId:id})});
  try{const invalid=await offers({request:req('55555'),env});assert.equal(invalid.status,409);assert.equal(calls,0);const r=await offers({request:req('123456789'),env});assert.equal(r.status,200);const j=await r.json();assert.deepEqual(j.ofertas.map(o=>[o.productId,o.diamantes,o.precioCent]),[[950001,110,250],[950003,572,1300]]);assert.equal((await offers({request:req('123456789'),env})).status,200);assert.equal(calls,1)}finally{globalThis.fetch=old;db.close()}
 });
@@ -70,14 +70,34 @@ test('normal products are always visible; positive eligible offers alone reveal 
  const ids=['ff-gate-form','ff-gate-id','ff-gate-status','tn-ff-panel','ff-verified-catalog','ff-rd-offers','ff-gate-player','ff-rd-grid','ff-rd-status','ff-gate-player-avatar','ff-gate-player-banner','ff-gate-player-meta','ff-gate-player-name','ff-gate-player-id','ff-account-gate'];
  const els=Object.fromEntries(ids.map(id=>[id,new Element()]));els['ff-gate-form'].button=new Element();
  const catalog=els['ff-verified-catalog'],section=els['ff-rd-offers'],form=els['ff-gate-form'],input=els['ff-gate-id'],grid=els['ff-rd-grid'];
- catalog.hidden=false;let selected=null;const window={TNFFBuyPromotion:offer=>{selected=offer}};
+ const normalButton=new Element(),disabledButton=new Element();disabledButton.disabled=true;disabledButton.textContent='SIN STOCK';catalog.querySelectorAll=()=>[normalButton,disabledButton];catalog.hidden=false;let selected=null;const window={TNFFBuyPromotion:offer=>{selected=offer}};
  const fetch=async(url,opts)=>{const {playerId}=JSON.parse(opts.body);if(url==='/api/player')return{ok:true,json:async()=>playerId==='11111'?{valido:false}:{valido:true,nickname:'Test',nivel:99}};if(playerId==='33333')return{ok:false,json:async()=>({ok:false})};return{ok:true,json:async()=>({ok:true,playerId,ofertas:playerId==='44444'?[]:[{productId:950001,diamantes:110,precioCent:250,descuento:50},{productId:950002,diamantes:341,precioCent:800,descuento:20}]})}};
  runInNewContext(src('assets/ff-account-first.js'),{window,document:{getElementById:id=>els[id],createElement:()=>new Element(),documentElement:{dataset:{gameView:'free-fire'}}},location:{},fetch,AbortController,URL});
- const verify=async(id)=>{input.value=id;input.handlers.input();assert.equal(section.hidden,true);assert.equal(catalog.hidden,false);await form.requestSubmit();await new Promise(r=>setImmediate(r));};
+ const verify=async(id)=>{input.value=id;input.handlers.input();assert.equal(section.hidden,true);assert.equal(catalog.hidden,false);assert.equal(normalButton.textContent,'VERIFICAR ID');assert.equal(disabledButton.textContent,'SIN STOCK');await form.requestSubmit();await new Promise(r=>setImmediate(r));};
  assert.equal(window.TNFFAccount.ensure(),false);assert.equal(section.hidden,true);
  await verify('11111');assert.equal(window.TNFFAccount.id,'');assert.equal(section.hidden,true);
- await verify('22222');assert.equal(window.TNFFAccount.id,'22222');assert.equal(section.hidden,false);assert.equal(grid.children.length,1);grid.children[0].children.at(-1).onclick();assert.equal(selected.productId,950001);
- await verify('44444');assert.equal(section.hidden,true);assert.equal(grid.children.length,0);assert.equal(window.TNFFAccount.id,'44444');
+ await verify('22222');assert.equal(window.TNFFAccount.id,'22222');assert.equal(section.hidden,false);assert.equal(normalButton.textContent,'SELECCIONAR');assert.equal(grid.children.length,1);assert.equal(grid.children[0].children.at(-1).textContent,'SELECCIONAR');grid.children[0].children.at(-1).onclick();assert.equal(selected.productId,950001);
+ await verify('44444');assert.equal(section.hidden,true);assert.equal(grid.children.length,0);assert.equal(window.TNFFAccount.id,'44444');assert.equal(normalButton.textContent,'SELECCIONAR');
  await verify('33333');assert.equal(section.hidden,true);assert.equal(window.TNFFAccount.id,'33333');assert.match(els['ff-gate-status'].textContent,/No pudimos/);assert.equal(catalog.hidden,false);
  assert.match(src('index.html'),/<[^>]+id="ff-verified-catalog"[^>]*>/);assert.doesNotMatch(src('index.html'),/<[^>]+id="ff-verified-catalog"[^>]*\bhidden\b[^>]*>/);
+});
+
+test('promotion lookup reports actual upstream refusal, quota, route and valid empty response separately',async()=>{
+ const db=new DatabaseSync(':memory:');db.exec('CREATE TABLE player_cache(id TEXT PRIMARY KEY,data TEXT,expires INTEGER)');
+ const env={DB:adapter(db),CIRU_API_KEY:'test-only'};
+ const old=globalThis.fetch;let response,status,ip=0;
+ const request=id=>new Request('https://store.test/api/ff-rd-offers',{method:'POST',headers:{Origin:'https://store.test','Content-Type':'application/json','CF-Connecting-IP':'test-'+(++ip)},body:JSON.stringify({playerId:id})});
+ try{
+ for(const [n,upstream,expected] of [[1,403,'RD_PROVIDER_403'],[2,401,'RD_PROVIDER_401'],[3,429,'RD_PROVIDER_LIMIT'],[4,404,'RD_PROVIDER_ROUTE'],[5,500,'RD_PROVIDER_HTTP'],[6,200,'RD_PROVIDER_PAYLOAD']]){
+  const id='12345678'+n;db.prepare('INSERT INTO player_cache VALUES(?,?,?)').run(id,JSON.stringify({valido:true,nickname:'Test'}),Date.now()+120000);
+  globalThis.fetch=async()=>new Response(JSON.stringify({error:'private provider details'}),{status:upstream});
+  const r=await offers({request:request(id),env});const json=await r.json();assert.equal(json.code,expected);assert.equal(json.ok,false);assert.doesNotMatch(JSON.stringify(json),/private provider details/);assert.equal(db.prepare('SELECT COUNT(*) AS n FROM ff_rd_offer_cache WHERE id=?').get(id).n,0);
+ }
+ const id='1234567890';db.prepare('INSERT INTO player_cache VALUES(?,?,?)').run(id,JSON.stringify({valido:true,nickname:'Test'}),Date.now()+120000);
+ globalThis.fetch=async()=>Response.json({ok:true,playerId:id,hayOfertas:false});
+ const r=await offers({request:request(id),env});assert.deepEqual(await r.json(),{ok:true,playerId:id,ofertas:[]});
+ }finally{globalThis.fetch=old;db.close()}
+});
+test('Free Fire uses direct product selection rather than the shopping toolbar',()=>{
+ const html=src('index.html');assert.doesNotMatch(html,/TNShopping\?\.attach\(byId/);assert.match(html,/data-ff-select-product>VERIFICAR ID/);assert.match(html,/window\.TNFFAccount\.id\?'SELECCIONAR':'VERIFICAR ID'/);assert.match(html,/window\.TNFFAccount\.syncProducts\(\)/);
 });
